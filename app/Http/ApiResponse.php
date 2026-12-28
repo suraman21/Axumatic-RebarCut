@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Import\ImportException;
+use App\Process\ProcessException;
 use App\Support\ErrorCatalog;
 use RuntimeException;
 use Throwable;
@@ -31,6 +32,11 @@ final class ApiResponse
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (RequestException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
+        } catch (ProcessException $error) {
+            // The engine could not start or could not be trusted. This used to
+            // be swallowed by the RuntimeException branch below and reported as
+            // a full disk (E4001), which sent people looking in the wrong place.
+            return Json::error($error->errorCode, null, ['detail' => $error->getMessage()]);
         } catch (RuntimeException $error) {
             // Storage layer: the disk is full, unwritable or out of inodes.
             $id = Json::correlationId();
@@ -55,6 +61,8 @@ final class ApiResponse
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (RequestException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
+        } catch (ProcessException $error) {
+            return Json::error($error->errorCode, null, ['detail' => $error->getMessage()]);
         } catch (RuntimeException $error) {
             $id = Json::correlationId();
             error_log(sprintf('[%s] storage: %s in %s:%d', $id, $error->getMessage(), $error->getFile(), $error->getLine()));

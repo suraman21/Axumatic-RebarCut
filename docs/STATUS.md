@@ -56,7 +56,7 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 80 tests / 271 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 200 tests / 1 368 assertions, **executed green in wasm PHP 8.3.11** | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
@@ -92,15 +92,18 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, CSV export, XLSX writer, workbook layout) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 187 tests / 1 198 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 200 tests / 1 368 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 18 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
-| Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 17 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008` |
+| Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 22 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
+| **Failure injection — engine unavailable** | **Yes** | `OptimisationServiceTest` + `ApiRequestTest`, with a fake runner replaying each real exit path of `optimizer/cli.py` | missing interpreter → `E3005` (503, `PYTHON_BIN` in the detail); killed child (exit 137) → `E3005` with the exit code; ours deadline → `E3003`; corrupt / truncated / non-object stdout → `E3004`; engine refuses the job (exit 2) → `E3001` with the engine's own sentence. The storage catch-all no longer swallows engine failures as `E4001` |
+| **Export reproducibility** | **Yes** | two separate PHP processes exporting the same stored plan (`tools/export.php --out -` twice, decoded and hashed) and `PlanWorkbookTest` in-process | identical sha256 (`a7071af0…`, 72 540 bytes) from two separate PHP processes, and from `export_check.py`'s own pair of builds; the ZIP uses a fixed DOS timestamp and `docProps/core.xml` now carries the **plan's** `created_at`, not the export clock; `export_check.py` rebuilds and compares by itself |
+| **Cutting patterns** | **Yes** | `PlanWorkbookTest`, `tools/export_check.py` (openpyxl) | 5 distinct runs cover the 23 bars at 12 m, 4 runs cover the 52 at 6 m; multiplicities are asserted to add up to the bar count the cutting sheet draws |
 | The same path through **real HTTP + multipart** | **No** | wasm PHP has no `$_FILES`/`move_uploaded_file` | your PC: import the workbook at `/app/uploads` |
 | CSV cutting-list export | **Yes** | `PlanCsvTest` against the recorded 12 m result | 5 tests: header, one row per bar, quoting, formula-injection guard, empty plan |
 | Mass reconciliation (pieces vs bought, per diameter) | **Yes** | `ResultValidatorTest` (170.7 kg Ø12, 132.7 kg Ø16, 19.1 kg left over), `PlanWorkbookTest`, and `tools/export_check.py` which recomputes bought − cut == left over from the sheet itself | nominal d²/162 kg/m, not a weighbridge figure |
 | The three verification levels | **Yes** | `SchedulesApiTest` (exact payload), `PlanWorkbookTest` (three named rows), `export_check.py` (CHECKED / PROVEN / YOUR CHECK present) | the third level is honest by construction: nothing in the product checks a drawing |
-| Excel workbook (a real spreadsheet application can open it) | **Yes** | the file built by `tools/export.php` was opened with **openpyxl** — an independent reader — for 12 m and 6 m | 3 sheets, 23 bars / 1 104 painted strip cells (12 m) and 52 bars / 2 496 (6 m); banner, answer line, four KPI cards and five sections found in the new layout; no autofilter, no gridlines; landscape cutting plan; `zipfile.testzip()` clean; numbers match the verified plan |
+| Excel workbook (a real spreadsheet application can open it) | **Yes** | the file built by `tools/export.php` was opened with **openpyxl** — an independent reader — for 12 m and 6 m | 4 sheets (Summary, Cutting plan, Patterns, Offcuts), 23 bars / 1 104 painted strip cells (12 m) and 52 bars / 2 496 (6 m); banner, answer line, four KPI cards and five sections found in the new layout; no autofilter, no gridlines; landscape cutting plan; `zipfile.testzip()` clean; numbers match the verified plan |
 | How the workbook **looks** | **Partly** | `tools/render_workbook.py` paints the sheets from openpyxl into a PNG (fills, merges, widths, heights, alignment, type size, number formats) and was used to iterate the layout | a design aid, not a renderer: it does not wrap text or lay out exactly as Excel does — the final judgement needs Excel/LibreOffice on your PC |
 | The 1-D drawing maths (segments, colours, order, overflow) | **Yes** | `resources/lib/layout.ts` compiled with `tsc` and executed in Node against the recorded engine bars | 23 bars: no segment overflow, colour = cut length, remainder class correct, order preserved |
 | How the drawings *look* | **No** | no browser in the sandbox | open `/app/plans`, compare against the workbook |
@@ -162,7 +165,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 181 tests, 1 031 assertions, ~1.0 s (wasm) | < 2 s | 30 s |
+| PHP unit suite | 200 tests, 1 368 assertions, ~1.7 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
@@ -187,6 +190,29 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — engine failures, repeated clicks, patterns, reproducible exports
+- Did: **codes.** `ProcessException` now carries a catalogue code (E3005) and
+  `ApiResponse` catches it before the storage catch-all — a missing interpreter
+  used to arrive at the browser as E4001 "disk full". `OptimisationService::solve()`
+  decodes the payload before judging the exit code, so the engine's own sentence
+  survives: exit 2 → E3001, exit 4 / 137 → E3005 with the exit code, our deadline
+  → E3003, unreadable or capped stdout → E3004. **Clicks.** `FileStore::acquireLock()`
+  (atomic `O_EXCL` lock file, stale after 120 s, released in a `finally`) answers a
+  second concurrent solve with 429 / E3002 + `retry_after_s`; `findPlanByRequest()`
+  returns the plan already stored for the same canonical request within 10 minutes
+  (`reused: true`) instead of solving again. **Patterns.** A fourth sheet, one row
+  per distinct cut list with its multiplicity. **Reproducible exports.** `Xlsx::createdAt()`
+  stamps the package with the plan's `created_at`, so two exports of one plan are
+  byte-identical.
+- Verified: PHP **200 tests / 1 368 assertions / 0 failures** (wasm 8.3.11), all
+  75 PHP files parse; `export_check.py` clean at 12 m (25 summary rows, 23 bars,
+  5 patterns) and 6 m (52 bars, 4 patterns); two PHP processes producing the same
+  workbook gave the same sha256; `check_docs.py` clean.
+- Not verified: the real `proc_open` boundary (wasm has none) — the exit paths are
+  replayed from `optimizer/cli.py`'s actual codes, not observed; the lock across two
+  real concurrent requests, which needs your PC.
+- Next: P3-04 (PDF) or P1-12 (parse budget) — see `docs/TASKS.md`.
 
 ### 2026-12-28 — agent — 1-D bar drawings and a real Excel workbook
 - Did: **drawings.** `resources/lib/layout.ts` turns a verified `pieces_mm`

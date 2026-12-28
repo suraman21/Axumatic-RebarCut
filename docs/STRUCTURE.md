@@ -17,7 +17,7 @@ rebar/
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
 │   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan report workbook (exists, tested)
 │   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
-│   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Offcuts sheets
+│   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Patterns / Offcuts
 │   ├── Storage/                  file store: schedules/{id}/, plans/{id}.json (exists, tested)
 │   ├── Report/                   PDF schedule (Dompdf)                        (Phase 3)
 │   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)

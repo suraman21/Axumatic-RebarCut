@@ -15,6 +15,10 @@ final class Json
 {
     private const FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
+    /** E3002: another optimisation already holds the lock for this schedule. */
+    private const BUSY_CODE = 'E3002';
+    private const BUSY_RETRY_AFTER_S = 15;
+
     /** @return array{status:int,headers:array<string,string>,body:string} */
     public static function success(mixed $data, int $status = 200): array
     {
@@ -29,6 +33,12 @@ final class Json
         array $details = [],
         ?string $correlationId = null,
     ): array {
+        if ($code === self::BUSY_CODE) {
+            // E3002 is the only "come back later" answer the API gives, so it
+            // says how long to wait instead of leaving the browser to guess.
+            $details += ['retry_after_s' => self::BUSY_RETRY_AFTER_S];
+        }
+
         $payload = ['error' => [
             'code' => $code,
             'message' => $message ?? ErrorCatalog::message($code),

@@ -19,6 +19,7 @@ script will run that itself when `--file` is not given.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -78,7 +79,8 @@ def main() -> int:
         fail("the file is not a readable zip archive")
 
     book = load_workbook(path)
-    expected_sheets = ["Summary", "Cutting plan", "Offcuts"]
+    # Reading order: the answer, the bars, the runs, then what is left over.
+    expected_sheets = ["Summary", "Cutting plan", "Patterns", "Offcuts"]
     if book.sheetnames != expected_sheets:
         fail(f"sheets are {book.sheetnames}, expected {expected_sheets}")
 
@@ -153,6 +155,26 @@ def main() -> int:
     if strip_cells < bars * 10:
         fail("the drawn bar strips are missing or empty")
 
+    # The patterns sheet is the same 23 bars grouped by run: its multiplicities
+    # must add up to the bar count the cutting sheet draws, or the two disagree
+    # in front of the foreman.
+    patterns = book["Patterns"]
+    if patterns["A2"].value != "Cutting patterns":
+        fail(f"the patterns sheet has lost its title (A2 = {patterns['A2'].value!r})")
+    pattern_rows = [
+        row for row in patterns.iter_rows(min_row=7, min_col=1, max_col=5)
+        if isinstance(row[0].value, str) and row[0].value.startswith("Ø")
+    ]
+    if not pattern_rows:
+        fail("no pattern rows recognised")
+    if sum(int(row[3].value or 0) for row in pattern_rows) != bars:
+        fail(
+            "the patterns sheet accounts for "
+            f"{sum(int(row[3].value or 0) for row in pattern_rows)} bars but the cutting plan draws {bars}"
+        )
+    if len(pattern_rows) > bars:
+        fail("there are more patterns than bars; the grouping is not grouping")
+
     offcuts = book["Offcuts"]
     if offcuts["A2"].value != "Offcuts and scrap":
         fail(f"the offcut sheet has lost its title (A2 = {offcuts['A2'].value!r})")
@@ -163,6 +185,19 @@ def main() -> int:
     print(f"ok    reusable offcut: {cards['Reusable offcut']} m")
     print(f"ok    mass: {summary['A9'].value}")
     print(f"ok    summary: {summary.max_row} rows, {sum(1 for _ in summary.merged_cells.ranges)} merges")
+    print(f"ok    patterns: {len(pattern_rows)} distinct runs cover {bars} bars")
+
+    # Reproducibility: the same plan exported twice must be the same bytes, or a
+    # workbook emailed to a client cannot be diffed against the one on the server.
+    if temporary is not None:
+        again = path.with_name(path.stem + "-again.xlsx")
+        build(again, options.stock)
+        first_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        second_hash = hashlib.sha256(again.read_bytes()).hexdigest()
+        if first_hash != second_hash:
+            fail(f"two exports of the same plan differ: {first_hash[:12]} vs {second_hash[:12]}")
+        print(f"ok    reproducible: two builds, sha256 {first_hash[:12]}…, {path.stat().st_size} bytes")
+        again.unlink(missing_ok=True)
 
     if temporary is not None:
         Path(temporary.name).unlink(missing_ok=True)

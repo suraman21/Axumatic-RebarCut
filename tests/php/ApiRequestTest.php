@@ -7,6 +7,7 @@ use App\Http\Json;
 use App\Http\Request;
 use App\Http\RequestException;
 use App\Import\ImportException;
+use App\Process\ProcessException;
 use Tests\Assert;
 
 /** A readable stream holding $contents, as php://input would. */
@@ -99,6 +100,34 @@ return [
         Assert::same('E4001', $error['code']);
         Assert::false(str_contains($response['body'], 'var/www'), 'paths stay out of the response');
         Assert::true(($error['correlation_id'] ?? '') !== '');
+    },
+
+    'an engine that will not start is E3005, not a full disk' => static function (): void {
+        // ProcessException extends RuntimeException, so before this branch the
+        // storage catch-all answered E4001 (507, "storage full") for a missing
+        // interpreter — sending people to look at the wrong thing entirely.
+        foreach ([
+            'guard' => static fn (callable $fn): array => ApiResponse::guard($fn),
+            'guardDownload' => static fn (callable $fn): array => ApiResponse::guardDownload($fn),
+        ] as $name => $guard) {
+            $response = $guard(static function (): array {
+                throw new ProcessException('The Python interpreter is not configured. Set PYTHON_BIN in .env.');
+            });
+            $error = json_decode($response['body'], true)['error'];
+            Assert::same(503, $response['status'], $name);
+            Assert::same('E3005', $error['code'], $name);
+            Assert::contains('PYTHON_BIN', (string) $error['details']['detail'], $name);
+        }
+    },
+
+    'the busy answer tells the browser how long to wait' => static function (): void {
+        $response = ApiResponse::guard(static function (): array {
+            throw new ImportException('E3002', 'already running');
+        });
+        $error = json_decode($response['body'], true)['error'];
+        Assert::same(429, $response['status']);
+        Assert::same('E3002', $error['code']);
+        Assert::true((int) $error['details']['retry_after_s'] > 0, 'a 429 without a wait hint is a guess');
     },
 
     'refuse builds a coded error without an exception' => static function (): void {
