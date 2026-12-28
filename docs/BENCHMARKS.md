@@ -24,6 +24,11 @@ python3 -m venv .venv && .venv/bin/pip install ortools
     --lengths-per-group 8 --stock 6000 --out docs/benchmarks/stock-6000mm.json
 .venv/bin/python tools/benchmark_baseline.py --sizes XS,S,M --out docs/benchmarks/baseline-vs-mip.json
 .venv/bin/python tools/validate.py --trials 200 --seed 11
+
+# Reading a schedule (the cost before the solver), §7
+.venv/bin/python tools/gen_schedule.py --rows 2000 --out /tmp/site-2000.xlsx
+.venv/bin/python tools/benchmark_parse.py --sizes 500,2000,5000,10000 \
+    --out docs/benchmarks/parse-cost.json   # --runs 5 for the table above
 ```
 
 Shared parameters for every run below: stock 12,000 mm (except the 6,000 mm
@@ -141,13 +146,67 @@ produced wrong plans in production:
    filling 1000+2000+3000 pattern). Fixed by enumerating near-optimal columns
    after convergence and by adding a bar-elimination repair pass.
 
-## 7. What is still unmeasured
+## 7. Reading the schedule: the cost before the solver
+
+The numbers above start from clean numeric data. In production the first thing
+that happens is a workbook being read: `python -m optimizer.bbs parse`, started by
+PHP as a fresh child process on every request (ADR-0002). This section is that
+cost, at the sizes a real building produces.
+
+`tools/gen_schedule.py` builds the input in the customer's layout — two title
+rows, header on row 3, `Dia (mm)` / `No. of Bars` / `Cutting Length (mm)`, a
+`TOTAL` footer — with 28 distinct cut lengths across three diameters, four bars
+per footing, and a fixed seed so the file is identical on every machine.
+
+| Format | Data rows | CLI wall (a real child process, median of 5) | `parse_file` alone (warm) | Pieces |
+|---|---|---|---|---|
+| CSV | 500 | 67 ms (63–76) | 11 ms | 6 777 |
+| CSV | 2 000 | **118 ms** (98–157) | 39 ms | 27 722 |
+| CSV | 5 000 | 171 ms (158–202) | 97 ms | 69 414 |
+| CSV | 10 000 | 321 ms (281–361) | 164 ms | 139 519 |
+| XLSX | 500 | 261 ms (235–272) | 42 ms | 6 777 |
+| XLSX | 2 000 | **437 ms** (393–466) | 169 ms | 27 722 |
+| XLSX | 5 000 | 562 ms (555–639) | 377 ms | 69 414 |
+| XLSX | 10 000 | 1 001 ms (947–1 026) | 832 ms | 139 519 |
+
+Read that table as follows:
+
+* **A 2 000-row workbook costs about 0.44 s**, of which roughly 0.17 s is the
+  importer's own work and the rest is `openpyxl` reading the file. Against the
+  60 s wall deadline in `PythonRunner` that is **0.7 %** — the parse is not the
+  bottleneck, the solver is.
+* **The gap between the two columns is interpreter start plus imports** (~60 ms
+  for CSV, ~270 ms for XLSX where `openpyxl` has to load). It is paid on every
+  request because there is no resident worker; that is the price of ADR-0002 and
+  it is comfortably affordable at these sizes.
+* **Growth is linear**, about 0.08 ms per row for XLSX and 0.03 ms for CSV, so
+  the 20 000-row `MAX_ROWS` guard sits at roughly 2 s of reading — still an order
+  of magnitude inside the deadline. The guard exists to bound a hostile or
+  pathological file, not because the reader is slow.
+* **`source_row` is 1-based and matches Excel** at scale (sheet row 4 is the
+  first data row for the customer layout), which is what makes a "row 1 847 is
+  flagged" message findable in the file. Asserted at 2 000 rows, not just on the
+  8-row fixture.
+* **Read the numbers as an order of magnitude.** The figures are medians of five
+  child processes on a shared 2-vCPU sandbox and the spread is real: repeat runs
+  of the same 2 000-row workbook have landed between 294 ms and 506 ms. The
+  conclusion — about half a second for a two-thousand-row workbook, and no more
+  than a couple of seconds at the 20 000-row cap — holds across every run.
+
+Measured 2026-12-28 on the 2-vCPU sandbox (CPython 3.11.2, openpyxl 3.1.5), five
+child processes and three warm parses per row of the table —
+`docs/benchmarks/parse-cost.json`. Not the hosting server: LVE CPU throttling and
+slow disk on a cPanel account can multiply all of the above, which is exactly what
+`tools/hosting_check.php?bench=1` is for.
+
+## 8. What is still unmeasured
 
 * **The real server.** Everything above must be re-run on the cPanel account
   (`tools/hosting_check.php?bench=1`), including LVE CPU throttling behaviour,
   which the sandbox cannot simulate.
-* **XLS parsing cost.** Benchmarking here starts from clean numeric data;
-  reading a 2,000-row workbook with PhpSpreadsheet is PHP-side work that is
-  measured separately during Phase 0 (see the proposal's budget table).
+* **Reading a workbook on the server.** §7 measures the Python reader in the
+  sandbox; the PHP side (`BbsReader` → `proc_open`) and a cold page cache on the
+  cPanel account are still unmeasured, and PhpSpreadsheet is no longer on that
+  path at all (ADR-0009).
 * **Concurrency.** Two simultaneous solves on the same account may hit
   `NPROC`/CPU limits. Needs a deliberate two-browser test on the real host.

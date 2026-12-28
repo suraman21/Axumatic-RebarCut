@@ -25,12 +25,13 @@ script ends with a PASS/FAIL table.
 | PHP unit | `php tests\php\run.php` | 200 tests / 1 368 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
-| Front-end consistency | `python3 tools/check_frontend.py` | 134 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 31 tests | solver invariants, the health-probe contract, or the schedule reader broke |
+| Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 35 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
 | Docs | `tools\check_docs.py` | 31 files | a broken link/heading/claim-tag slipped in |
+| Schedule at scale | `python3 tools/benchmark_parse.py --sizes 500,2000,5000,10000` | 8 runs (csv + xlsx) | the reader slowed down unexpectedly, or the generated schedule no longer matches the customer layout |
 | Import pipeline (real) | `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on **your** machine — the one check the agent cannot run |
 | Workbook, independent reader | `python3 tools\export_check.py --stock 12m` (also `6m`) | 3 sheets / 23 bars / 1 104 strip cells | Excel's own format is no longer what openpyxl reads: a broken part, a lost banner, an autofilter creeping back in, or a bar whose drawing went empty |
 

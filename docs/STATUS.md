@@ -64,7 +64,7 @@ are separate risks and both are documented.
 | **Engine health probe**: `/api/health` executes `optimizer/health_probe.py` and reports python/OR-Tools/GLOP-SCIP-CBC instead of merely checking a file exists | `optimizer/health_probe.py`, `app/Http/Health.php::parseProbe` |
 | **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
 | **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
-| **Python tests: 13** (solver 8 + health probe 5) | `tests/test_health_probe.py` |
+| **Python tests: 35** (solver 8, health probe 5, schedule reader 22) | `tests/`, `optimizer/` |
 | **SaaS front end**: product page (hero with a drawn cutting plan, capabilities, measured benchmarks, plans, FAQ) and workspace shell (sidebar, KPIs, live system status, honest empty states) | `resources/` — React 18 + TypeScript + Vite |
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
@@ -93,7 +93,8 @@ only. Claims below are exactly what was executed.
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
 | PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 200 tests / 1 368 assertions, 0 failures |
-| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 18 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
+| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 22 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
+| Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 22 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
 | **Failure injection — engine unavailable** | **Yes** | `OptimisationServiceTest` + `ApiRequestTest`, with a fake runner replaying each real exit path of `optimizer/cli.py` | missing interpreter → `E3005` (503, `PYTHON_BIN` in the detail); killed child (exit 137) → `E3005` with the exit code; ours deadline → `E3003`; corrupt / truncated / non-object stdout → `E3004`; engine refuses the job (exit 2) → `E3001` with the engine's own sentence. The storage catch-all no longer swallows engine failures as `E4001` |
@@ -168,7 +169,9 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | PHP unit suite | 200 tests, 1 368 assertions, ~1.7 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
-| Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
+| Reading a 2 000-row workbook (XLSX, as a child process) | 437 ms median (393–466; 169 ms parse + ~270 ms interpreter/openpyxl) | ≤ 2 s | 10 s |
+| Reading a 10 000-row workbook (XLSX) | 1 001 ms median | ≤ 5 s | 20 s |
+| Python unit suite | 35 tests, 1.3 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
 ---
@@ -190,6 +193,30 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — the reader measured at the size a building actually is
+- Did: **a schedule generator** — `tools/gen_schedule.py` writes 500–10 000 rows in
+  the customer's exact layout (titles, header on row 3, `Dia (mm)` /
+  `No. of Bars` / `Cutting Length (mm)`, `TOTAL` footer), 28 fixed cut lengths,
+  three diameters, four bars per footing, deterministic from `--seed 7`.
+  **A reader benchmark** — `tools/benchmark_parse.py` measures both numbers that
+  matter: the wall clock of a real child process (what a request pays, and what
+  the 60 s deadline bounds) and `parse_file` warm (the importer's own cost),
+  csv and xlsx, 500/2 000/5 000/10 000 rows, written to
+  `docs/benchmarks/parse-cost.json`. **Scale tests** — `ScaleTests` in
+  `tests/test_bbs.py`: 2 000 rows parse completely with the footer excluded, the
+  workbook and the CSV agree row for row, the 20 000-row cap is enforced, and the
+  generator refuses a half footing.
+- Verified: Python **35 tests / 0 failures** (ORTools 9.15.6755); a 2 000-row
+  XLSX read in **437 ms** as a child process, median of five runs (169 ms of it
+  the importer itself), CSV 118 ms; 10 000 rows 1 001 ms — linear, ~0.08 ms/row
+  for XLSX; `source_row` 1-based and equal to the Excel row number at 2 000 rows.
+  Findings, the spread between runs and the budget argument in `BENCHMARKS.md` §7.
+- Not verified: the PHP side of the same read (`BbsReader` → `proc_open` to this
+  CLI) and a cold page cache on the cPanel account, which can multiply these
+  numbers; `tools/hosting_check.php?bench=1` is still the answer for that.
+- Next: P1-13 (a corpus of files that actually broke the importer) or the MariaDB
+  decision — the schema exists and is never queried.
 
 ### 2026-12-28 — agent — engine failures, repeated clicks, patterns, reproducible exports
 - Did: **codes.** `ProcessException` now carries a catalogue code (E3005) and

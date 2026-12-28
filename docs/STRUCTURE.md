@@ -44,6 +44,8 @@ rebar/
 ├── tools/                        developer and operations tooling (exists)
 │   ├── pipeline.php              one real run: xlsx → job → engine → verified bar count
 │   ├── benchmark.py  benchmark_baseline.py  validate.py
+│   ├── gen_schedule.py           a 500–10 000-row BBS in the customer's layout, fixed seed
+│   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design

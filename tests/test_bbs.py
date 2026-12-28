@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from optimizer import bbs
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tools import gen_schedule  # noqa: E402  (after sys.path setup)
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL = ROOT / "tests" / "fixtures" / "bbs" / "footing-schedule.xlsx"
@@ -242,6 +246,82 @@ class CliTests(unittest.TestCase):
         self.assertEqual(0, bbs.main(["inspect", "--file", str(REAL), "--out", out]))
         payload = json.loads(Path(out).read_text(encoding="utf-8"))
         self.assertEqual("Reinforcement Schedule", payload["sheets"][0]["name"])
+
+
+class ScaleTests(unittest.TestCase):
+    """A real building is thousands of rows, not eight.
+
+    The customer's fixture proves the layout is read correctly; these prove the
+    reader still is at the size a schedule actually reaches, and that the caps in
+    `bbs` are enforced rather than hoped for. Timings for the same generated
+    files are recorded in `docs/BENCHMARKS.md` §7 (`tools/benchmark_parse.py`);
+    nothing here asserts a duration, because a timing assertion fails on a busy
+    machine and teaches nobody anything.
+    """
+
+    def _write(self, grid: list[list[object]], suffix: str) -> str:
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "large-schedule" + suffix)
+        if suffix == ".csv":
+            gen_schedule.write_csv(grid, path)
+        else:
+            gen_schedule.write_xlsx(grid, path)
+        return path
+
+    def test_two_thousand_rows_parse_completely(self) -> None:
+        grid = gen_schedule.rows(2000)
+        path = self._write(grid, ".csv")
+
+        payload = bbs.parse_file(path)
+
+        self.assertEqual(2, payload["header"]["row_index"], "the header is on row 3")
+        self.assertEqual(2000, payload["stats"]["rows"], "the TOTAL footer must not be imported")
+        self.assertEqual(2000, payload["stats"]["clean"])
+        expected = sum(int(row[5]) for row in grid[3:-1])
+        self.assertEqual(expected, payload["stats"]["pieces"])
+        self.assertEqual(0, payload["stats"]["pieces_flagged"], "nothing in a clean schedule is flagged")
+
+        # Every row keeps its own numbers: no drift, no off-by-one at the ends.
+        first, last = payload["rows"][0], payload["rows"][-1]
+        self.assertEqual(4, first["source_row"], "the first data row is sheet row 4, as Excel numbers it")
+        self.assertEqual("F1", first["member_ref"])
+        self.assertEqual(16, first["diameter_mm"])
+        self.assertEqual(int(grid[3][6]), first["length_mm"])
+        self.assertEqual(int(grid[3][5]), first["quantity"])
+        self.assertEqual(2003, last["source_row"])
+        self.assertEqual("F500", last["member_ref"])
+        self.assertEqual(int(grid[-2][6]), last["length_mm"])
+        self.assertEqual(int(grid[-2][5]), last["quantity"])
+
+    def test_two_thousand_rows_from_a_workbook_match_the_csv(self) -> None:
+        grid = gen_schedule.rows(2000)
+        from_csv = bbs.parse_file(self._write(grid, ".csv"))
+        from_xlsx = bbs.parse_file(self._write(grid, ".xlsx"))
+
+        self.assertEqual(from_csv["stats"], from_xlsx["stats"])
+        self.assertEqual(
+            [row["length_mm"] for row in from_csv["rows"]],
+            [row["length_mm"] for row in from_xlsx["rows"]],
+        )
+
+    def test_the_row_cap_is_enforced_not_hoped_for(self) -> None:
+        # MAX_ROWS is the guard against a 100 000-row dump. Feed it more than the
+        # cap and the reader must stop at the cap, not read the whole thing.
+        rows = bbs.MAX_ROWS + 40
+        path = self._write(gen_schedule.rows(rows), ".csv")
+
+        name, grid = bbs.read_grid(path)
+
+        self.assertEqual(bbs.MAX_ROWS, len(grid), "read_grid must stop at MAX_ROWS")
+        self.assertEqual(0, bbs.parse_file(path)["stats"]["with_problems"])
+
+    def test_the_generator_refuses_a_half_footing(self) -> None:
+        # Four bars per footing: a row count that is not a multiple of four would
+        # build a schedule no engineer would send, and hide an off-by-one.
+        with self.assertRaises(ValueError):
+            gen_schedule.rows(2001)
+        with self.assertRaises(ValueError):
+            gen_schedule.rows(2)
 
 
 if __name__ == "__main__":
