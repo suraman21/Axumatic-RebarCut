@@ -26,14 +26,17 @@ return [
         Assert::contains('Ø16    B500BWR        7     28    89.7%', $report);
         Assert::contains('PROVEN_OPTIMAL', $report);
         Assert::contains('Total                23    104    94.6%      10.90       2.94', $report);
-        Assert::contains('Nominal mass 284.3 kg', $report);
-        Assert::contains('job fingerprint abcdef012345…', $report);
+        Assert::contains('Nominal mass: 284.3 kg cut out of 303.4 kg bought', $report);
+        Assert::contains('Verified: calculation checked · optimisation proven · engineering input your check', $report);
+        Assert::contains('Job fingerprint abcdef012345…', $report);
     },
 
     'the report survives an empty-ish payload without warnings' => static function (): void {
         $report = PlanReport::render([], ['answer' => 'nothing', 'groups' => [], 'totals' => []]);
         Assert::contains('Read 0 rows (0 flagged): 0 pieces, 0.00 m of bar', $report);
         Assert::contains('nothing', $report);
-        Assert::contains('Nominal mass 0.0 kg', $report);
+        Assert::contains('Nominal mass: 0.0 kg cut out of 0.0 kg bought', $report);
+        // No groups means no proof: the report must not claim optimality.
+        Assert::contains('optimisation best found', $report);
     },
 ];

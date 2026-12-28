@@ -72,13 +72,37 @@ final class PlanReport
         );
 
         $lines[] = '';
+        // Two masses: what is cut and what is bought. The difference is the
+        // offcut, already listed above — not waste that needs explaining twice.
         $lines[] = sprintf(
-            'Nominal mass %.1f kg%s',
+            'Nominal mass: %.1f kg cut out of %.1f kg bought',
             (float) ($totals['weight_kg'] ?? 0),
-            $fingerprint !== '' ? ' · job fingerprint ' . substr($fingerprint, 0, 12) . '…' : ''
+            (float) ($totals['stock_weight_kg'] ?? 0)
         );
+        $lines[] = sprintf(
+            'Verified: calculation checked · optimisation %s · engineering input your check',
+            self::proven($summary) ? 'proven' : 'best found'
+        );
+        if ($fingerprint !== '') {
+            $lines[] = 'Job fingerprint ' . substr($fingerprint, 0, 12) . '…';
+        }
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * @param array<string,mixed> $summary
+     */
+    private static function proven(array $summary): bool
+    {
+        $labels = [];
+        foreach ((array) ($summary['groups'] ?? []) as $group) {
+            if (is_array($group)) {
+                $labels[] = (string) ($group['optimality'] ?? '');
+            }
+        }
+
+        return $labels !== [] && !array_diff($labels, ['PROVEN_OPTIMAL']);
     }
 
     /** Thin thousands separator: 12000 → "12 000", so a column of numbers stays readable. */

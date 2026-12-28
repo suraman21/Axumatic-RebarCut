@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Spreadsheet;
 
+use App\Job\PlanSummary;
+
 /**
  * The cutting plan as a workbook somebody opens and understands in five seconds.
  *
@@ -125,27 +127,119 @@ final class CuttingPlanWorkbook
         $row = self::factBlock($sheet, $plan, $totals, $row);
         $row = self::diameterTable($sheet, $plan, $totals, $row + 1);
         $row = self::wasteTable($sheet, $plan, $totals, $bought, $row + 1);
+        $row = self::massTable($sheet, $plan, $totals, $row + 1);
         $row = self::legendTable($sheet, $plan, $row + 1);
 
-        $row = self::section($sheet, $row + 1, 'CHECKED BEFORE IT WAS STORED');
+        $row = self::section($sheet, $row + 1, 'WHAT IS VERIFIED — AND WHAT IS NOT');
 
-        // Three short lines instead of a paragraph: this is the part a site
-        // engineer reads to decide whether to trust the plan, so it has to be
-        // scannable, and every claim is checkable by hand.
-        $checks = [
-            'every bar re-derives from its cut list — remainder = stock − trim − cuts − kerf',
-            'the pieces cover exactly what the schedule asked for, diameter by diameter',
-            sprintf('the optimality label matches the certified lower bound — %d stock bars in total', count(self::barsOf($plan))),
+        // Three levels, kept apart on purpose. A plan can be arithmetically
+        // perfect and still be built from the wrong drawing, so the report says
+        // which of the three has been checked instead of claiming one "verified".
+        $ledger = [
+            [
+                'Calculation',
+                'CHECKED',
+                Palette::GOOD,
+                'every bar re-derives from its cut list, and pieces + kerf + trim + offcut add up to the bars bought, to the millimetre',
+            ],
+            [
+                'Optimisation',
+                self::proven($plan) ? 'PROVEN' : 'BEST FOUND',
+                self::proven($plan) ? Palette::GOOD : Palette::ATTENTION,
+                self::proven($plan)
+                    ? 'each diameter is at its certified minimum bar count, so no shorter cutting list exists for these pieces'
+                    : 'the search stopped at the best list it found; the certified minimum was not reached for every diameter',
+            ],
+            [
+                'Engineering input',
+                'YOUR CHECK',
+                Palette::ATTENTION,
+                'the cut lengths are taken from your schedule exactly as given — bending allowances, bar shapes and the kerf/trim you entered are not verified by this tool',
+            ],
         ];
-        foreach ($checks as $check) {
-            $sheet->cell($row, 1, '✓', ['size' => 9, 'color' => Palette::BRAND, 'align' => 'right']);
-            $sheet->cell($row, 2, $check, ['size' => 9, 'color' => Palette::MUTED]);
-            for ($column = 3; $column <= 9; $column++) {
-                $sheet->cell($row, $column, '', ['size' => 9, 'color' => Palette::MUTED]);
+
+        foreach ($ledger as [$level, $status, $colour, $detail]) {
+            $sheet->cell($row, 2, $level, ['bold' => true, 'size' => 10, 'color' => Palette::INK, 'valign' => 'top']);
+            $sheet->cell($row, 3, $status, ['bold' => true, 'size' => 8, 'color' => $colour, 'valign' => 'top']);
+            $sheet->cell($row, 4, $detail, ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true, 'valign' => 'top']);
+            for ($column = 5; $column <= 9; $column++) {
+                $sheet->cell($row, $column, '', ['size' => 9, 'color' => Palette::MUTED, 'valign' => 'top']);
             }
-            $sheet->merge($row, 2, $row, 9)->height($row, 16);
+            $sheet->merge($row, 4, $row, 9)->height($row, 26);
             $row++;
         }
+    }
+
+    /**
+     * The mass reconciliation an engineer asks for: what was cut, what was
+     * bought, and the difference that sits in the offcut rack.
+     *
+     * @param array<string,mixed> $plan
+     * @param array<string,mixed> $totals
+     */
+    private static function massTable(Sheet $sheet, array $plan, array $totals, int $row): int
+    {
+        $sheet->cell($row, 1, 'MATERIAL MASS — nominal d²/162 kg per metre, the figure steel is sold on', self::sectionStyle());
+        for ($column = 2; $column <= 9; $column++) {
+            $sheet->cell($row, $column, '', self::sectionStyle());
+        }
+        $sheet->height($row, 22);
+        $row++;
+
+        $headers = [2 => 'Diameter', 3 => 'kg/m', 4 => 'Pieces (kg)', 5 => 'Bought (kg)', 6 => 'Left over (kg)'];
+        foreach ($headers as $column => $text) {
+            $sheet->cell($row, $column, $text, self::headerStyle() + ['align' => $column === 2 ? 'left' : 'right']);
+        }
+        $sheet->height($row, 24);
+        $row++;
+
+        $pieces = 0.0;
+        $bought = 0.0;
+        foreach (self::groups($plan) as $group) {
+            $diameter = (int) ($group['diameter'] ?? 0);
+            $groupPieces = (float) ($group['weight_kg'] ?? PlanSummary::weightKg($diameter, (int) ($group['useful_mm'] ?? 0)));
+            $groupBought = (float) ($group['stock_weight_kg'] ?? PlanSummary::weightKg($diameter, (int) ($group['bars_needed'] ?? 0) * (int) ($plan['stock_len_mm'] ?? 0)));
+            $pieces += $groupPieces;
+            $bought += $groupBought;
+
+            $style = self::dataStyle();
+            $sheet->cell($row, 2, sprintf('Ø%d  %s', $diameter, (string) ($group['grade'] ?? '')), $style);
+            $sheet->cell($row, 3, PlanSummary::weightKg($diameter, 1000), $style + ['align' => 'right', 'numFmt' => '0.000']);
+            $sheet->cell($row, 4, $groupPieces, $style + ['align' => 'right', 'numFmt' => '#,##0.0']);
+            $sheet->cell($row, 5, $groupBought, $style + ['align' => 'right', 'numFmt' => '#,##0.0']);
+            $sheet->cell($row, 6, $groupBought - $groupPieces, $style + ['align' => 'right', 'numFmt' => '#,##0.0']);
+            $sheet->height($row, 17);
+            $row++;
+        }
+
+        $total = self::totalStyle();
+        $sheet->cell($row, 2, 'Total', $total);
+        $sheet->cell($row, 3, '', $total);
+        $sheet->cell($row, 4, $pieces, $total + ['align' => 'right', 'numFmt' => '#,##0.0']);
+        $sheet->cell($row, 5, $bought, $total + ['align' => 'right', 'numFmt' => '#,##0.0']);
+        $sheet->cell($row, 6, $bought - $pieces, $total + ['align' => 'right', 'numFmt' => '#,##0.0']);
+        $sheet->height($row, 18);
+        $row++;
+
+        // One line says what the difference is, before anybody mistakes it for
+        // waste or for a rounding error.
+        $sheet->cell(
+            $row,
+            2,
+            sprintf(
+                '%s kg is bought and %s kg is cut: the %s kg between them is the offcut and scrap already listed above.',
+                self::kg($bought),
+                self::kg($pieces),
+                self::kg($bought - $pieces)
+            ),
+            ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true]
+        );
+        for ($column = 3; $column <= 9; $column++) {
+            $sheet->cell($row, $column, '', ['size' => 9, 'color' => Palette::MUTED]);
+        }
+        $sheet->merge($row, 2, $row, 9)->height($row, 24);
+
+        return $row + 1;
     }
 
     /**
@@ -184,8 +278,13 @@ final class CuttingPlanWorkbook
 
     /**
      * Four figures on one soft band: bars to buy (the loud one), utilisation,
-     * offcut, mass. Equal widths, one fill, so it reads as a single strip of
-     * numbers rather than as four unrelated boxes.
+     * offcut, mass bought. Equal widths, one fill, so it reads as a single strip
+     * of numbers rather than as four unrelated boxes.
+     *
+     * The mass shown is the mass of the **bars bought**, because that is what is
+     * ordered and paid for; the mass of the pieces cut out of them is smaller and
+     * gets its own reconciliation table further down. Showing only the piece
+     * mass reads as if that were the delivery weight.
      *
      * @param array<string,mixed> $plan
      * @param array<string,mixed> $totals
@@ -196,7 +295,7 @@ final class CuttingPlanWorkbook
             ['Bars to buy', (int) ($totals['bars_needed'] ?? 0), '0', true],
             ['Steel utilisation', ((float) ($totals['utilisation_pct'] ?? 0)) / 100, '0.0%', false],
             ['Reusable offcut', ((int) ($totals['reusable_offcut_mm'] ?? 0)) / 1000, '0.00" m"', false],
-            ['Nominal mass', (float) ($totals['weight_kg'] ?? 0), '#,##0.0" kg"', false],
+            ['Steel bought', self::stockWeightKg($plan, $totals), '#,##0.0" kg"', false],
         ];
 
         $columns = [[1, 2], [3, 4], [5, 6], [7, 9]];
@@ -820,6 +919,44 @@ final class CuttingPlanWorkbook
     {
         $timestamp = strtotime($iso);
         return $timestamp === false ? $iso : gmdate('j M Y, H:i', $timestamp) . ' UTC';
+    }
+
+    /**
+     * Mass of the bars actually bought. Falls back to d²/162 per group when the
+     * stored plan predates the field, so an old plan still reports the truth.
+     *
+     * @param array<string,mixed> $plan
+     * @param array<string,mixed> $totals
+     */
+    private static function stockWeightKg(array $plan, array $totals): float
+    {
+        if (isset($totals['stock_weight_kg']) && (float) $totals['stock_weight_kg'] > 0) {
+            return (float) $totals['stock_weight_kg'];
+        }
+
+        $stock = (int) ($plan['stock_len_mm'] ?? 0);
+        $total = 0.0;
+        foreach (self::groups($plan) as $group) {
+            $total += PlanSummary::weightKg((int) ($group['diameter'] ?? 0), (int) ($group['bars_needed'] ?? 0) * $stock);
+        }
+
+        return round($total, 1);
+    }
+
+    /** @param array<string,mixed> $plan */
+    private static function proven(array $plan): bool
+    {
+        $labels = is_array($plan['optimality'] ?? null) ? array_values($plan['optimality']) : [];
+        if ($labels === []) {
+            $labels = array_map(static fn (array $group): string => (string) ($group['optimality'] ?? ''), self::groups($plan));
+        }
+
+        return $labels !== [] && !array_diff($labels, ['PROVEN_OPTIMAL']);
+    }
+
+    private static function kg(float $value): string
+    {
+        return number_format($value, 1, '.', '');
     }
 
     private static function thousands(int $value): string

@@ -50,6 +50,7 @@ creating it.
 | [0008](ADR/0008-php-parses-once-python-solves-only.md) | ~~PHP parses once; Python only solves~~ (superseded by 0009) |
 | [0009](ADR/0009-python-reads-the-workbook.md) | The Python side reads the workbook; PHP still decides what is true |
 | [0010](ADR/0010-workbook-is-a-report.md) | The Excel export is a designed report, not a printed grid |
+| [0011](ADR/0011-three-verification-levels.md) | Three verification levels, never one "verified" badge; two masses, two meanings |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 
