@@ -53,6 +53,7 @@ never contains paths or stack traces.
 | `GET` | `/api/optimisations/{id}` | one stored plan, including the bar-by-bar cutting list | built |
 | `GET` | `/api/optimisations/{id}/export.csv` | cutting list as CSV (Excel/phone friendly) | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.xlsx` | Excel workbook: summary, bar-by-bar plan with a drawn bar, offcuts | built, §2.6 |
+| `GET` | `/api/optimisations/{id}/export.pdf` | A4 cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
 | `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
@@ -406,8 +407,35 @@ the Summary is the tab Excel opens. Every number is a real number (no text that
 only looks like a number) and machine labels such as `PROVEN_OPTIMAL` are
 translated on the page — the raw label stays in the JSON.
 
-**PDF — planned (P3-04).** Needs Dompdf, which is not installed, so it is not
-claimed; the on-screen plan prints through the browser stylesheet instead.
+**PDF — built.** `GET /api/optimisations/{id}/export.pdf` →
+`application/pdf`, attachment named `cutting-plan-{id}.pdf`. Written by
+`App\Pdf\CuttingPlanPdf` with the app's own PDF writer
+([ADR-0016](ADR/0016-a-pdf-without-dependencies.md)): no Dompdf, no
+Composer, no `vendor/` — PDF 1.4, A4 portrait, the two standard Helvetica fonts
+(nothing embedded), one uncompressed content stream per page.
+
+It is the same report as the screen ([ADR-0015](ADR/0015-the-printed-plan.md)),
+fitted to a printer rather than to a browser:
+
+| Page | What is on it |
+|---|---|
+| 1 | The plain answer sentence, four figures (bars to buy, utilisation, reusable offcut, steel bought), the mass line, `BARS BY DIAMETER`, `COLOUR KEY`, then the Balance / Rules / Verified small print |
+| 2…n | Every stock bar as one 25 pt block: bar number, the cuts in order, pieces, cut total, remainder and offcut class, with the bar drawn to scale beside them under its diameter band |
+| last | `Offcuts and scrap` grouped by diameter, longest first — or appended to the bars page when the remaining space allows |
+
+Each page carries a footer with the page number (`Page 2 of 3`), the plan id in
+six characters and the file name. A bar block is never split across a page
+break, so a strip is always read with its numbers. The 12 m fixture plan is 3
+pages / 34 028 B, the 6 m plan 4 pages / 50 545 B, and a 2 000-bar schedule 73
+pages / 2 113 137 B (1.6 s under php-wasm).
+
+Text is **WinAnsi (CP1252)**, because the standard fonts have no Unicode:
+`Ø`, `·`, `—`, `×` are exact, and a character CP1252 lacks is transliterated
+(`→` becomes `->`) rather than dropped. The PDF is deterministic like the
+workbook — `/CreationDate` is the plan's `created_at`, never the clock — so two
+downloads of one stored plan are byte-identical. `tools/pdf_check.py` re-opens
+the file with pypdf and asserts the page count, A4 geometry, extractable text
+with `Ø12` intact, and that the bars are actually drawn (filled rectangles).
 
 **Printing — built.** The plan screen has a print stylesheet: the sidebar,
 topbar, toolbar and toggles disappear, every folded cutting list is forced open,

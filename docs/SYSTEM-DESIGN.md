@@ -48,7 +48,7 @@ flowchart LR
   W -->|proc_open<br/>argv array, no shell| P[Python 3.12 CLI<br/>optimizer.cli + OR-Tools]
   P -->|result JSON file| W
   P -.->|never listens| X[no port, no daemon]
-  W -->|render| R[PhpSpreadsheet / Dompdf]
+  W -->|render| R[app/Spreadsheet + app/Pdf<br/>no runtime libraries]
 ```
 
 Trust boundaries: the browser is untrusted; the uploaded file is untrusted; the
@@ -65,10 +65,10 @@ a path derived from user input.
 | Module | Responsibility | Must not |
 |---|---|---|
 | `Http/` | routing, auth/session, JSON in/out, status codes, rate limiting | contain business rules |
-| `Spreadsheet/` | PhpSpreadsheet read (read-only, chunked), header detection, column classification with confidence, row validation, unit normalisation | recalculate cutting lengths; silently drop rows |
+| `Spreadsheet/` | reader client and row validation, header detection with confidence; the `.xlsx` writer and the cutting-plan report workbook (no PhpSpreadsheet) | recalculate cutting lengths; silently drop rows |
 | `Job/` | group derivation, job JSON build, idempotency key, persistence, result validation and storage | trust the result file without schema + invariant checks |
 | `Process/` | `proc_open` argv invocation, env, cwd, deadlines, termination, stderr capture, exit-code mapping | build a shell string; pass user text into a path |
-| `Report/` | Excel and PDF rendering from stored results only | call Python; recompute totals |
+| `Pdf/` | the printed cutting plan, and the PDF writer that produces it, from stored results only ([ADR-0016](ADR/0016-a-pdf-without-dependencies.md)) | call Python; recompute totals |
 | `Support/` | DB access, config, logging, locks, small utilities | hold feature logic |
 
 ### 4.2 React (`resources/`, built to `public/`)
@@ -363,7 +363,8 @@ violate one requires an ADR and a test proving the invariant still holds.
 Tracked as tasks, but listed here so they are not lost:
 
 1. **Report layout** — one page per bar, or one page per pattern type with a
-   count? Affects Dompdf memory on 2,000-bar jobs. *Needs user input.*
+   count? Affects the PDF's page count on 2,000-bar jobs. *Answered — see
+   [ADR-0015](ADR/0015-the-printed-plan.md).*
 2. **Weight display** — show `kg` alongside `mm` (using `d²/162`)? *Needs user input.*
 3. **Multi-sheet selection** — allow optimising several sheets as one job
    (typical: one workbook per structure level)? Assumed yes; confirm.

@@ -78,7 +78,7 @@ These are now fixed inputs, not options. Where a decision replaces revision 1, t
 | Optimality | Claim optimality only with a certificate; otherwise report the gap and label honestly | Three-state labelling (§4.5) |
 | Runtime | On-demand Python CLI per optimisation; **no** worker, Flask, Passenger or Cron | §6.1, §6.3 |
 | Hosting | Existing cPanel Enterprise shared hosting, Python 3.12.16, MariaDB 11.4.14; prefer it over buying a VPS | §5, §7 |
-| Stack | React + TypeScript, PHP 8.2+, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB, PhpSpreadsheet, Dompdf | §6.2 |
+| Stack | React + TypeScript, PHP 8.2+, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB; the `.xlsx` and PDF writers are our own (no PhpSpreadsheet, no Dompdf) | §6.2 |
 | Reporting | Bars required, patterns, consumption, reusable offcuts, scrap, kerf, end trim, utilisation/waste %, Excel + PDF | §4.6, §6.6 |
 | Roadmap | MVP / V1 / V2 as listed | §8.5 |
 | Principles | Free software, minimal recurring cost, mature libraries, no unnecessary infrastructure, server-side optimisation, no unverified optimality claims | Throughout |
@@ -331,10 +331,10 @@ afterwards.
 public/            React SPA build (Vite) — upload, mapping, results, exports
 app/               PHP 8.2 application (no framework required; PSR-4 autoload)
   Http/            endpoints: upload, sheets, mapping, optimise, status, results
-  Spreadsheet/     PhpSpreadsheet reader, header/column detection, validation
+  Spreadsheet/     header/column detection, validation, dependency-free .xlsx writer
   Job/             job.json builder, record persistence (MariaDB)
   Process/         PythonRunner — proc_open wrapper, timeouts, termination
-  Report/          Excel (PhpSpreadsheet) and PDF (Dompdf) renderers
+  Pdf/             the printed cutting plan and its dependency-free PDF writer
 optimizer/         Python 3.12 + OR-Tools (this repository)
   solver.py        pattern-based solver
   cli.py           --job / --out JSON contract
@@ -400,7 +400,7 @@ internal error. Full example in Appendix A.
 
 ### 6.6 Exports
 
-Excel (PhpSpreadsheet) and PDF (Dompdf) both rendered from stored results in PHP: summary per group, cutting list per bar with pattern diagram, offcut register (reusable offcuts with lengths, so they can be reused on site), scrap totals, kerf/trim reconciliation, and an optimality statement matching the label in §4.5. No Python involvement, so a report can be re-issued years later on a rebuilt server.
+Excel and PDF both rendered from stored results in PHP by the app's own writers ([ADR-0016](ADR/0016-a-pdf-without-dependencies.md)): summary per group, cutting list per bar with pattern diagram, offcut register (reusable offcuts with lengths, so they can be reused on site), scrap totals, kerf/trim reconciliation, and an optimality statement matching the label in §4.5. No Python involvement, so a report can be re-issued years later on a rebuilt server.
 
 ---
 

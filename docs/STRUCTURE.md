@@ -19,7 +19,9 @@ rebar/
 │   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
 │   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Patterns / Offcuts
 │   ├── Storage/                  file store: schedules/{id}/, plans/{id}.json (exists, tested)
-│   ├── Report/                   PDF schedule (Dompdf)                        (Phase 3)
+│   ├── Pdf/                      PDF writer + the printed cutting plan (exists, tested)
+│   │   ├── PdfDocument.php  PdfPage.php    PDF 1.4, A4, Helvetica, WinAnsi, xref
+│   │   └── CuttingPlanPdf.php    the report: answer, every bar drawn, offcuts
 │   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
 ├── bootstrap/autoload.php        PSR-4 autoloader (works without Composer)
 ├── config/app.php                configuration read from .env
@@ -49,6 +51,9 @@ rebar/
 │   ├── hosting_check.php  hosting_check.py
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design
+│   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
+│   ├── fixture_plan.php          one solved plan from the fixtures, shared by the exporters
+│   ├── pdf_check.py              opens that PDF with pypdf and asserts what a reader sees
 │   ├── render_workbook.py        paints a sheet into a PNG (design aid, not a renderer)
 │   └── migrate.php               (Phase 1)
 ├── tests/
@@ -72,7 +77,7 @@ rebar/
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
 ├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
-├── composer.json                 PhpSpreadsheet, Dompdf, PHPUnit
+├── composer.json                 optional dev tooling only — the app itself needs no packages
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig
 └── README.md
@@ -89,7 +94,7 @@ rebar/
 | Anything that builds or validates a job/result | `app/Job/` | the endpoint |
 | Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
 | Excel rendering | `app/Spreadsheet/` | the endpoint, and never in Python |
-| PDF rendering | `app/Report/` | the endpoint, and never in Python |
+| PDF rendering | `app/Pdf/` | the endpoint, and never in Python |
 | Optimisation mathematics | `optimizer/solver.py` | PHP |
 | A benchmark, probe or maintenance script | `tools/` | `app/` |
 | A decision | `docs/ADR/` | a commit message or chat |
