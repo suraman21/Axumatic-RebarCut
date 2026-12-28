@@ -52,7 +52,7 @@ never contains paths or stack traces.
 | `GET` | `/api/optimisations` | stored plans, newest first, optional `?upload_id=` | built |
 | `GET` | `/api/optimisations/{id}` | one stored plan, including the bar-by-bar cutting list | built |
 | `GET` | `/api/optimisations/{id}/export.csv` | cutting list as CSV (Excel/phone friendly) | built, §2.6 |
-| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel cutting schedule | planned, §2.6 |
+| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel workbook: summary, bar-by-bar plan with a drawn bar, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
 | `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
@@ -331,18 +331,30 @@ produced, and a guard against CSV formula injection (a cell that starts with
 `=`, `+`, `-` or `@` gets a leading apostrophe, so a hostile filename cannot
 execute). Unknown id → `E1006` as a JSON error envelope, not a broken download.
 
-**XLSX and PDF — planned (P3-03, P3-04).**
-`/export.xlsx` → `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
-`/export.pdf` → `application/pdf`. Both will be rendered from stored rows only:
-summary per group, cutting list per bar (bar index, pieces, kerf, trim, remainder
-and its class), offcut register, the four-category waste breakdown, and the
-optimality statement. Sheets: `Summary`, `Cutting Plan`, `Offcuts`, `Patterns`.
-They need PhpSpreadsheet/Dompdf, which are not installed here, so they are not
-claimed.
+**XLSX — built.** `GET /api/optimisations/{id}/export.xlsx` →
+`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, attachment.
+Written by `App\Spreadsheet\CuttingPlanWorkbook` with a dependency-free writer
+(`app/Spreadsheet/Xlsx.php` + `Zip.php`): no PhpSpreadsheet, no `ext-zip`, pure
+PHP, so it works on shared hosting and can be tested without a spreadsheet app.
+
+| Sheet | What it is for |
+|---|---|
+| `Summary` | The answer, the bar count, the per-diameter table, the four-category waste breakdown, the cutting rules, the colour key and the verification statement |
+| `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen |
+| `Offcuts` | Remainders grouped by length and class, reusable first, with metres back into stock |
+
+The drawing is built from `pieces_mm`, not from a summary: the cell a piece
+covers is the millimetre range it occupies on the bar, so a full bar looks full.
+Header rows are frozen, columns are sized for A4 landscape, and every number is
+a real number (no text that only looks like a number).
+
+**PDF — planned (P3-04).** Needs Dompdf, which is not installed, so it is not
+claimed; the on-screen plan prints through the browser stylesheet instead.
 
 **Printing — built.** The plan screen has a print stylesheet: the sidebar,
 topbar, toolbar and toggles disappear, every folded cutting list is forced open,
-and each bar row is kept on one page.
+each bar row is kept on one page, and the bar drawings keep their colours
+(`print-color-adjust: exact`).
 
 ### 2.7 `GET /api/health`
 

@@ -20,6 +20,7 @@ use App\Job\JobBuilder;
 use App\Job\OptimisationService;
 use App\Job\PlanCsv;
 use App\Job\ResultValidator;
+use App\Spreadsheet\CuttingPlanWorkbook;
 use App\Process\ProcessException;
 use App\Process\PythonRunner;
 use App\Storage\FileStore;
@@ -186,6 +187,21 @@ $router->get('/api/optimisations/{id}', static function (array $params) use ($sc
 });
 
 $publicDir = APP_BASE_PATH . '/public';
+$router->get('/api/optimisations/{id}/export.xlsx', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
+        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
+        return [
+            'status' => 200,
+            'headers' => [
+                'content-type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'content-disposition' => 'attachment; filename="cutting-plan-' . $plan['id'] . '.xlsx"',
+                'cache-control' => 'no-store',
+            ],
+            'body' => CuttingPlanWorkbook::build($plan),
+        ];
+    });
+});
+
 $router->get('/api/optimisations/{id}/export.csv', static function (array $params) use ($schedulesApi): array {
     return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
         $plan = $schedulesApi()->plan((string) $params['id'])['plan'];

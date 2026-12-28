@@ -15,7 +15,11 @@ rebar/
 │   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary
 │   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
-│   ├── Report/                   Excel (PhpSpreadsheet) + PDF (Dompdf)        (Phase 3)
+│   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan workbook (exists, tested)
+│   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
+│   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Offcuts sheets
+│   ├── Storage/                  file store: schedules/{id}/, plans/{id}.json (exists, tested)
+│   ├── Report/                   PDF schedule (Dompdf)                        (Phase 3)
 │   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
 ├── bootstrap/autoload.php        PSR-4 autoloader (works without Composer)
 ├── config/app.php                configuration read from .env
@@ -79,7 +83,8 @@ rebar/
 | Anything that reads a spreadsheet | `app/Spreadsheet/` | the endpoint |
 | Anything that builds or validates a job/result | `app/Job/` | the endpoint |
 | Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
-| Excel/PDF rendering | `app/Report/` | the endpoint, and never in Python |
+| Excel rendering | `app/Spreadsheet/` | the endpoint, and never in Python |
+| PDF rendering | `app/Report/` | the endpoint, and never in Python |
 | Optimisation mathematics | `optimizer/solver.py` | PHP |
 | A benchmark, probe or maintenance script | `tools/` | `app/` |
 | A decision | `docs/ADR/` | a commit message or chat |
