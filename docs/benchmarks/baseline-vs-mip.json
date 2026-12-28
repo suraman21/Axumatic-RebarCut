@@ -1,0 +1,74 @@
+{
+  "time_limit_s": 10.0,
+  "rows": [
+    {
+      "instance": "XS",
+      "pieces": 62,
+      "distinct_lengths": 8,
+      "piece_to_bin_mip": {
+        "status": "OPTIMAL",
+        "seconds": 0.641,
+        "binaries": 3906,
+        "bars": 12
+      },
+      "ffd_heuristic": {
+        "seconds": 0.0,
+        "bars": 12,
+        "optimality": "PROVEN_OPTIMAL"
+      },
+      "pattern_solver": {
+        "seconds": 0.247,
+        "bars": 12,
+        "lp_bound": 11.658227848101266,
+        "lower_bound_bars": 12,
+        "optimality": "PROVEN_OPTIMAL"
+      }
+    },
+    {
+      "instance": "S",
+      "pieces": 148,
+      "distinct_lengths": 8,
+      "piece_to_bin_mip": {
+        "status": "FEASIBLE",
+        "seconds": 10.017,
+        "binaries": 22052,
+        "bars": 48
+      },
+      "ffd_heuristic": {
+        "seconds": 0.001,
+        "bars": 43,
+        "optimality": "FEASIBLE"
+      },
+      "pattern_solver": {
+        "seconds": 0.117,
+        "bars": 40,
+        "lp_bound": 39.35,
+        "lower_bound_bars": 40,
+        "optimality": "PROVEN_OPTIMAL"
+      }
+    },
+    {
+      "instance": "M",
+      "pieces": 401,
+      "distinct_lengths": 8,
+      "piece_to_bin_mip": {
+        "status": "UNPROVEN(6)",
+        "seconds": 10.14,
+        "binaries": 161202,
+        "bars": null
+      },
+      "ffd_heuristic": {
+        "seconds": 0.003,
+        "bars": 92,
+        "optimality": "FEASIBLE"
+      },
+      "pattern_solver": {
+        "seconds": 0.228,
+        "bars": 89,
+        "lp_bound": 88.60759493670886,
+        "lower_bound_bars": 89,
+        "optimality": "PROVEN_OPTIMAL"
+      }
+    }
+  ]
+}

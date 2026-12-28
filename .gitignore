@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+var/venv/
+
+# Runtime storage (uploads, job files, result files) — never committed
+storage/
+!storage/.gitkeep
+
+# Local scratch
+.linttmp/
+linttmp/
+*.tmp
