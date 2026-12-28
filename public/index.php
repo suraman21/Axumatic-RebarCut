@@ -8,8 +8,11 @@
 declare(strict_types=1);
 
 use App\Http\Health;
+use App\Http\Html;
 use App\Http\Json;
 use App\Http\Router;
+use App\Process\ProcessException;
+use App\Process\PythonRunner;
 use App\Support\Config;
 use App\Support\Database;
 use App\Support\Env;
@@ -55,7 +58,23 @@ $router = new Router();
 $router->get('/api/health', static function () use ($config): array {
     $snapshot = Health::snapshot(
         $config,
-        static fn (): array => Health::pythonExists($config->getString('python.bin')),
+        static function () use ($config): array {
+            // Without proc_open we can only report that a file exists, and we
+            // say so rather than implying the engine was tested.
+            if (!function_exists('proc_open')) {
+                return Health::pythonExists($config->getString('python.bin'));
+            }
+            $runner = PythonRunner::fromConfig($config);
+            try {
+                $result = $runner->run(
+                    [$runner->scriptPath(['optimizer', 'health_probe.py'])],
+                    (float) $config->getInt('python.health_timeout_s', 15),
+                );
+            } catch (ProcessException $e) {
+                return ['ok' => false, 'executed' => false, 'detail' => $e->getMessage()];
+            }
+            return Health::parseProbe($result, $config->getString('python.bin'));
+        },
         static fn (): array => Database::ping($config),
     );
     return Json::raw($snapshot, $snapshot['status'] === 'ok' ? 200 : 503);
@@ -72,13 +91,21 @@ $router->get('/api/error-catalog', static function (): array {
     return Json::success($catalog);
 });
 
-$router->get('/', static function (): array {
+// The API index moved off `/` when the interface landed: `/` is the product
+// page, `/api` lists the machine-readable endpoints, and the workspace lives at
+// `/app` — all four served by the same built bundle below.
+$router->get('/api', static function (): array {
     return Json::raw([
         'status' => 'ok',
-        'message' => 'Axumatic RebarCut — setup ok. See /api/health.',
+        'message' => 'Axumatic RebarCut API. The interface is at /.',
         'endpoints' => ['/api/health', '/api/error-catalog'],
     ]);
 });
+
+$publicDir = APP_BASE_PATH . '/public';
+$router->get('/', static fn (): array => Html::spa($publicDir));
+$router->get('/app', static fn (): array => Html::spa($publicDir));
+$router->get('/app/{section}', static fn (): array => Html::spa($publicDir));
 
 $match = $router->resolve($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 

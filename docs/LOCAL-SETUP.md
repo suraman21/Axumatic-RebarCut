@@ -15,13 +15,17 @@ result from a claim.
 
 | Tool | Version | Why this version | Check |
 |---|---|---|---|
-| PHP | **8.2 or 8.3** (8.2 minimum) | production target is 8.2+; 8.4 works but is not the deployment target | `php -v` |
+| PHP | **8.2 minimum** — your PC runs **8.2.4**, which is the version this code is written and reviewed against (8.3/8.4 work too) | 8.2 is the *floor*: nothing in `app/`, `tools/` or `tests/` uses a post-8.2 feature, so the same code runs on your 8.2.4 and on a newer host | `php -v` |
 | Composer | 2.7+ | PhpSpreadsheet, Dompdf, PHPUnit | `composer -V` |
 | Python | **3.12.x** (3.11–3.13 supported) | production server runs 3.12.16; OR-Tools 9.15 needs ≥3.9 | `python --version` |
-| Node.js | **20 or 22 LTS** | Vite + TypeScript build | `node -v` |
+| Node.js | **20 or 22 LTS** | builds the React interface (Vite + TypeScript). Build-time only — the running app is PHP + Python | `node -v` |
 | npm | 10+ | ships with Node 20/22 | `npm -v` |
-| MariaDB | **11.4** (MySQL 8.0 also works) | matches the production server | `mariadb --version` |
+| MariaDB | **10.4 minimum** (you have **10.4.28**; 11.4 is the production target, MySQL 8.0 also works) | the migration SQL sticks to syntax MariaDB 10.4 accepts, so local 10.4 does not mask a production-only problem | `mariadb --version` |
 | Git for Windows | any current | clone, PowerShell use | `git --version` |
+
+Confirmed against your machine: PHP 8.2.4, MariaDB 10.4.28, project root
+`M:\Axumatic Rebarcut` (the space in the path is why the app launches Python
+with an **argument array**, never a shell string).
 
 **PHP extensions required** (enable in `php.ini`, uncomment the `extension=`
 lines): `mbstring`, `zip`, `dom`, `xml`, `xmlreader`, `xmlwriter`, `gd`,
@@ -112,19 +116,48 @@ The script is idempotent — safe to re-run. It:
    (no compiler needed);
 3. runs `composer install` (skips gracefully if Composer is absent);
 4. runs `npm install` and creates `public/assets` (skips if Node is absent);
-5. creates the database if it does not exist and runs migrations;
-6. prints a summary of what succeeded and what was skipped, with the reason.
+5. runs `npm run build` — TypeScript check plus the Vite bundle into
+   `public/assets/` (the folder is generated, not committed, so without this
+   step the site serves a "front end not built" page that tells you the same
+   thing);
+6. creates the database if it does not exist;
+7. runs `php tools\migrate.php` (forward-only; each file is recorded with a
+   SHA-256 in `schema_migrations`, so an edited, already-applied file stops the
+   run instead of corrupting the schema);
+8. prints a summary of what succeeded and what was skipped, with the reason.
 
-Expected tail of output:
+Expected tail of output (version numbers will match your machine):
 
 ```
 [ok]   python venv  .venv\Scripts\python.exe
 [ok]   ortools      9.15.6755
 [ok]   composer      vendor\ installed
 [ok]   node          packages installed
-[ok]   database      axumatic_rebarcut (0 migrations pending)
-Environment ready. Run:  powershell -File scripts\serve.ps1
+[ok]   front end     public\assets\ built
+[ok]   database      axumatic_rebarcut
+[run ] 0001_uploads_and_schedule.sql (5 statements)
+[run ] 0002_optimisations.sql (5 statements)
+[run ] 0003_operations.sql (2 statements)
+
+Applied 3, skipped 0, failed 0.
+[ok]   migrations   applied
+Environment ready.
+  Start the app:  powershell -File scripts\serve.ps1
+  Run the tests:  powershell -File scripts\test.ps1
 ```
+
+Migrations are plain SQL you can read (`database/migrations/`) and re-check any
+time without changing anything:
+
+```powershell
+php tools\migrate.php --status      # [ ok ] 0001_… / [todo] 0002_…  + "3 applied, 0 pending."
+```
+
+If a migration fails, the runner stops at that file, prints the statement
+number and the first 200 characters of the failing SQL, and exits 1 — nothing
+after it runs. The DDL is MySQL, so a half-applied file is not rolled back;
+restore the file byte-for-byte (the checksum guard tells you if it differs) or
+add a new migration.
 
 ---
 
@@ -138,22 +171,65 @@ Expected:
 
 ```
 Axumatic RebarCut — local server
-  PHP       8.3.x  (built-in server)
+  PHP       8.2.4  (built-in server)
   Document  ...\public
   URL       http://127.0.0.1:8080
   Press Ctrl+C to stop.
 ```
 
-Then open these two URLs in order:
+Then open these URLs in order:
 
 | URL | Expected |
 |---|---|
-| `http://127.0.0.1:8080/api/health` | `{"status":"ok","engine":{...},"database":{...}}` |
-| `http://127.0.0.1:8080/` | the app shell ("Axumatic RebarCut — setup ok") |
+| `http://127.0.0.1:8080/` | the product page: hero, a drawn cutting plan, capabilities, benchmarks, plans, FAQ |
+| `http://127.0.0.1:8080/app` | the workspace: sidebar, KPIs, "System status" (engine + database) and "Start here" |
+| `http://127.0.0.1:8080/api/health` | `{"status":"ok","engine":{"ok":true,"executed":true,...},"database":{"ok":true,...}}` |
 
-If `/api/health` returns `{"status":"degraded"}` the JSON explains which side
-failed (engine path, database connection) and how to fix it — that endpoint
-exists precisely so setup problems are readable instead of a blank page.
+The workspace is honest about scope: schedules, optimisations and plans show
+empty states because the BBS import is the next thing being built, while the
+engine and database panels show **live** values from `/api/health`. Click the
+status pill in the top bar to re-run the engine probe.
+
+Working on the interface itself (optional — the app runs fine without it):
+
+```powershell
+npm run dev      # Vite on http://127.0.0.1:5173, proxies /api to PHP on :8080
+npm run build    # rebuild public\assets\ after changes
+npm run typecheck
+```
+
+Open `http://127.0.0.1:5173/` in that mode; run `scripts\serve.ps1` in a second
+window so the proxy has a PHP backend to talk to.
+
+`/api/health` does not just look for a file called `python.exe` — it **runs**
+`optimizer/health_probe.py` through the same `proc_open` path the solver will
+use, so the answer means "Python started and OR-Tools loaded". Abridged real
+payload:
+
+```json
+{
+  "status": "ok",
+  "engine": {
+    "python_bin": "M:\\Axumatic Rebarcut\\.venv\\Scripts\\python.exe",
+    "ok": true,
+    "executed": true,
+    "python": "3.12.x",
+    "ortools": "9.15.6755",
+    "solvers": { "glop": true, "scip": true, "cbc": true },
+    "detail": "python 3.12.x · ortools 9.15.6755 · glop/scip/cbc available"
+  },
+  "database": { "ok": true, "server": "10.4.28-MariaDB" }
+}
+```
+
+If it returns `{"status":"degraded"}`, the JSON names the failing side and how
+to fix it. The three cases you are most likely to see:
+
+| `engine.detail` | Meaning | Fix |
+|---|---|---|
+| `The Python interpreter is not configured…` | `PYTHON_BIN` empty in `.env` | re-run `scripts\setup.ps1` |
+| `…did not return JSON` / `ModuleNotFoundError: No module named 'ortools'` | `PYTHON_BIN` points at the system Python, not the venv | set it to `.venv\Scripts\python.exe` |
+| `interpreter present (not executed)` | your PHP has no `proc_open` (should not happen locally) | check `php -i | findstr disable_functions` |
 
 Front-end development (later phase): `npm run dev` in a second window; Vite
 proxies `/api` to `http://127.0.0.1:8080`, so you do not need CORS.
@@ -166,17 +242,34 @@ proxies `/api` to `http://127.0.0.1:8080`, so you do not need CORS.
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
-It runs three suites and prints a final table. Expected output:
+It runs seven checks and prints a final table. Expected output:
 
 ```
 ==> PHP unit tests
-PHP 8.3.x | 42 tests | 150 assertions | 0 failure(s) | 21 ms
+PHP 8.2.4 | 75 tests | 255 assertions | 0 failure(s) | 24 ms
 
 ==> PHP front-controller smoke test
 front controller smoke: PASS (status=ok)
 
+==> Front end (TypeScript + bundle)
+../public/assets/index-XXXXXXXX.js  ...  ✓ built in 900ms
+
+==> Front-end consistency (classes, tokens)
+stylesheet: 134 class selectors, 38 tokens, 131 classes used in TSX
+0 problem(s).
+
 ==> Python solver tests
-Ran 8 tests ... OK
+Ran 13 tests in 0.2s ... OK
+
+==> Engine probe (what /api/health runs)
+{"ok":true,...,"ortools":"9.15.6755","solvers":{"glop":true,"scip":true,"cbc":true}}
+
+==> Migrations (applied vs pending)
+[ ok ] 0001_uploads_and_schedule.sql
+[ ok ] 0002_optimisations.sql
+[ ok ] 0003_operations.sql
+
+3 applied, 0 pending.
 
 ==> Validation against exact MIPs
 claims of proven optimality: 120   non-optimal outcomes: 0   failures: 0
@@ -187,10 +280,14 @@ claims of proven optimality: 120   non-optimal outcomes: 0   failures: 0
 Suite                              Status Detail
 -----                              ------ ------
 php unit (tests/php/run.php)       PASS   see output above
-php smoke (tests/php/smoke.php)    PASS   PASS
-python unittest                    PASS   OK
-validate.py                        PASS   120 trials, 0 failures
-check_docs.py                      PASS   0 problems
+php smoke (tests/php/smoke.php)              PASS   PASS
+front end (npm run build)                    PASS   public/assets built
+check_frontend.py                            PASS   0 problem(s)
+python unittest (solver + probe)             PASS   13 tests
+engine probe (optimizer/health_probe.py)     PASS   "ok":true
+migrations (tools/migrate.php --status)      PASS   0 pending
+validate.py                                  PASS   120 trials, 0 failures
+check_docs.py                                PASS   0 problems
 
 All suites passed.
 ```
@@ -202,7 +299,11 @@ means the database or the Python interpreter is not reachable yet. Open
 Individual suites:
 
 ```powershell
-php tests\php\run.php                       # no Composer needed
+php tests\php\run.php                       # no Composer needed, no DB touched
+npm run build                                # TypeScript + Vite bundle
+npm run dev                                  # UI dev server (proxies /api to PHP)
+php tools\migrate.php --status               # schema applied vs pending
+php tools\migrate.php                        # apply pending migrations
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe tools\validate.py --trials 60 --seed 13
 .\.venv\Scripts\python.exe tools\check_docs.py
@@ -222,8 +323,14 @@ failure; paste the whole output when reporting.
 | Composer: `openssl` / certificate error | no CA bundle | set `curl.cainfo` + `openssl.cafile` (§1) |
 | `pip install ortools` builds from source | Python has no matching wheel | use Python 3.12 (not 3.13/3.14 preview) or `--only-binary=:all:`, which fails instead of compiling |
 | `/api/health` says engine missing | `PYTHON_BIN` path wrong | it must be the **venv** python, not the system one |
+| `engine.detail` mentions `ModuleNotFoundError` | venv exists but OR-Tools was not installed into it | `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` |
+| migrate.php: `was already applied but the file has changed` | an applied migration was edited | revert it exactly (`git checkout -- database/migrations/`), then add a new file |
+| migrate.php: `Cannot connect to the database` | wrong `DB_*` in `.env` or MariaDB service stopped | check `net start | findstr -i maria` |
 | `Unknown database` | DB not created | re-run `scripts\setup.ps1` |
 | Port 8080 busy | another app | `scripts\serve.ps1 -Port 8081` (then update `APP_URL`) |
+| `/` says "front end not built" | `public/assets/` missing (fresh clone) | `npm install && npm run build` |
+| `npm run build` fails on a type error | TypeScript is strict on purpose | the error names file and line; report it, it is a real defect |
+| `/app` renders but the status pill says "API unreachable" | PHP not running at :8080, or you opened the Vite dev server without `serve.ps1` | run both, or open `/app` on the PHP origin |
 | Files created but `.gitignore` hides them | expected for `.env`, `vendor/`, `.venv/`, `storage/` | do not commit these |
 
 ---
@@ -237,7 +344,14 @@ different levels of confidence, and the project uses them explicitly:
 | Area | Verified by agent? | How | Your check |
 |---|---|---|---|
 | Python solver, CLI, benchmarks, validation vs exact MIPs | **Yes, executed** | real CPython 3.12/3.11 runs with OR-Tools | `scripts\test.ps1` re-runs them |
-| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot | **Yes, executed** | same test file executed in wasm PHP 8.4 | same file on native PHP 8.2/8.3 |
+| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.1 (75 tests / 255 assertions) | same file on native PHP 8.2.4 |
+| Migration planning: ordering, naming, checksum immutability, SQL splitting | **Yes, executed** | pure functions in wasm PHP, plus a plan over the real `database/migrations/*.sql` | `scripts\test.ps1` |
+| Migration SQL actually applied to MariaDB | **No** | no MySQL server/driver in sandbox; statements parsed as MySQL DDL only | `scripts\setup.ps1`, then `php tools\migrate.php --status` |
+| `proc_open` → Python spawn, timeout, output capping | **No** | sandbox PHP lacks `proc_open`; argv/path/truncation logic is unit-tested | `/api/health` on your PC (it runs the real probe) |
+| Front end: TypeScript types, Vite build, bundle | **Yes, executed** | `tsc --noEmit` + `vite build` in the sandbox (React 18, 183 kB JS / 58 kB gzip) | `npm run build` in `scripts\test.ps1` |
+| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/` and `/app`, report what looks off |
+| Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
+| PHP serving HTML (`/`, `/app/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
 | PHP syntax of every file | **Yes** | PHP parser pass over all files | `php -l` if you want |
 | PhpSpreadsheet import, Dompdf export | **No** | needs zip/dom/gd — absent in sandbox | you run the fixtures |
 | Database access, migrations | **No** | no MySQL driver in sandbox | `scripts\setup.ps1` then health |

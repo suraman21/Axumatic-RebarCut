@@ -259,8 +259,19 @@ under 200 MB free rather than failing mid-write.
 
 * Plain SQL files in `database/migrations/`: `NNNN_short_name.sql`, forward-only,
   never edited after being applied.
-* Applied by `tools/migrate.php` (to be written) which records checksums in a
-  `schema_migrations` table — no framework, no ORM migration magic.
+* Applied by `tools/migrate.php`, which records a SHA-256 per file in
+  `schema_migrations` — no framework, no ORM migration magic. Re-running applies
+  only what is pending; an already-applied file whose bytes changed stops the run
+  and applies nothing.
+* `php tools/migrate.php --status` is read-only and is part of
+  `scripts\test.ps1`, so "the schema is behind" shows up as a failing suite.
+* Shipped: `0001_uploads_and_schedule.sql` (users, uploads, sheets,
+  mapping_versions, bbs_rows), `0002_optimisations.sql` (optimisations,
+  optimisation_groups, cutting_patterns, bars, bar_pieces),
+  `0003_operations.sql` (account_locks, settings).
+* The DDL is written for **MariaDB 10.4** (your PC) and therefore also runs on
+  11.4 (production): no `utf8mb4_0900_*` collations, no 10.6+ functions, no
+  `DEFAULT (expr)` tricks, integers only for every mm value.
 * Every migration ships with: the DDL, a one-line purpose in its header comment,
   and a note in `STATUS.md`.
 * Destructive changes (drop/rename) require an ADR and a backup step.

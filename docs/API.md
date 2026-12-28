@@ -216,16 +216,64 @@ matching the label. Sheets: `Summary`, `Cutting Plan`, `Offcuts`, `Patterns`.
 
 ### 2.6 `GET /api/health`
 
+200 when everything answers, 503 when anything is degraded. The payload is the
+UI's only source of truth about the runtime, so it names what failed instead of
+returning a bare `false`.
+
 ```json
-{"engine": {"available": true, "interpreter": "/home/USER/var/venv/bin/python",
-            "ortools": "9.15.6755", "fallback_only": false},
- "queue": {"depth": 0, "max": 1},
- "last_probe": {"at": "2026-12-28T08:00:00Z", "verdict": "GO",
-                "worst_case_solve_s": 7.4, "source": "docs/hosting-evidence/…"}}
+{
+  "status": "ok",
+  "app": { "name": "Axumatic RebarCut", "env": "local", "debug": true, "php": "8.2.4" },
+  "engine": {
+    "python_bin": "M:\\Axumatic Rebarcut\\.venv\\Scripts\\python.exe",
+    "project_root": "M:\\Axumatic Rebarcut",
+    "time_budget_s": 30,
+    "ok": true,
+    "executed": true,
+    "python": "3.12.4",
+    "ortools": "9.15.6755",
+    "solvers": { "glop": true, "scip": true, "cbc": true },
+    "detail": "Python 3.12.4 with OR-Tools 9.15.6755 (glop/scip/cbc)"
+  },
+  "database": {
+    "dsn": "mysql:host=127.0.0.1;port=3306;dbname=axumatic_rebarcut",
+    "ok": true,
+    "server": "10.4.28-MariaDB"
+  },
+  "limits": { "max_upload_bytes": 10485760, "max_rows": 20000 }
+}
 ```
 
-Used by the UI to disable the Optimise button with an explanation rather than
-letting a user hit a 503 blindly.
+Reading it correctly:
+
+| Field | Meaning |
+|---|---|
+| `engine.executed` | `true` only when the API actually started `optimizer/health_probe.py` through `proc_open`. `false` means the check fell back to "does the interpreter file exist" — never treat that as engine health. |
+| `engine.ok` | `true` when the probe started Python **and** imported OR-Tools **and** GLOP is available. |
+| `engine.detail` | Operator-facing sentence naming the failure (`ModuleNotFoundError: No module named 'ortools'`, `The environment probe timed out`, …). Safe to show in the UI: it is built from fixed text plus an excerpt of the probe's own output, never a stack trace. |
+| `database.ok` | A real `SELECT 1`, not a config check. `error` is present when it is `false`. |
+| `queue` | Deliberately absent: there is no queue and no worker (ADR-0002). A request either produces a plan or fails. |
+| `correlation_id` | Present on error envelopes; the health endpoint returns data, not an error envelope, unless the whole app fails. |
+
+The UI calls this on load and on demand — never on a timer, because each call
+spawns a process.
+
+### 2.7 HTML routes
+
+The front controller also serves the interface, so one entry point handles both
+a browser and a fetch:
+
+| Route | Response |
+|---|---|
+| `GET /` | the product page (built bundle `public/assets/index.html`) |
+| `GET /app`, `GET /app/{section}` | the workspace shell — same bundle, routed client-side |
+| `GET /api` | JSON index of the machine-readable endpoints |
+| `GET /api/*` | JSON envelopes as documented above |
+
+If the bundle has not been built, `/` returns 200 with a self-contained
+instruction page (`npm run build`) rather than a blank document — see
+`App\Http\Html`. HTML responses carry `Cache-Control: no-store`; the hashed
+bundle files are immutable and cached for a year.
 
 ---
 

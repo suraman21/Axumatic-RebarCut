@@ -51,6 +51,29 @@ if (!is_array($decoded)) {
     }
 }
 
+// Second request: the product page. It must be HTML (built bundle or the
+// "front end not built" page), never the JSON envelope it used to be.
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+
+ob_start();
+try {
+    require $base . '/public/index.php';
+} catch (Throwable $e) {
+    ob_end_clean();
+    fwrite(STDERR, "front controller threw on /: " . $e->getMessage() . "\n");
+    exit(1);
+}
+$homeBody = (string) ob_get_clean();
+
+if (!str_contains(strtolower($homeBody), '<!doctype html>')) {
+    $problems[] = 'GET / did not return an HTML document: ' . substr($homeBody, 0, 120);
+}
+if (str_contains($homeBody, 'Stack trace')) {
+    $problems[] = 'GET / leaks a stack trace';
+}
+
 $status = $decoded['status'] ?? '?';
 echo "front controller smoke: ";
 echo $problems === [] ? "PASS (status={$status})\n" : "FAIL\n";

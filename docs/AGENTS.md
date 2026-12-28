@@ -79,6 +79,11 @@ python3 -m venv .venv
 # PHP logic tests — no Composer, no extensions
 php tests/php/run.php
 
+# Front end: strict TypeScript + Vite bundle into public/assets/
+npm install
+npm run typecheck      # tsc --noEmit, strict, noUncheckedIndexedAccess
+npm run build          # what scripts\test.ps1 runs
+
 # documentation sanity (broken links, missing required docs, unclosed diagrams)
 python3 tools/check_docs.py
 
@@ -128,6 +133,16 @@ A task is done when **all** of these are true, not when the code runs:
    prebuilt for shared hosting (no compiler), small.
 10. **Do not restate the research** in new documents. Link to
     `TECHNICAL-PROPOSAL.md` and `BENCHMARKS.md`; numbers live in JSON files.
+11. **Do not invent product data in the UI.** No fake customers, testimonials,
+    metrics or plan usage. Empty states say "no data yet" and name the missing
+    feature; numbers shown to a user come from an API response or from
+    `docs/benchmarks/*.json`, and a benchmark must say which run it came from.
+12. **Do not add a front-end framework on top of React, or a second styling
+    system.** One bundle, one stylesheet with design tokens
+    (`resources/styles/app.css`), no CSS-in-JS, no CDN fonts or icons. Marketing
+    claims must be sentences the repository can support: "proven optimal" only
+    for results labelled `PROVEN_OPTIMAL`, hosting compatibility never claimed
+    before the target server is probed.
 
 ---
 

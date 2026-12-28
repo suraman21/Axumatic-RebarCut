@@ -2,15 +2,20 @@
 .SYNOPSIS
     Run every test suite and print a summary table.
 .DESCRIPTION
-    PHP unit tests, Python solver tests, the randomised validation against exact
-    MIPs, and the documentation checker. Exit code 1 if any suite fails.
+    PHP unit tests, the front-controller smoke test, Python solver and health
+    probe tests, the engine probe itself, migration status, the randomised
+    validation against exact MIPs, and the documentation checker.
+    Exit code 1 if any suite fails.
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\test.ps1
     powershell -ExecutionPolicy Bypass -File scripts\test.ps1 -Quick
+    powershell -ExecutionPolicy Bypass -File scripts\test.ps1 -SkipDatabase
 #>
 [CmdletBinding()]
 param(
-    [switch] $Quick   # fewer validation trials
+    [switch] $Quick,        # fewer validation trials
+    [switch] $SkipDatabase, # no database yet: skip the migration status check
+    [switch] $SkipFrontend  # skip the TypeScript + bundle check
 )
 
 . "$PSScriptRoot\_common.ps1"
@@ -52,8 +57,31 @@ try {
     Write-Host "==> PHP front-controller smoke test" -ForegroundColor Cyan
     Invoke-Suite -Name 'php smoke (tests/php/smoke.php)' -Exe $php -Arguments @('tests\php\smoke.php') -Expect 'PASS'
 
+    Write-Host "==> Front end (TypeScript + bundle)" -ForegroundColor Cyan
+    $npm = Resolve-Tool -Name 'npm' -EnvVar 'NPM_BIN'
+    if ($SkipFrontend) {
+        $script:results += [pscustomobject]@{ Suite = 'front end (npm run build)'; Status = 'SKIP'; Detail = '-SkipFrontend' }
+    } elseif (-not $npm) {
+        $script:results += [pscustomobject]@{ Suite = 'front end (npm run build)'; Status = 'SKIP'; Detail = 'npm not installed' }
+    } else {
+        Invoke-Suite -Name 'front end (npm run build)' -Exe $npm -Arguments @('run', 'build') -Expect 'public/assets built'
+
+        Write-Host "==> Front-end consistency (classes, tokens)" -ForegroundColor Cyan
+        Invoke-Suite -Name 'check_frontend.py' -Exe $venvPython -Arguments @('tools\check_frontend.py') -Expect '0 problem(s)'
+    }
+
     Write-Host "==> Python solver tests" -ForegroundColor Cyan
-    Invoke-Suite -Name 'python unittest' -Exe $venvPython -Arguments @('-m', 'unittest', 'discover', '-s', 'tests') -Expect 'OK'
+    Invoke-Suite -Name 'python unittest (solver + probe)' -Exe $venvPython -Arguments @('-m', 'unittest', 'discover', '-s', 'tests') -Expect '13 tests'
+
+    Write-Host "==> Engine probe (what /api/health runs)" -ForegroundColor Cyan
+    Invoke-Suite -Name 'engine probe (optimizer/health_probe.py)' -Exe $venvPython -Arguments @('optimizer\health_probe.py') -Expect '"ok":true'
+
+    Write-Host "==> Migrations (applied vs pending)" -ForegroundColor Cyan
+    if ($SkipDatabase) {
+        $script:results += [pscustomobject]@{ Suite = 'migrations (tools/migrate.php --status)'; Status = 'SKIP'; Detail = '-SkipDatabase' }
+    } else {
+        Invoke-Suite -Name 'migrations (tools/migrate.php --status)' -Exe $php -Arguments @('tools\migrate.php', '--status') -Expect '0 pending'
+    }
 
     Write-Host "==> Validation against exact MIPs" -ForegroundColor Cyan
     $trials = if ($Quick) { '40' } else { '120' }

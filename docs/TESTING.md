@@ -15,11 +15,43 @@ PHP with json/ctype). The authoritative table of what is verified by whom is
 gates (G1–G10) are deferred until a server exists and are **not** part of the
 test plan until then.
 
+### 0.1 Suites as they exist today
+
+`scripts\test.ps1` runs these in order; each prints its own output and the
+script ends with a PASS/FAIL table.
+
+| Suite | Command | Current size | What a failure means |
+|---|---|---|---|
+| PHP unit | `php tests\php\run.php` | 80 tests / 271 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
+| Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
+| Front-end consistency | `python3 tools/check_frontend.py` | 134 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 13 tests | solver invariants or the health-probe contract broke |
+| Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
+| Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
+| Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
+| Docs | `tools\check_docs.py` | 25 files | a broken link/heading/claim-tag slipped in |
+
+Notes that matter when reading a failure:
+
+* The PHP unit suite asserts migration **planning** (ordering, name pattern,
+  SHA-256 immutability) against the real `database/migrations/*.sql`, but it
+  never connects to a database — that is the migrations row's job.
+* `Health::parseProbe()` is tested with canned `ProcessResult` objects, including
+  timeout, truncation and non-JSON output, so "the engine looks fine" cannot be
+  faked by a probe that printed garbage.
+* The engine probe is tested on its **failing** path too (a Python without
+  OR-Tools must print `"ok":false` and exit 1) — that is the exact symptom of
+  `PYTHON_BIN` pointing at the wrong interpreter.
+* The front end is type-checked, not screenshot-tested. Nothing in the pipeline
+  can tell you a button looks wrong; that check is human and happens on `/` and
+  `/app` before a release.
+
 ## 1. Levels
 
 | Level | Scope | Tool | Where | Must run before |
 |---|---|---|---|---|
-| Unit (PHP) | config, router, error catalog, JSON envelopes, health | custom runner | `tests/php/` | any commit touching `app/` or `public/` |
+| Unit (PHP) | config, router, error catalog, JSON envelopes, health, probe payloads, SQL splitting, migration planning, process argv/paths | custom runner | `tests/php/` | any commit touching `app/`, `tools/migrate.php` or `public/` |
 | Unit (solver) | CG, pricing, accounting, validation, labelling | `unittest` | `tests/test_solver.py` | any commit touching `optimizer/` |
 | Property / oracle | random instances vs exact MIP | `unittest` (script) | `tools/validate.py` | any commit touching `optimizer/` |
 | Golden file | fixture workbook → normalised JSON | PHPUnit | `tests/php/` | any commit touching `app/Spreadsheet/` |
