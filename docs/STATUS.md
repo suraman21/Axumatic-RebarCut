@@ -190,6 +190,8 @@ Newest first. One entry per session; facts and file paths.
 - Not verified: the real `proc_open` run of reader + engine (`tools/pipeline.php`
   on your PC); legacy `.xls`; anything about appearance (no browser, UI work
   deferred by you).
+  A readable worked example of the plan itself:
+  [`examples/footing-schedule-cutting-plan-12m.md`](../examples/footing-schedule-cutting-plan-12m.md).
 - Next: `P2-11` — HTTP endpoints + persistence on top of `OptimisationService`,
   then the upload/mapping screens.
 

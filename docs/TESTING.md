@@ -30,7 +30,7 @@ script ends with a PASS/FAIL table.
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
-| Docs | `tools\check_docs.py` | 27 files | a broken link/heading/claim-tag slipped in |
+| Docs | `tools\check_docs.py` | 28 files | a broken link/heading/claim-tag slipped in |
 | Import pipeline (real) | `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on **your** machine — the one check the agent cannot run |
 
 Notes that matter when reading a failure:
