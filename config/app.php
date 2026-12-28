@@ -48,6 +48,7 @@ return [
         'max_upload_bytes' => Env::getInt('MAX_UPLOAD_BYTES', 10 * 1024 * 1024),
         'max_rows' => Env::getInt('MAX_ROWS', 20000),
         'max_groups' => Env::getInt('MAX_GROUPS', 20),
+        'max_pieces' => Env::getInt('MAX_PIECES', 20000),
     ],
     'defaults' => [
         'kerf_mm' => Env::getInt('DEFAULT_KERF_MM', 5),

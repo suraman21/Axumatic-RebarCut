@@ -1,0 +1,248 @@
+"""Tests for optimizer/bbs.py — reading real Bar Bending Schedules.
+
+The fixtures are built here (not committed) for the messy cases, and the one
+committed workbook is the user's own footing schedule, so the "real file" test
+cannot drift away from what engineers actually send.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from optimizer import bbs
+
+ROOT = Path(__file__).resolve().parent.parent
+REAL = ROOT / "tests" / "fixtures" / "bbs" / "footing-schedule.xlsx"
+
+
+def make_xlsx(rows: list[list[object]], path: str, sheet: str = "Sheet1") -> str:
+    openpyxl = __import__("openpyxl")
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.title = sheet
+    for row in rows:
+        worksheet.append(list(row))
+    workbook.save(path)
+    return path
+
+
+class ValueParsingTests(unittest.TestCase):
+    def test_millimetres(self) -> None:
+        self.assertEqual((3200, None), bbs.to_int_mm(3200))
+        self.assertEqual((3200, None), bbs.to_int_mm("3200"))
+        self.assertEqual((3200, None), bbs.to_int_mm("3,200"))
+        self.assertEqual((3200, None), bbs.to_int_mm("3200 mm"))
+        self.assertEqual((3200, None), bbs.to_int_mm(" 3.2 m "))
+        self.assertEqual((3200, None), bbs.to_int_mm("3.2", unit_hint="m"))
+        self.assertEqual((3200, None), bbs.to_int_mm(3.2, unit_hint="m"))
+
+    def test_rounding_and_rejects(self) -> None:
+        self.assertEqual((2351, None), bbs.to_int_mm(2350.6))
+        self.assertEqual((None, "empty"), bbs.to_int_mm(None))
+        self.assertEqual((None, "empty"), bbs.to_int_mm("   "))
+        self.assertEqual((None, "not_positive"), bbs.to_int_mm(0))
+        self.assertEqual((None, "not_a_number"), bbs.to_int_mm("n/a"))
+        self.assertEqual((None, "too_large"), bbs.to_int_mm(250_000))
+
+    def test_diameters(self) -> None:
+        for raw in (12, "12", "Ø12", "ø12", "T12", "Y16", "12 mm", " 16 "):
+            with self.subTest(raw=raw):
+                self.assertEqual(None, bbs.to_diameter(raw)[1])
+        self.assertEqual(12, bbs.to_diameter("Ø12")[0])
+        self.assertEqual(16, bbs.to_diameter("T16")[0])
+        self.assertEqual((None, "not_a_number"), bbs.to_diameter("twelve"))
+        self.assertEqual((None, "too_large"), bbs.to_diameter(999))
+
+    def test_quantities(self) -> None:
+        self.assertEqual((16, None), bbs.to_quantity(16))
+        self.assertEqual((16, None), bbs.to_quantity("16 nos"))
+        self.assertEqual((16, None), bbs.to_quantity("16.0"))
+        self.assertEqual((None, "not_a_whole_number"), bbs.to_quantity(2.5))
+        self.assertEqual((None, "not_positive"), bbs.to_quantity(-3))
+        self.assertEqual((None, "empty"), bbs.to_quantity(None))
+
+    def test_units_stated_in_a_header_win(self) -> None:
+        self.assertEqual("m", bbs.unit_from_header("Cutting Length (m)"))
+        self.assertEqual("cm", bbs.unit_from_header("length [CM]"))
+        self.assertEqual("mm", bbs.unit_from_header("Cutting Length (mm)"))
+        self.assertIsNone(bbs.unit_from_header("Cutting Length"))
+
+
+class RealWorkbookTests(unittest.TestCase):
+    """The user's own footing schedule: 8 rows, 104 pieces, 261,180 mm."""
+
+    def test_inspect_proposes_the_header_row(self) -> None:
+        result = bbs.inspect_file(str(REAL))
+        self.assertTrue(result["ok"])
+        self.assertEqual(1, len(result["sheets"]))
+        sheet = result["sheets"][0]
+        self.assertEqual("Reinforcement Schedule", sheet["name"])
+        # Title on row 1, note on row 2, header on row 3 → zero-based index 2.
+        self.assertEqual(2, sheet["header"]["row_index"])
+        self.assertEqual([], sheet["header"]["missing"])
+        self.assertEqual(3, len(sheet["sample_rows"]))
+
+    def test_parse_normalises_the_known_values(self) -> None:
+        result = bbs.parse_file(str(REAL), 0, default_grade="B500BWR")
+        self.assertEqual(8, result["stats"]["rows"])
+        self.assertEqual(104, result["stats"]["pieces"])
+        self.assertEqual(261_180, result["stats"]["total_length_mm"])
+        self.assertEqual(0, result["stats"]["with_problems"])
+
+        first = result["rows"][0]
+        self.assertEqual("F1", first["member_ref"])
+        self.assertEqual(12, first["diameter_mm"])
+        self.assertEqual(2350, first["length_mm"])
+        self.assertEqual(16, first["quantity"])
+        self.assertEqual(150, first["spacing_mm"])
+        self.assertEqual("B500BWR", first["grade"])
+        self.assertEqual("X", first["notes"])
+        self.assertEqual(4, first["source_row"])  # 1-based, as shown in Excel
+
+    def test_total_row_is_not_data(self) -> None:
+        result = bbs.parse_file(str(REAL), 0)
+        self.assertNotIn("TOTAL", {row["member_ref"] for row in result["rows"]})
+
+
+class MessyWorkbookTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp()
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.dir, name)
+
+    def test_title_rows_units_in_metres_and_a_total_footer(self) -> None:
+        path = make_xlsx(
+            [
+                ["PROJECT: ABC — footing schedule"],
+                [],
+                ["Bar Mark", "Ø (mm)", "Cutting Length (m)", "Qty", "Spacing c/c"],
+                ["A1", "Ø12", 2.35, 16, 150],
+                ["A2", "12 mm", "2,950", 12, 150],
+                ["A3", 16, 3.035, "8 nos", 150],
+                ["TOTAL", "", "", 36, ""],
+            ],
+            self.path("messy.xlsx"),
+        )
+        result = bbs.parse_file(path, 0, default_grade="B500BWR")
+        self.assertEqual(3, result["stats"]["rows"], "the TOTAL row must stop the parse")
+        self.assertEqual("m", result["units"]["length"])
+        lengths = [row["length_mm"] for row in result["rows"]]
+        # 2.35 m and 3.035 m come from the "(m)" in the header. "2,950" in a metre
+        # column would be 2.95 km of bar: the reader refuses to guess and flags
+        # the cell instead of quietly importing a wrong length.
+        self.assertEqual([2350, None, 3035], lengths)
+        self.assertEqual(["too_large"], [p["code"] for p in result["rows"][1]["problems"]])
+        self.assertEqual(24, result["stats"]["pieces"], "only believable rows count as importable")
+        self.assertEqual(12, result["stats"]["pieces_flagged"])
+        self.assertEqual(["A1", "A2", "A3"], [row["bar_mark"] for row in result["rows"]])
+
+    def test_bad_cells_become_row_problems_not_exceptions(self) -> None:
+        path = make_xlsx(
+            [
+                ["Dia (mm)", "Cutting Length (mm)", "Qty"],
+                [12, 2350, 4],
+                ["", 2400, 3],           # missing diameter
+                [12, "n/a", 2],          # unreadable length
+                [12, 2350, ""],          # missing quantity
+                [12, 2350, 2.5],         # not a whole number
+            ],
+            self.path("bad.xlsx"),
+        )
+        result = bbs.parse_file(path, 0)
+        self.assertEqual(5, result["stats"]["rows"])
+        self.assertEqual(4, result["stats"]["with_problems"])
+        codes = [(p["field"], p["code"]) for row in result["rows"] for p in row["problems"]]
+        self.assertIn(("diameter_mm", "empty"), codes)
+        self.assertIn(("length_mm", "not_a_number"), codes)
+        self.assertIn(("quantity", "empty"), codes)
+        self.assertIn(("quantity", "not_a_whole_number"), codes)
+
+    def test_blank_rows_between_data_are_skipped(self) -> None:
+        path = make_xlsx(
+            [
+                ["Dia (mm)", "Cutting Length (mm)", "Qty"],
+                [12, 2350, 4],
+                [],
+                [16, 3035, 2],
+            ],
+            self.path("gaps.xlsx"),
+        )
+        result = bbs.parse_file(path, 0)
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual([2, 4], [row["source_row"] for row in result["rows"]])
+
+    def test_csv_input(self) -> None:
+        path = self.path("schedule.csv")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("Member,Dia,Length,Qty\nF1,12,2350,16\nF1,12,2950,12\n")
+        result = bbs.parse_file(path, 0, default_grade="B400BWR")
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual(28, result["stats"]["pieces"])
+        self.assertEqual("B400BWR", result["rows"][0]["grade"])
+
+    def test_mapping_override_wins_over_detection(self) -> None:
+        path = make_xlsx(
+            [
+                ["Size", "Len", "Count"],
+                [12, 2350, 4],
+            ],
+            self.path("odd-headers.xlsx"),
+        )
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path, 0)
+        self.assertEqual("missing_columns", caught.exception.code)
+
+        result = bbs.parse_file(path, 0, mapping_override={"diameter_mm": 0, "length_mm": 1, "quantity": 2})
+        self.assertEqual(1, result["stats"]["rows"])
+        self.assertEqual(2350, result["rows"][0]["length_mm"])
+
+    def test_a_workbook_without_a_schedule_is_an_error_not_empty_output(self) -> None:
+        path = make_xlsx([["Notes"], ["nothing to see"]], self.path("empty.xlsx"))
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path, 0)
+        self.assertEqual("no_header", caught.exception.code)
+
+    def test_unsupported_extension(self) -> None:
+        path = self.path("schedule.pdf")
+        Path(path).write_bytes(b"%PDF-1.4")
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path, 0)
+        self.assertEqual("unsupported_format", caught.exception.code)
+
+    def test_sheet_index_out_of_range(self) -> None:
+        path = make_xlsx([["Dia", "Length", "Qty"]], self.path("one.xlsx"))
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path, 3)
+        self.assertEqual("no_such_sheet", caught.exception.code)
+
+
+class CliTests(unittest.TestCase):
+    def test_cli_writes_json_and_exit_codes(self) -> None:
+        out = os.path.join(tempfile.mkdtemp(), "out.json")
+        code = bbs.main(["parse", "--file", str(REAL), "--grade", "B500BWR", "--out", out])
+        self.assertEqual(0, code)
+        payload = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(104, payload["stats"]["pieces"])
+
+        bad = os.path.join(tempfile.mkdtemp(), "bad.json")
+        code = bbs.main(["parse", "--file", "/nonexistent/file.xlsx", "--out", bad])
+        self.assertEqual(2, code)
+        payload = json.loads(Path(bad).read_text(encoding="utf-8"))
+        self.assertFalse(payload["ok"])
+        self.assertEqual("unreadable_workbook", payload["error"]["code"])
+
+    def test_inspect_cli(self) -> None:
+        out = os.path.join(tempfile.mkdtemp(), "inspect.json")
+        self.assertEqual(0, bbs.main(["inspect", "--file", str(REAL), "--out", out]))
+        payload = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertEqual("Reinforcement Schedule", payload["sheets"][0]["name"])
+
+
+if __name__ == "__main__":
+    unittest.main()

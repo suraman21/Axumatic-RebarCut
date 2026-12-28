@@ -84,11 +84,14 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 80 tests / 271 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 139 tests / 552 assertions, 0 failures |
+| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 18 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
+| Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
+| The same chain through a real child process | **No** | wasm PHP has no `proc_open` | your PC: `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` |
 | Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
 | `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
-| PHP syntax of all files | **Yes** | parser pass over every file | |
-| PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | your PC: `scripts\test.ps1` |
+| PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 57 files | |
+| PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | not on the import path any more (ADR-0009); only reports will need it |
 | Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
 | Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
 | Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 183 kB JS / 58 kB gzip | `npm run build` in `scripts\test.ps1` |
@@ -116,6 +119,8 @@ it. When you do, this table is updated with the date and the command output.
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
 | P1-03 | Upload endpoint + storage + validation | agent |
+| P2-11 | Wire the tested pipeline (`OptimisationService`) behind `/api/uploads` and `/api/optimisations` | agent |
+| P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
 ---
 
@@ -163,6 +168,30 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — Excel Bar Bending Schedule in, bar count out
+- Did: read the user's real workbook (Google Drive `1JY7pu…`, 7 849 B) and used it
+  as the reference format: title row 1, note row 2, header row 3
+  (`Footing ID`, `Mat`, `Direction`, `Dia (mm)`, `Spacing (mm)`, `No. of Bars`,
+  `Cutting Length (mm)`, …), `TOTAL` footer. Wrote `optimizer/bbs.py` — header
+  detection, column synonyms, unit/`Ø`/thousands normalisation, per-cell
+  problem codes, `inspect`/`parse` CLI. Recorded ADR-0009 (reader moves to
+  Python; PHP still owns validation, grouping, error codes) and superseded
+  ADR-0008. PHP: `app/Import/` (reader client, `RowValidator`, `ImportPreview`),
+  `app/Job/` (`JobRequest`, `JobBuilder`, `ResultValidator`, `PlanSummary`,
+  `PlanReport`, `OptimisationService`), `app/Process/ProcessRunner` interface,
+  `app/Support/Text`. `tools/pipeline.php` runs the real chain from a file.
+  Fixtures: `tests/fixtures/bbs/{footing-schedule.xlsx,parsed.json,job-12m.json,engine-12m.json}`.
+- Verified: **answer for your file at 12 m stock = 23 bars (Ø12: 16, Ø16: 7),
+  94.63 % used, PROVEN_OPTIMAL, 10.90 m reusable offcut, 2.94 m scrap**; 6 m → 52
+  bars, 9 m → 36, 15 m → 19 (all proven optimal). Python 31 tests (18 new), PHP
+  **139 tests / 552 assertions / 0 failures** in wasm PHP 8.3.11 (59 new),
+  all 57 PHP files parse, `check_docs`/`check_frontend` clean.
+- Not verified: the real `proc_open` run of reader + engine (`tools/pipeline.php`
+  on your PC); legacy `.xls`; anything about appearance (no browser, UI work
+  deferred by you).
+- Next: `P2-11` — HTTP endpoints + persistence on top of `OptimisationService`,
+  then the upload/mapping screens.
 
 ### 2026-12-28 — agent — SaaS front end (product page + workspace)
 - Did: `resources/` React 18 + TypeScript + Vite: design-token stylesheet

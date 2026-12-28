@@ -47,7 +47,8 @@ creating it.
 | [0005](ADR/0005-optimality-certification-and-labels.md) | Optimality certified, labelled in three states |
 | [0006](ADR/0006-group-by-diameter-and-grade-one-stock.md) | Group by (diameter, grade); one stock length per optimisation |
 | [0007](ADR/0007-no-cad-dxf-in-mvp.md) | No CAD/DXF in the MVP |
-| [0008](ADR/0008-php-parses-once-python-solves-only.md) | PHP parses once; Python only solves |
+| [0008](ADR/0008-php-parses-once-python-solves-only.md) | ~~PHP parses once; Python only solves~~ (superseded by 0009) |
+| [0009](ADR/0009-python-reads-the-workbook.md) | The Python side reads the workbook; PHP still decides what is true |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Import\ImportException;
+use App\Import\RowValidator;
+use App\Job\JobBuilder;
+use App\Job\OptimisationService;
+use App\Job\ResultValidator;
+use App\Process\ProcessResult;
+use Tests\Assert;
+
+require_once __DIR__ . '/Support/Fakes.php';
+
+use function Tests\Support\fixture;
+
+/**
+ * The whole chain, with the two things a sandbox cannot run replaced by
+ * recorded output from the real reader and the real solver:
+ *
+ *   parsed.json → RowValidator → JobBuilder → job JSON → engine-12m.json → ResultValidator
+ */
+function service(\Tests\Support\FakeRunner $runner, ?\Tests\Support\FakeBbsReader $reader = null): OptimisationService
+{
+    return new OptimisationService(
+        $reader ?? new \Tests\Support\FakeBbsReader([], fixture('parsed.json')),
+        $runner,
+        new RowValidator(),
+        new JobBuilder(),
+        new ResultValidator(),
+        sys_get_temp_dir() . '/axumatic-rebarcut-test-jobs',
+    );
+}
+
+return [
+    'the footing schedule becomes 23 bars of 12 m' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+
+        $run = service($runner)->plan('/schedules/footing.xlsx', ['stock_len_mm' => 12000]);
+
+        Assert::same(23, $run['summary']['bars_needed']);
+        Assert::same(104, $run['preview']['summary']['pieces']);
+        Assert::same(8, count($run['preview']['rows']));
+        Assert::contains('23 bars of 12 000 mm', $run['summary']['answer']);
+        Assert::same(64, strlen($run['job_fingerprint']));
+
+        // The job the engine was asked to solve is the fixture the result belongs to.
+        Assert::same(fixture('job-12m.json'), $run['job']);
+    },
+
+    'the engine is started once, on demand, with the job written to disk' => static function (): void {
+        $captured = null;
+        $runner = new \Tests\Support\FakeRunner([
+            static function (array $arguments) use (&$captured): ProcessResult {
+                $jobPath = $arguments[array_search('--job', $arguments, true) + 1];
+                $captured = json_decode((string) file_get_contents($jobPath), true);
+                return new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR));
+            },
+        ]);
+
+        service($runner)->plan('/schedules/footing.xlsx', []);
+
+        Assert::same(1, count($runner->calls), 'no retries, no background worker');
+        Assert::same('-m', $runner->calls[0]['arguments'][0]);
+        Assert::same('optimizer.cli', $runner->calls[0]['arguments'][1]);
+        Assert::true(in_array('--time-budget', $runner->calls[0]['arguments'], true));
+        Assert::same(fixture('job-12m.json'), $captured, 'the job file is the documented contract');
+        Assert::same(60.0, $runner->calls[0]['timeout'], 'wall deadline, not the solver budget');
+    },
+
+    'the job file is deleted whether or not the engine succeeds' => static function (): void {
+        $directory = sys_get_temp_dir() . '/axumatic-rebarcut-test-jobs';
+        $runner = new \Tests\Support\FakeRunner([
+            static function (array $arguments): ProcessResult {
+                $jobPath = $arguments[array_search('--job', $arguments, true) + 1];
+                throw new RuntimeException('engine vanished: ' . $jobPath);
+            },
+        ]);
+
+        Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        $leftovers = glob($directory . '/job-*.json') ?: [];
+        Assert::same([], $leftovers, 'no job files may be left behind');
+    },
+
+    'an engine that returns nothing is an E3004, never an empty plan' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, '')]);
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3004', $thrown->errorCode);
+        Assert::contains('no readable result', $thrown->detail);
+    },
+
+    'a timeout becomes E3003 so the UI can suggest a smaller schedule' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(-1, '', '', timedOut: true, durationMs: 60000),
+        ]);
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3003', $thrown->errorCode);
+    },
+
+    'the result file is read when stdout is empty' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            static function (array $arguments): ProcessResult {
+                $resultPath = $arguments[array_search('--out', $arguments, true) + 1];
+                file_put_contents($resultPath, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR));
+                return new ProcessResult(0, '');
+            },
+        ]);
+
+        $run = service($runner)->plan('/schedules/footing.xlsx', []);
+        Assert::same(23, $run['summary']['bars_needed']);
+    },
+
+    'explicitly accepted rows limit what is optimised' => static function (): void {
+        // One row only: 16 × 2 350 mm in Ø12. Four bars of 12 m carry all of it.
+        $engine = [
+            'ok' => true,
+            'result' => [
+                'groups' => [[
+                    'diameter' => 12, 'grade' => 'B500BWR', 'bars_used' => 4, 'total_pieces' => 16,
+                    'useful_mm' => 37600, 'kerf_loss_mm' => 80, 'trim_loss_mm' => 80,
+                    'reusable_offcut_mm' => 10240, 'scrap_mm' => 0, 'total_consumption_mm' => 48000,
+                    'utilisation_pct' => 78.33, 'waste_pct' => 0.33, 'lower_bound_bars' => 4,
+                    'lp_bound' => 3.14, 'optimality' => 'PROVEN_OPTIMAL', 'gap_pct' => 0.0,
+                    'solver' => 'column-generation (ortools 9.15.6755)', 'runtime_s' => 0.02,
+                    'patterns_generated' => 1, 'cg_iterations' => 1, 'converged' => true,
+                    'error' => null,
+                    'bars' => array_fill(0, 4, [
+                        'pieces_mm' => [2350, 2350, 2350, 2350],
+                        'remainder_mm' => 2560,
+                        'reusable' => true,
+                        'utilisation_pct' => 78.33,
+                    ]),
+                ]],
+                'totals' => [
+                    'bars_used' => 4, 'useful_mm' => 37600, 'kerf_loss_mm' => 80, 'trim_loss_mm' => 80,
+                    'reusable_offcut_mm' => 10240, 'scrap_mm' => 0, 'total_consumption_mm' => 48000,
+                    'utilisation_pct' => 78.33, 'waste_pct' => 0.33,
+                ],
+            ],
+        ];
+
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode($engine, JSON_THROW_ON_ERROR)),
+        ]);
+
+        $run = service($runner)->plan('/schedules/footing.xlsx', ['accept_source_rows' => [4]]);
+
+        Assert::same(1, count($run['job']['groups']));
+        Assert::same([16], $run['job']['groups'][0]['quantities']);
+        Assert::same(4, $run['summary']['bars_needed']);
+        Assert::same(4, $run['summary']['totals']['reusable_offcuts']);
+        Assert::same(10240, $run['summary']['totals']['reusable_offcut_mm']);
+    },
+
+    'accepting no rows is refused before the engine runs' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([]);
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', ['accept_source_rows' => [999]]));
+        Assert::same('E2004', $thrown->errorCode);
+        Assert::same(0, count($runner->calls), 'the engine must not be started for an empty selection');
+    },
+
+    'inspect returns sheets and a preview, without solving' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([]);
+        $reader = new \Tests\Support\FakeBbsReader(
+            ['format' => 'xlsx', 'sheets' => [['index' => 0, 'name' => 'Reinforcement Schedule']]],
+            fixture('parsed.json')
+        );
+
+        $result = service($runner, $reader)->inspect('/schedules/footing.xlsx');
+
+        Assert::same('xlsx', $result['format']);
+        Assert::same(1, count($result['sheets']));
+        Assert::same(104, $result['preview']['summary']['pieces']);
+        Assert::same(0, count($runner->calls));
+    },
+
+    'inspect can skip the preview and just list sheets' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([]);
+        $reader = new \Tests\Support\FakeBbsReader(['format' => 'xlsx', 'sheets' => []], fixture('parsed.json'));
+
+        $result = service($runner, $reader)->inspect('/schedules/footing.xlsx', ['sheet_index' => -1]);
+        Assert::null($result['preview']);
+        Assert::same([], array_filter($reader->calls, static fn (array $call): bool => $call['method'] === 'parse'));
+    },
+
+    'the fingerprint lets an identical request reuse a stored plan' => static function (): void {
+        $first = service(new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]))->plan('/schedules/footing.xlsx', []);
+
+        $second = service(new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]))->plan('/schedules/footing.xlsx', ['stock_len_mm' => '12000']);
+
+        Assert::same($first['job_fingerprint'], $second['job_fingerprint']);
+    },
+];

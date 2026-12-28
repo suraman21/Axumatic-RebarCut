@@ -7,8 +7,13 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 rebar/
 ├── app/                          PHP 8.2 application (PSR-4: App\)
 │   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
-│   ├── Spreadsheet/              PhpSpreadsheet read, header/column detection (Phase 1)
-│   ├── Job/                      grouping, job JSON, persistence, result validation (Phase 2)
+│   ├── Import/                   reader client, row validation, import preview (exists, tested)
+│   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
+│   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
+│   ├── Job/                      grouping, job JSON, result verification, plan summary (exists, tested)
+│   │   ├── JobRequest.php  JobBuilder.php  ResultValidator.php  PlanSummary.php
+│   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary
+│   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
 │   ├── Report/                   Excel (PhpSpreadsheet) + PDF (Dompdf)        (Phase 3)
 │   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
@@ -30,15 +35,18 @@ rebar/
 │   ├── styles/app.css            design tokens + every component style
 │   └── public/favicon.svg        copied to public/assets/ by Vite
 ├── optimizer/                    Python optimisation engine (exists, tested)
-│   ├── __init__.py  solver.py  cli.py
+│   ├── __init__.py  solver.py  cli.py  health_probe.py
+│   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
 ├── tools/                        developer and operations tooling (exists)
+│   ├── pipeline.php              one real run: xlsx → job → engine → verified bar count
 │   ├── benchmark.py  benchmark_baseline.py  validate.py
 │   ├── hosting_check.php  hosting_check.py
 │   └── migrate.php               (Phase 1)
 ├── tests/
 │   ├── test_solver.py            Python unit + invariant tests (exists)
+│   ├── test_bbs.py               schedule-reader tests incl. the customer's own file
 │   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
-│   └── fixtures/                 small BBS files, golden JSON results
+│   └── fixtures/bbs/             footing-schedule.xlsx + parsed/job/engine golden JSON
 ├── database/
 │   ├── migrations/               NNNN_name.sql, forward-only
 │   └── seed/                     allowlists, default settings

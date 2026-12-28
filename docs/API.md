@@ -1,10 +1,12 @@
 # API contract — Axumatic RebarCut
 
-Two contracts live here:
+Three contracts live here:
 
 1. **Browser ↔ PHP** — JSON over HTTPS, session-authenticated.
-2. **PHP ↔ Python** — the job/result file contract the optimisation engine
-   implements (`optimizer/cli.py`). This one is deliberately boring and versioned.
+2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
+   normalised rows (§6). Implemented and tested against the customer's own file.
+3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
+   engine implements (`optimizer/cli.py`, §4). Deliberately boring and versioned.
 
 ---
 
@@ -32,6 +34,12 @@ never contains paths or stack traces.
 ---
 
 ## 2. Endpoints
+
+> **Status:** the shapes below are the target contract. Implemented today:
+> `/api`, `/api/health`, `/api/error-catalog` and the HTML routes. The import
+> pipeline that will sit behind `/api/uploads` and `/api/optimisations` exists
+> and is tested (`app/Import/`, `app/Job/`, §6); the HTTP layer and persistence
+> for it are the next step.
 
 | Method | Path | Purpose | Auth |
 |---|---|---|---|
@@ -389,3 +397,133 @@ stored results are never re-read through new code.
 | `DELETE /api/uploads/{id}` | MVP polish | storage hygiene |
 | `POST /api/offcuts` (inventory) | V2 | offcut reuse across jobs |
 | `POST /api/imports/bvbs` | V2 | BVBS format |
+
+---
+
+## 6. Bar Bending Schedule reader (`optimizer.bbs`) — implemented
+
+The reader is the import half of the pipeline. PHP starts it the same way it
+starts the solver (argv array, `proc_open`, hard deadline) and treats its output
+as untrusted input: `app/Import/RowValidator.php` re-checks every value before a
+row can be optimised.
+
+### 6.1 Invocation
+
+```
+python3 -m optimizer.bbs inspect --file S.xlsx [--out -]
+python3 -m optimizer.bbs parse   --file S.xlsx --sheet 0 \
+        [--map length_mm=6,quantity=5] [--grade B500BWR] \
+        [--length-unit mm|cm|m] [--out -]
+```
+
+Exit codes: `0` ok, `2` the file could not be read (unreadable, unsupported
+type), `3` nothing that looks like a schedule was found, `4` internal error.
+Both subcommands print one JSON object; `--out` writes it atomically like the
+solver does.
+
+### 6.2 `inspect` response
+
+Describes the whole workbook so the mapping screen can offer a sheet picker
+without parsing anything:
+
+```json
+{
+  "ok": true,
+  "format": "xlsx",
+  "sheets": [{
+    "index": 0,
+    "name": "Reinforcement Schedule",
+    "detected_rows": 12,
+    "header": {
+      "row_index": 2,
+      "columns": {"member_ref": 0, "notes": 2, "diameter_mm": 3,
+                  "spacing_mm": 4, "quantity": 5, "length_mm": 6},
+      "headers": ["Footing ID", "Mat", "Direction", "Dia (mm)", "Spacing (mm)",
+                  "No. of Bars", "Cutting Length (mm)", "Total Length (m)", "Weight (kg)"],
+      "missing": [],
+      "score": 15.0
+    },
+    "sample_rows": [["F1", "Bottom", "X", "12", "150", "16", "2350", "", ""]]
+  }]
+}
+```
+
+`row_index` is zero-based. `missing` lists required fields that were not found —
+an empty list means the sheet can be parsed without asking the user anything.
+
+### 6.3 `parse` response
+
+```json
+{
+  "ok": true,
+  "sheet": {"index": 0, "name": "Reinforcement Schedule"},
+  "header": {"row_index": 2, "columns": {"…": 0}, "headers": ["…"]},
+  "units": {"length": "mm"},
+  "rows": [{
+    "source_row": 4,
+    "bar_mark": "",
+    "member_ref": "F1",
+    "diameter_mm": 12,
+    "length_mm": 2350,
+    "quantity": 16,
+    "grade": "B500BWR",
+    "spacing_mm": 150,
+    "notes": "X",
+    "raw": {"Footing ID": "F1", "Dia (mm)": "12"},
+    "problems": []
+  }],
+  "stats": {"rows": 8, "clean": 8, "with_problems": 0,
+            "pieces": 104, "pieces_flagged": 0, "total_length_mm": 261180}
+}
+```
+
+Rules the reader follows, and why:
+
+| Rule | Reason |
+|---|---|
+| Header row is the best-scoring text row in the first 25 | schedules have titles, notes and merged banners above the header |
+| Unknown fields are dropped, never invented | PHP maps only the fields it knows (`FIELD_ALIASES`) |
+| A unit in the header (`Cutting Length (m)`) beats the CLI default | the engineer already said what the column is in |
+| A cell that cannot be read becomes a `problems` entry, not an exception | one bad cell must not lose the other 800 rows |
+| A number that would exceed 25 m in its stated unit is refused (`too_large`) | 2,950 in a metre column is a unit error, not a 2.95 km bar |
+| Rows after `TOTAL`/`GRAND TOTAL` are not data | the footer is not a piece |
+| `pieces` counts only rows without problems | the operator is told what is importable |
+
+Problem codes (machine-readable; the wording is PHP's, via `ErrorCatalog`):
+`empty`, `not_a_number`, `not_positive`, `too_large`, `not_a_whole_number`.
+File-level codes: `unreadable_workbook` → `E1003`, `unsupported_format` → `E1001`,
+`no_header` → `E2001`, `missing_columns`/`bad_mapping` → `E2002`.
+
+### 6.4 From rows to a bar count
+
+`app/Job/OptimisationService` runs the whole chain:
+
+```
+python -m optimizer.bbs parse → RowValidator → JobBuilder → job JSON → solver → ResultValidator → PlanSummary
+```
+
+For the customer's fixture at 12 m stock the verified result is:
+
+```
+104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used
+```
+
+| Stock | Bars | Ø12 | Ø16 | Utilisation | Reusable offcut | Scrap |
+|---|---|---|---|---|---|---|
+| 6 000 mm | 52 | 38 | 14 | 83.71 % | 42.84 m | 6.42 m |
+| 9 000 mm | 36 | 26 | 10 | 80.61 % | 61.58 m | 0.00 m |
+| 12 000 mm | 23 | 16 | 7 | 94.63 % | 10.90 m | 2.94 m |
+| 15 000 mm | 19 | 13 | 6 | 91.64 % | 12.54 m | 10.38 m |
+
+All four are `PROVEN_OPTIMAL` per group. `PlanSummary::answer()` is the string the
+UI shows; `purchase` carries `{stock_len_mm, bars}` so a future "compare stock
+lengths" screen needs no new endpoint.
+
+### 6.5 How PHP refuses a plan
+
+`ResultValidator` rebuilds every group total from `bars[].pieces_mm` and rejects
+(`E3004`) unless: each bar's remainder equals `stock − trim − Σ(pieces) − kerf × n`,
+the reusable flag matches the minimum offcut, `useful + kerf + trim + reusable +
+scrap == bars × stock`, every demanded length (and no other) was cut,
+`optimality` is a known label, `PROVEN_OPTIMAL` implies `bars == lower_bound`,
+and the engine's own totals agree with the recomputation.

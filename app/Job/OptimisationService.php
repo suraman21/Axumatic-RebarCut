@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Job;
+
+use App\Import\BbsReader;
+use App\Import\ImportException;
+use App\Import\ImportPreview;
+use App\Import\RowValidator;
+use App\Import\ScheduleRow;
+use App\Process\ProcessRunner;
+
+/**
+ * The one path from "here is a spreadsheet" to "buy this many bars":
+ *
+ *   reader → RowValidator → ImportPreview → JobBuilder → engine → ResultValidator → PlanSummary
+ *
+ * Every step is injected, so the chain can be exercised end to end with recorded
+ * engine output (tests) or for real (scripts\serve.ps1 on the user's PC). The
+ * engine is started on demand and never kept running: no worker, no cron, which
+ * is what makes cPanel hosting possible (docs/ADR/0002-*).
+ */
+final class OptimisationService
+{
+    public function __construct(
+        private readonly BbsReader $reader,
+        private readonly ProcessRunner $engine,
+        private readonly RowValidator $rowValidator,
+        private readonly JobBuilder $jobBuilder,
+        private readonly ResultValidator $resultValidator,
+        private readonly string $workDir,
+        private readonly float $engineTimeBudgetS = 30.0,
+        private readonly float $wallDeadlineS = 60.0,
+        private readonly int $defaultKerfMm = 5,
+        private readonly int $defaultTrimMm = 20,
+        private readonly int $defaultMinReusableMm = 1000,
+    ) {
+    }
+
+    /**
+     * Mapping-screen data: sheets, detected header, and the rows as understood.
+     *
+     * @param array<string,mixed> $options sheet_index, mapping, default_grade, length_unit
+     * @return array<string,mixed>
+     */
+    public function inspect(string $path, array $options = []): array
+    {
+        $sheets = $this->reader->inspect($path);
+
+        $preview = null;
+        $sheetIndex = self::intOption($options, 'sheet_index', 0);
+        if ($sheetIndex >= 0) {
+            $preview = $this->readSheet($path, $sheetIndex, $options);
+        }
+
+        return [
+            'format' => $sheets['format'],
+            'sheets' => $sheets['sheets'],
+            'preview' => $preview?->toArray(),
+        ];
+    }
+
+    /**
+     * Full run: parse, validate, build the job, solve, verify, summarise.
+     *
+     * @param array<string,mixed> $options sheet_index, mapping, default_grade, length_unit,
+     *                                     stock_len_mm, kerf_mm, trim_mm,
+     *                                     min_reusable_offcut_mm, accept_source_rows
+     * @return array<string,mixed>
+     */
+    public function plan(string $path, array $options = []): array
+    {
+        $preview = $this->readSheet($path, self::intOption($options, 'sheet_index', 0), $options);
+        $rows = $this->acceptedRows($preview, $options);
+
+        $request = JobRequest::fromInput(
+            $options,
+            $this->defaultKerfMm,
+            $this->defaultTrimMm,
+            $this->defaultMinReusableMm,
+        );
+        $job = $this->jobBuilder->build($rows, $request);
+
+        $result = $this->solve($job);
+        $summary = $this->resultValidator->validate($job, $result);
+
+        return [
+            'preview' => $preview->toArray(),
+            'job' => $job,
+            'job_fingerprint' => JobBuilder::fingerprint($job),
+            'summary' => $summary->toArray(),
+        ];
+    }
+
+    /**
+     * Rows the operator kept. Explicitly accepted rows win; otherwise every row
+     * that passed validation is used, so a schedule with a couple of odd cells
+     * still produces a plan for the rows that are unambiguous.
+     *
+     * @param array<string,mixed> $options
+     * @return list<ScheduleRow>
+     */
+    private function acceptedRows(ImportPreview $preview, array $options): array
+    {
+        $accepted = $options['accept_source_rows'] ?? null;
+        if (!is_array($accepted)) {
+            return $preview->importableRows();
+        }
+
+        $allowed = [];
+        foreach ($accepted as $rowNumber) {
+            if (is_int($rowNumber)) {
+                $allowed[$rowNumber] = true;
+            }
+        }
+
+        $rows = [];
+        foreach ($preview->importableRows() as $row) {
+            if (isset($allowed[$row->sourceRow])) {
+                $rows[] = $row;
+            }
+        }
+
+        if ($rows === []) {
+            throw new ImportException('E2004', 'No rows are selected for optimisation.');
+        }
+        return $rows;
+    }
+
+    /** @param array<string,mixed> $options */
+    private function readSheet(string $path, int $sheetIndex, array $options): ImportPreview
+    {
+        $mapping = [];
+        if (is_array($options['mapping'] ?? null)) {
+            foreach ($options['mapping'] as $field => $column) {
+                if (is_string($field) && is_int($column) && $column >= 0) {
+                    $mapping[$field] = $column;
+                }
+            }
+        }
+
+        $payload = $this->reader->parse(
+            $path,
+            $sheetIndex,
+            $mapping,
+            is_string($options['default_grade'] ?? null) ? $options['default_grade'] : '',
+            is_string($options['length_unit'] ?? null) && in_array($options['length_unit'], ['mm', 'cm', 'm'], true)
+                ? $options['length_unit']
+                : 'mm',
+        );
+
+        return $this->rowValidator->review($payload);
+    }
+
+    /**
+     * Write the job, run the engine once, read the result.
+     *
+     * @param array<string,mixed> $job
+     * @return array<string,mixed>
+     */
+    private function solve(array $job): array
+    {
+        $directory = rtrim($this->workDir, "/\\");
+        if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new ImportException('E4001', 'The job directory could not be created: ' . $directory);
+        }
+        if (!is_writable($directory)) {
+            throw new ImportException('E4001', 'The job directory is not writable: ' . $directory);
+        }
+
+        $token = bin2hex(random_bytes(8));
+        $jobPath = $directory . DIRECTORY_SEPARATOR . 'job-' . $token . '.json';
+        $resultPath = $directory . DIRECTORY_SEPARATOR . 'result-' . $token . '.json';
+
+        try {
+            $written = @file_put_contents($jobPath, JobBuilder::toJson($job));
+            if ($written === false) {
+                throw new ImportException('E4001', 'The job file could not be written.');
+            }
+
+            $process = $this->engine->run(
+                [
+                    '-m', 'optimizer.cli',
+                    '--job', $jobPath,
+                    '--out', $resultPath,
+                    '--time-budget', sprintf('%.3f', $this->engineTimeBudgetS),
+                ],
+                $this->wallDeadlineS,
+            );
+
+            if ($process->timedOut) {
+                throw new ImportException('E3003', 'The optimiser was stopped at the wall-clock deadline.');
+            }
+
+            $payload = $process->json();
+            if ($payload === null) {
+                // The engine writes its result to --out; stdout is a fallback.
+                $raw = is_file($resultPath) ? (string) @file_get_contents($resultPath) : '';
+                $decoded = json_decode($raw, true);
+                $payload = is_array($decoded) ? $decoded : null;
+            }
+            if ($payload === null) {
+                throw new ImportException(
+                    'E3004',
+                    sprintf('the engine produced no readable result (%s)', $process->describe())
+                );
+            }
+
+            return $payload;
+        } finally {
+            @unlink($jobPath);
+            @unlink($resultPath);
+        }
+    }
+
+    /** @param array<string,mixed> $options */
+    private static function intOption(array $options, string $key, int $default): int
+    {
+        $value = $options[$key] ?? null;
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+            return (int) trim($value);
+        }
+        return $default;
+    }
+}
