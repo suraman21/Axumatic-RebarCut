@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "stock_len_mm": 12000,
+  "kerf_mm": 5,
+  "trim_mm": 20,
+  "min_reusable_offcut_mm": 1000,
+  "groups": [
+    {"diameter": 16, "grade": "B500BWR",
+     "lengths": [1200, 2400, 3600, 4800],
+     "quantities": [40, 30, 20, 15]},
+    {"diameter": 8, "grade": "B400BWR",
+     "lengths": [900, 1500, 2100],
+     "quantities": [60, 40, 25]}
+  ]
+}

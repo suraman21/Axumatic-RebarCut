@@ -1,0 +1,478 @@
+{
+  "meta": {
+    "generated_at_utc": "2026-12-28T11:27:19Z",
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "machine": "x86_64",
+    "cpu_count": 2,
+    "seed": 20261228,
+    "stock_len_mm": 12000,
+    "kerf_mm": 5,
+    "trim_mm": 20,
+    "min_reusable_offcut_mm": 1000,
+    "note": "Times are single-process wall clock; no GPU/thread tuning.",
+    "ortools": "9.15.6755"
+  },
+  "instances": [
+    {
+      "instance": "M",
+      "pieces": 397,
+      "groups": 1,
+      "distinct_lengths": 12,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.683,
+          "bars": 81,
+          "utilisation_pct": 97.79,
+          "waste_pct": 1.27,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 90.6,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B400BWR",
+              "pieces": 397,
+              "distinct_lengths": 12,
+              "bars": 81,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 80.2152,
+              "lower_bound_bars": 81,
+              "gap_pct": 0.0,
+              "runtime_s": 0.62,
+              "patterns": 875,
+              "iters": 17
+            }
+          ]
+        },
+        {
+          "wall_s": 0.687,
+          "bars": 81,
+          "utilisation_pct": 97.79,
+          "waste_pct": 1.27,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B400BWR",
+              "pieces": 397,
+              "distinct_lengths": 12,
+              "bars": 81,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 80.2152,
+              "lower_bound_bars": 81,
+              "gap_pct": 0.0,
+              "runtime_s": 0.671,
+              "patterns": 875,
+              "iters": 17
+            }
+          ]
+        },
+        {
+          "wall_s": 0.638,
+          "bars": 81,
+          "utilisation_pct": 97.79,
+          "waste_pct": 1.27,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B400BWR",
+              "pieces": 397,
+              "distinct_lengths": 12,
+              "bars": 81,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 80.2152,
+              "lower_bound_bars": 81,
+              "gap_pct": 0.0,
+              "runtime_s": 0.621,
+              "patterns": 875,
+              "iters": 17
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.002,
+        "bars": 82,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "L",
+      "pieces": 1000,
+      "groups": 1,
+      "distinct_lengths": 12,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.425,
+          "bars": 233,
+          "utilisation_pct": 98.52,
+          "waste_pct": 1.3,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 1000,
+              "distinct_lengths": 12,
+              "bars": 233,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 232.4557,
+              "lower_bound_bars": 233,
+              "gap_pct": 0.0,
+              "runtime_s": 0.418,
+              "patterns": 413,
+              "iters": 21
+            }
+          ]
+        },
+        {
+          "wall_s": 0.441,
+          "bars": 233,
+          "utilisation_pct": 98.52,
+          "waste_pct": 1.3,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 1000,
+              "distinct_lengths": 12,
+              "bars": 233,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 232.4557,
+              "lower_bound_bars": 233,
+              "gap_pct": 0.0,
+              "runtime_s": 0.434,
+              "patterns": 413,
+              "iters": 21
+            }
+          ]
+        },
+        {
+          "wall_s": 0.421,
+          "bars": 233,
+          "utilisation_pct": 98.52,
+          "waste_pct": 1.3,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 1000,
+              "distinct_lengths": 12,
+              "bars": 233,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 232.4557,
+              "lower_bound_bars": 233,
+              "gap_pct": 0.0,
+              "runtime_s": 0.414,
+              "patterns": 413,
+              "iters": 21
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.014,
+        "bars": 236,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XL",
+      "pieces": 1999,
+      "groups": 1,
+      "distinct_lengths": 12,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.522,
+          "bars": 481,
+          "utilisation_pct": 98.68,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B400BWR",
+              "pieces": 1999,
+              "distinct_lengths": 12,
+              "bars": 481,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 480.6456,
+              "lower_bound_bars": 481,
+              "gap_pct": 0.0,
+              "runtime_s": 0.514,
+              "patterns": 380,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 0.512,
+          "bars": 481,
+          "utilisation_pct": 98.68,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B400BWR",
+              "pieces": 1999,
+              "distinct_lengths": 12,
+              "bars": 481,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 480.6456,
+              "lower_bound_bars": 481,
+              "gap_pct": 0.0,
+              "runtime_s": 0.504,
+              "patterns": 380,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 0.528,
+          "bars": 481,
+          "utilisation_pct": 98.68,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B400BWR",
+              "pieces": 1999,
+              "distinct_lengths": 12,
+              "bars": 481,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 480.6456,
+              "lower_bound_bars": 481,
+              "gap_pct": 0.0,
+              "runtime_s": 0.519,
+              "patterns": 380,
+              "iters": 20
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.07,
+        "bars": 494,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XXL",
+      "pieces": 5001,
+      "groups": 1,
+      "distinct_lengths": 12,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 1.401,
+          "bars": 1338,
+          "utilisation_pct": 98.27,
+          "waste_pct": 1.69,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.1,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 5001,
+              "distinct_lengths": 12,
+              "bars": 1338,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1337.4516,
+              "lower_bound_bars": 1338,
+              "gap_pct": 0.0,
+              "runtime_s": 1.394,
+              "patterns": 486,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 1.24,
+          "bars": 1338,
+          "utilisation_pct": 98.27,
+          "waste_pct": 1.69,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.7,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 5001,
+              "distinct_lengths": 12,
+              "bars": 1338,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1337.4516,
+              "lower_bound_bars": 1338,
+              "gap_pct": 0.0,
+              "runtime_s": 1.233,
+              "patterns": 486,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 1.243,
+          "bars": 1338,
+          "utilisation_pct": 98.27,
+          "waste_pct": 1.69,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 93.9,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 5001,
+              "distinct_lengths": 12,
+              "bars": 1338,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1337.4516,
+              "lower_bound_bars": 1338,
+              "gap_pct": 0.0,
+              "runtime_s": 1.236,
+              "patterns": 486,
+              "iters": 20
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.567,
+        "bars": 1359,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XXXL",
+      "pieces": 9998,
+      "groups": 1,
+      "distinct_lengths": 12,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 2.852,
+          "bars": 2319,
+          "utilisation_pct": 98.75,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 94.2,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 9998,
+              "distinct_lengths": 12,
+              "bars": 2319,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 2318.9114,
+              "lower_bound_bars": 2319,
+              "gap_pct": 0.0,
+              "runtime_s": 2.845,
+              "patterns": 319,
+              "iters": 19
+            }
+          ]
+        },
+        {
+          "wall_s": 2.82,
+          "bars": 2319,
+          "utilisation_pct": 98.75,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 94.7,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 9998,
+              "distinct_lengths": 12,
+              "bars": 2319,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 2318.9114,
+              "lower_bound_bars": 2319,
+              "gap_pct": 0.0,
+              "runtime_s": 2.812,
+              "patterns": 319,
+              "iters": 19
+            }
+          ]
+        },
+        {
+          "wall_s": 2.944,
+          "bars": 2319,
+          "utilisation_pct": 98.75,
+          "waste_pct": 1.25,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 95.0,
+          "groups": [
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 9998,
+              "distinct_lengths": 12,
+              "bars": 2319,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 2318.9114,
+              "lower_bound_bars": 2319,
+              "gap_pct": 0.0,
+              "runtime_s": 2.937,
+              "patterns": 319,
+              "iters": 19
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 1.52,
+        "bars": 2358,
+        "optimality": "FEASIBLE"
+      }
+    }
+  ]
+}

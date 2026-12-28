@@ -1,0 +1,172 @@
+# Project status
+
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** clone + `scripts\doctor.ps1` → `scripts\setup.ps1` → `scripts\test.ps1`
+
+This is the only file that answers "where are we?". If it disagrees with another
+document, this one wins until corrected.
+
+---
+
+## 1. Phase
+
+Development and testing happen **entirely on the user's PC** until hosting is
+acquired. Hosting compatibility is no longer a gate for writing code — it is a
+deferred verification task before deployment.
+
+| Phase | State | Gate to leave it |
+|---|---|---|
+| 0 — local environment | **in progress**: code and scripts written; user must run them on Windows | `scripts\doctor.ps1` and `scripts\test.ps1` pass on the user's PC |
+| 1 — spreadsheet ingestion | not started | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget |
+| 2 — optimiser integration | not started | 20 schedules end-to-end locally, zero failed jobs, labels verified |
+| 3 — results and exports | not started | export reproducible from stored results |
+| 4 — hardening and release candidate | not started | security pass + deployment runbook written |
+| 5 — hosting acquisition and deployment | **deferred by decision** | probe gates G1–G10 pass on the acquired server |
+
+---
+
+## 2. Hosting gates — deferred, not abandoned
+
+Nothing below can be evaluated without a server. They stay listed so they are
+not forgotten; they are **not** prerequisites for local development.
+
+| # | Gate | Status |
+|---|---|---|
+| G1–G10 | `proc_open` family, Python, OR-Tools, memory, timeouts, uploads, 5,000-piece solve, 45 s child, end-to-end | **DEFERRED — no server** |
+
+The probe (`tools/hosting_check.php` + `.py`) is already written and waits.
+When a server exists: upload it, open `?token=…&bench=1&long=1`, store the JSON
+in `docs/hosting-evidence/`, delete the probe, fill this table in.
+
+Local note: your PC's PHP has **no** `disable_functions` restrictions, so a local
+pass proves the code works — it does **not** prove hosting compatibility. Those
+are separate risks and both are documented.
+
+---
+
+## 3. Done
+
+| What | Evidence |
+|---|---|
+| Architecture and decisions (proposal revision 2) | `docs/TECHNICAL-PROPOSAL.md` |
+| Pattern-based solver: CG, exact pricing, near-optimal enumeration, integer master, repair, fallback | `optimizer/solver.py` |
+| Python CLI contract (job in, result out, atomic writes, exit codes) | `optimizer/cli.py` |
+| Python tests: 8 passing | `tests/test_solver.py` |
+| Cross-validation vs exact MIPs: 616+ trials, 0 failures, 0 false optimality claims | `tools/validate.py` |
+| Benchmarks: 10,000 pieces / one group / 2.85 s median, proven optimal | `docs/benchmarks/*.json` |
+| Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
+| Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
+| **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
+| **PHP test suite**: 42 tests / 150 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
+| **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
+| Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
+
+Commits: `711bea9` (engine), `8654393` (documentation system), plus the
+local-development commit.
+
+---
+
+## 4. Verification matrix — what is actually proven
+
+The agent's sandbox has Python, Node, and WebAssembly PHP 8.4 with `json`/`ctype`
+only. Claims below are exactly what was executed.
+
+| Area | Verified? | How | Notes |
+|---|---|---|---|
+| Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
+| Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
+| PHP logic (env, config, router, errors, JSON, health, DSN) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 42 tests / 150 assertions, 0 failures |
+| PHP syntax of all files | **Yes** | parser pass over every file | |
+| PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | your PC: `scripts\test.ps1` |
+| Database access and migrations | **No** | no MySQL driver in sandbox | your PC: health endpoint |
+| Composer / npm / Vite | **No** | not installed in sandbox | your PC: `setup.ps1` |
+| PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
+| Everything hosting-related | **No** | no server | Phase 5 |
+
+Rule: no document may claim a green result for a row marked No until you report
+it. When you do, this table is updated with the date and the command output.
+
+---
+
+## 5. Next (in order)
+
+| ID | Task | Owner |
+|---|---|---|
+| P0-01 | Clone, copy `.env.example` → `.env`, run `scripts\doctor.ps1` | user |
+| P0-02 | Run `scripts\setup.ps1`, report the summary lines | user |
+| P0-03 | Run `scripts\test.ps1`, report the suite table | user |
+| P0-04 | Open `/api/health`, confirm `"status":"ok"` | user |
+| P0-05 | Report any failures; agent fixes and adds a regression test | both |
+| P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
+| P1-02 | Migrations `0001`–`0002` + `tools/migrate.php` | agent |
+| P1-03 | Upload endpoint + storage + validation | agent |
+
+---
+
+## 6. Blocked
+
+| Item | Blocked by | Owner |
+|---|---|---|
+| Phase 1 completion (import accuracy) | 3–5 real BBS files as fixtures | user |
+| Report layout decisions (P0-06 → now P1-10) | page-per-bar vs page-per-pattern, kg columns, language | user |
+| Any hosting claim | no server acquired | user, later |
+
+---
+
+## 7. Baseline metrics (do not regress)
+
+Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
+
+| Metric | Baseline | Budget | Hard limit |
+|---|---|---|---|
+| Solve, 5,001 pieces / 1 group / 12 lengths | 1.24 s | ≤ 10 s | 30 s |
+| Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
+| Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
+| Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
+| PHP unit suite | 42 tests, 97 ms (wasm) | < 2 s | 30 s |
+| Python unit suite | 8 tests, 0.18 s | < 5 s | 30 s |
+| Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
+
+---
+
+## 8. Open questions
+
+1. Report layout: page per bar or page per pattern type?
+2. Weights in kg alongside mm (`d²/162`)?
+3. Multiple sheets per optimisation?
+4. Offcut threshold per account, per diameter, or per saw?
+5. Largest realistic BBS in pieces — is `MAX_ROWS=20000` generous or tight?
+6. Single-tenant per installation, or several companies?
+7. Local database: MariaDB 11.4 or MySQL 8 on your PC? (Either is supported.)
+
+---
+
+## 9. Session log
+
+Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — local-first environment + PHP core
+- Did: `bootstrap/autoload.php`, `app/Support/{Env,Config,ErrorCatalog,Database}.php`,
+  `app/Http/{Router,RouteMatch,Json,Health}.php`, `public/index.php`,
+  `config/app.php`, `.env.example`, `composer.json`;
+  `tests/php/{run.php,Assert.php,EnvTest,ConfigTest,ErrorCatalogTest,RouterTest,JsonTest,HealthTest,DatabaseTest}.php`;
+  `scripts/{_common,doctor,setup,serve,test}.ps1`; `docs/LOCAL-SETUP.md`.
+- Verified: PHP suite 42 tests / 150 assertions green in **wasm PHP 8.4.1**
+  (json+ctype only). Four defects found and fixed: `getInt` truncating "1.5",
+  DB error message leaking the user, `pythonExists` rejecting valid paths on the
+  executable bit, and router preferring a placeholder over a literal route.
+- Not verified (no Windows, no MySQL driver, no PowerShell): setup/serve/test
+  scripts, database connectivity, Composer/npm.
+- Next: user runs `scripts\doctor.ps1` → `setup.ps1` → `test.ps1`.
+- Blocked: real BBS fixtures; report-format decisions.
+
+### 2026-12-28 — agent — documentation system
+- Did: `docs/README.md`, `SYSTEM-DESIGN.md`, `STRUCTURE.md`, `DATA-MODEL.md`,
+  `API.md`, `TESTING.md`, `AGENTS.md`, `STATUS.md`, `TASKS.md`, ADRs 0001–0008,
+  folder skeleton, `.editorconfig`, `pyproject.toml`, `tools/check_docs.py`.
+- Note: 24 markdown files, 0 documentation problems.
+
+### 2026-12-28 — agent — engine, benchmarks, proposal revision 2
+- Did: solver, CLI, tests, benchmark + baseline + validator, hosting probe,
+  proposal and benchmark docs. Commit `711bea9`.
+- Result: 616/616 validation trials match exact MIP; 10k pieces in 2.85 s.

@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+/**
+ * The single source of error codes, their HTTP status and their user-facing
+ * message (docs/SYSTEM-DESIGN.md §7). Anything that shows a message to a user
+ * takes it from here — never from an exception.
+ */
+final class ErrorCatalog
+{
+    /** @var array<string,array{status:int,message:string}> */
+    private const CODES = [
+        'E1001' => ['status' => 422, 'message' => 'Only .xlsx, .xls and .csv files are supported.'],
+        'E1002' => ['status' => 413, 'message' => 'This file is larger than 10 MB. Split the schedule by structure or storey.'],
+        'E1003' => ['status' => 422, 'message' => 'This file could not be opened as a spreadsheet.'],
+        'E1004' => ['status' => 422, 'message' => 'Remove the password protection and upload again.'],
+        'E2001' => ['status' => 422, 'message' => 'Could not find a header row. Choose the row that contains the column titles.'],
+        'E2002' => ['status' => 422, 'message' => 'Map at least one length column and one quantity column.'],
+        'E2003' => ['status' => 422, 'message' => 'Some rows have errors. Fix them or exclude them to continue.'],
+        'E2004' => ['status' => 422, 'message' => 'No rows are selected for optimisation.'],
+        'E3001' => ['status' => 422, 'message' => 'A cut does not fit the chosen bar length with kerf and end trim. Choose a longer bar.'],
+        'E3002' => ['status' => 429, 'message' => 'Another optimisation is running. Try again shortly.'],
+        'E3003' => ['status' => 504, 'message' => 'The optimisation took too long and was stopped. Try a smaller schedule or a single diameter group.'],
+        'E3004' => ['status' => 500, 'message' => 'The optimiser returned an unusable result. This has been logged.'],
+        'E3005' => ['status' => 503, 'message' => 'The optimisation engine is not available on this server.'],
+        'E4001' => ['status' => 507, 'message' => 'Storage is full. Remove old schedules and try again.'],
+        'E5001' => ['status' => 500, 'message' => 'The report could not be generated. Try again or download the Excel version.'],
+    ];
+
+    public const GENERIC = 'E9000';
+
+    public static function has(string $code): bool
+    {
+        return array_key_exists($code, self::CODES);
+    }
+
+    public static function httpStatus(string $code): int
+    {
+        return self::CODES[$code]['status'] ?? 500;
+    }
+
+    public static function message(string $code): string
+    {
+        return self::CODES[$code]['message'] ?? 'Something went wrong. This has been logged.';
+    }
+
+    /** @return list<string> */
+    public static function codes(): array
+    {
+        return array_keys(self::CODES);
+    }
+}
