@@ -42,6 +42,7 @@ return [
         'project_root' => Env::get('PYTHON_PROJECT_ROOT', $base),
         'time_budget_s' => Env::getInt('PYTHON_TIME_BUDGET_S', 30),
         'wall_deadline_s' => Env::getInt('PYTHON_WALL_DEADLINE_S', 60),
+        'health_timeout_s' => Env::getInt('PYTHON_HEALTH_TIMEOUT_S', 15),
     ],
     'limits' => [
         'max_upload_bytes' => Env::getInt('MAX_UPLOAD_BYTES', 10 * 1024 * 1024),

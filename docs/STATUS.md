@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** clone + `scripts\doctor.ps1` → `scripts\setup.ps1` → `scripts\test.ps1`
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** `scripts\setup.ps1` → `scripts\test.ps1` → open `/api/health` and paste the JSON
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -56,10 +56,15 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 42 tests / 150 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 75 tests / 255 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
+| **Process layer**: `proc_open` argv-array spawn, wall-clock deadline, non-blocking drain, output cap that refuses to parse half a result | `app/Process/{PythonRunner,ProcessResult,ProcessException}.php` |
+| **Engine health probe**: `/api/health` executes `optimizer/health_probe.py` and reports python/OR-Tools/GLOP-SCIP-CBC instead of merely checking a file exists | `optimizer/health_probe.py`, `app/Http/Health.php::parseProbe` |
+| **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
+| **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
+| **Python tests: 13** (solver 8 + health probe 5) | `tests/test_health_probe.py` |
 
 Commits: `711bea9` (engine), `8654393` (documentation system), plus the
 local-development commit.
@@ -75,10 +80,13 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 42 tests / 150 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 75 tests / 255 assertions, 0 failures |
+| Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
+| `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
 | PHP syntax of all files | **Yes** | parser pass over every file | |
 | PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | your PC: `scripts\test.ps1` |
-| Database access and migrations | **No** | no MySQL driver in sandbox | your PC: health endpoint |
+| Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
+| Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
 | Composer / npm / Vite | **No** | not installed in sandbox | your PC: `setup.ps1` |
 | PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
 | Everything hosting-related | **No** | no server | Phase 5 |
@@ -95,10 +103,11 @@ it. When you do, this table is updated with the date and the command output.
 | P0-01 | Clone, copy `.env.example` → `.env`, run `scripts\doctor.ps1` | user |
 | P0-02 | Run `scripts\setup.ps1`, report the summary lines | user |
 | P0-03 | Run `scripts\test.ps1`, report the suite table | user |
-| P0-04 | Open `/api/health`, confirm `"status":"ok"` | user |
+| P0-04 | Open `/api/health`, confirm `"status":"ok"` with `engine.executed: true` and `database.ok: true` | user |
+| P0-04b | Run `php tools\migrate.php` and paste the output — first real test of the schema | user |
 | P0-05 | Report any failures; agent fixes and adds a regression test | both |
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
-| P1-02 | Migrations `0001`–`0002` + `tools/migrate.php` | agent |
+| P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
 | P1-03 | Upload endpoint + storage + validation | agent |
 
 ---
@@ -123,8 +132,8 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 42 tests, 97 ms (wasm) | < 2 s | 30 s |
-| Python unit suite | 8 tests, 0.18 s | < 5 s | 30 s |
+| PHP unit suite | 75 tests, 255 assertions, ~190 ms (wasm) | < 2 s | 30 s |
+| Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
 ---
@@ -137,13 +146,41 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 4. Offcut threshold per account, per diameter, or per saw?
 5. Largest realistic BBS in pieces — is `MAX_ROWS=20000` generous or tight?
 6. Single-tenant per installation, or several companies?
-7. Local database: MariaDB 11.4 or MySQL 8 on your PC? (Either is supported.)
+7. ~~Local database: MariaDB 11.4 or MySQL 8?~~ Answered: **MariaDB 10.4.28** on the PC,
+   production target still 11.4. The migration SQL therefore avoids 10.6+ syntax
+   and is written for the older of the two.
 
 ---
 
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — process layer, health probe, schema, migration runner
+- User reported a working local stack: PHP **8.2.4**, MariaDB **10.4.28**, venv
+  `M:\Axumatic Rebarcut\.venv\Scripts\python.exe`, `/api/health` ok, root ok.
+  Two consequences: 8.2 is now the code floor (no 8.3+/8.4-only features), and
+  the health check must *execute* Python, not check for a file.
+- Did: `app/Process/{PythonRunner,ProcessResult,ProcessException}.php`
+  (argv-array `proc_open`, cwd = project root, wall-clock deadline →
+  `proc_terminate`, non-blocking drain that always reads so a full pipe cannot
+  deadlock, output cap that marks stdout truncated and refuses to `json_decode`
+  it); `optimizer/health_probe.py`; `Health::parseProbe()`; `/api/health` now
+  runs the probe (falls back to a file check only when `proc_open` is absent);
+  `app/Support/{SqlSplitter,MigrationSet}.php`; twelve-table schema in
+  `database/migrations/0001–0003`; `tools/migrate.php` (forward-only,
+  per-statement errors, `--status`, checksum guard, stops the run on failure);
+  `scripts/setup.ps1` reworked to run migrations and fail readably;
+  `scripts/test.ps1` gained engine-probe and migration-status suites.
+- Verified: PHP suite **75 tests / 255 assertions / 0 failures** in wasm PHP
+  8.4.1; smoke PASS; Python **13 tests**; probe executed both ways (venv →
+  `ok:true`, glop/scip/cbc; system python without OR-Tools → `ok:false`, exit 1);
+  all 12 DDL statements parse as MySQL and FK types/nullability cross-check;
+  `check_docs.py` 0 problems.
+- Not verified here: `proc_open` spawn, PDO/MySQL, PowerShell, the DDL actually
+  running on MariaDB 10.4.28.
+- Next: user runs `setup.ps1` (now migrates), `test.ps1`, and pastes
+  `/api/health`; then P1-03 upload endpoint.
 
 ### 2026-12-28 — agent — local-first environment + PHP core
 - Did: `bootstrap/autoload.php`, `app/Support/{Env,Config,ErrorCatalog,Database}.php`,

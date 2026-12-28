@@ -20,10 +20,10 @@ These tasks belong to the user; the agent cannot touch their machine.
 |---|---|---|---|---|---|
 | P0-01 | Clone the repo on Windows and run the doctor | `scripts\doctor.ps1` prints `All required tools found.` (exit 0) | S | — | todo |
 | P0-02 | Install dependencies | `scripts\setup.ps1` prints `Environment ready.`; `.env` contains the venv `PYTHON_BIN`; `ortools 9.15.6755` reported | S | P0-01 | todo |
-| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, python unittest, validation, docs) | S | P0-02 | todo |
+| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, smoke, python unittest, engine probe, migrations, validation, docs) | S | P0-02 | todo |
 | P0-04 | Confirm the app boots | `/` returns the setup-ok JSON; `/api/health` returns `"status":"ok"` with database and engine both ok | S | P0-02 | todo |
 | P0-05 | Report failures back | Every failure pasted with the exact command and full output; agent adds a regression test before fixing | S | P0-03 | todo |
-| P0-06 | Confirm platform details | PHP version, MariaDB/MySQL version and whether XAMPP/standalone is used, recorded in `STATUS.md` §7 | S | P0-01 | todo |
+| P0-06 | Confirm platform details | PHP version, MariaDB/MySQL version and whether XAMPP/standalone is used, recorded in `STATUS.md` §7 | S | P0-01 | **done** — PHP 8.2.4, MariaDB 10.4.28, root `M:\Axumatic Rebarcut` |
 | P0-07 | Collect 3–5 real BBS files | Anonymised files in `tests/fixtures/` with a note on the format each represents | S | user | blocked |
 | P0-08 | Capture report/format decisions | Answers to `STATUS.md` §8 questions 1–4 recorded as an ADR or settings | S | user | blocked |
 
@@ -34,7 +34,7 @@ These tasks belong to the user; the agent cannot touch their machine.
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
 | P1-01 | PHP request layer | Request object, session + CSRF for state-changing calls, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | todo |
-| P1-02 | Core migrations | `0001` users/uploads/sheets/mapping_versions, `0002` bbs_rows; `tools/migrate.php` applies them idempotently with checksums recorded in `schema_migrations` | M | P0-05 | todo |
+| P1-02 | Core migrations | `0001` users/uploads/sheets/mapping_versions/bbs_rows, `0002` optimisations/groups/patterns/bars/bar_pieces, `0003` locks/settings; `tools/migrate.php` applies them in order, records SHA-256 checksums in `schema_migrations`, refuses an edited applied file, `--status` changes nothing | M | P0-05 | **done** (code + tests; SQL not yet executed against MariaDB) |
 | P1-03 | Upload endpoint | Rejects bad extension/MIME/oversize with correct codes (E1001–E1004); stores outside web root with sha256; returns upload id + sheet list | M | P1-02 | todo |
 | P1-04 | Workbook reader wrapper | Reads `.xlsx`, `.xls`, `.csv` read-only; caps sheets/rows; disables external entities; 2,000-row file parses ≤ 5 s | M | P1-03 | todo |
 | P1-05 | Header-row detection | For each sheet, proposes a header row with a confidence; correct on all P0-07 fixtures | M | P1-04 | todo |
@@ -53,13 +53,13 @@ These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | todo |
+| P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | **done** (code + pure-logic tests; spawn unverified in sandbox) — `/api/health` now exercises it on your PC |
 | P2-02 | Job builder and grouping | Derives groups by `(diameter, grade)`; validates stock/kerf/trim/offcut with the exact rules in `SYSTEM-DESIGN.md` §5.3; writes `job.json` atomically | M | P2-01 | todo |
 | P2-03 | Result validator | Enforces schema, integer types, I1, I2, I4, I5 before storage; rejects with E3004 and logs correlation id | M | P2-02 | todo |
 | P2-04 | `POST /api/optimisations` | End-to-end solve persisted to all result tables; returns the response shape in `API.md` §2.3 | M | P2-03 | todo |
 | P2-05 | Lock and idempotency | Second concurrent request gets 429 with `retry_after_s`; identical params within 10 min return the previous result | S | P2-04 | todo |
 | P2-06 | Result read endpoint | Returns summary + patterns + offcuts + paginated bars with bar marks; ownership enforced | M | P2-04 | todo |
-| P2-07 | Health endpoint | Reports engine availability, OR-Tools version, queue depth, last probe verdict; UI uses it to gate the Optimise button | S | P2-01 | todo |
+| P2-07 | Health endpoint | Reports engine availability by **executing** `optimizer/health_probe.py` (python version, OR-Tools version, GLOP/SCIP/CBC), plus DB ping; UI gates the Optimise button on it | S | P2-01 | **done** except queue depth (no queue exists — on-demand design) |
 | P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | todo |
 | P2-09 | Failure injection | Wrong interpreter path → E3005; killed child → E3003; corrupt result → E3004; each produces the right code and a clean user message | M | P2-04 | todo |
 | P2-10 | React: verify + optimise + progress | Group summary, stock/kerf/trim/offcut inputs, confirm step, progress state, results landing | M | P2-06 | todo |

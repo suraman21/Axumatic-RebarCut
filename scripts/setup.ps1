@@ -149,15 +149,25 @@ if ($SkipDatabase) {
     }
 }
 
-# --- 7. Migrations (Phase 1 adds database\migrations) -----------------------
+# --- 7. Migrations ----------------------------------------------------------
+# Migrations need a reachable database, so they are skipped together with it.
 $migrate = Join-Path $script:RepoRoot 'tools\migrate.php'
-if (Test-Path -LiteralPath $migrate) {
+if ($SkipDatabase) {
+    Write-Warn2 "migrations   skipped (-SkipDatabase)"
+} elseif (-not (Test-Path -LiteralPath $migrate)) {
+    Write-Warn2 "migrations   tools\migrate.php is missing from this checkout"
+} else {
     Write-Step "Running migrations"
     & $php $migrate
-    Confirm-LastExitCode "migrations"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ""
+        Write-Warn2 "migrations   FAILED - nothing after this point depends on them, but the app needs the schema."
+        Write-Host "  Re-run alone to see the failing statement:  php tools\migrate.php" -ForegroundColor DarkGray
+        Write-Host "  Inspect without changing anything:          php tools\migrate.php --status" -ForegroundColor DarkGray
+        Write-Host "  Full log: see the text above the [FAIL] line." -ForegroundColor DarkGray
+        exit 1
+    }
     Write-Ok "migrations   applied"
-} else {
-    Write-Warn2 "migrations   none yet (tools\migrate.php arrives with Phase 1)"
 }
 
 Write-Host ""

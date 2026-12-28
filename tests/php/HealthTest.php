@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Health;
+use App\Process\ProcessResult;
 use App\Support\Config;
 use Tests\Assert;
 
@@ -58,6 +59,52 @@ return [
         );
         Assert::same('degraded', $snapshot['status']);
         Assert::contains('driver missing', (string) $snapshot['database']['detail']);
+    },
+
+    'parseProbe accepts a healthy probe payload' => static function (): void {
+        $payload = json_encode([
+            'ok' => true, 'python' => '3.12.4', 'ortools' => '9.15.6755',
+            'solvers' => ['glop' => true, 'scip' => true, 'cbc' => true], 'error' => null,
+        ]);
+        $result = Health::parseProbe(new ProcessResult(0, (string) $payload), 'C:/venv/python.exe');
+        Assert::true($result['ok'], 'expected a healthy engine');
+        Assert::same('3.12.4', $result['python']);
+        Assert::same('9.15.6755', $result['ortools']);
+        Assert::true($result['executed']);
+        Assert::same('C:/venv/python.exe', $result['executable']);
+        Assert::true($result['solvers']['glop']);
+    },
+
+    'parseProbe fails when OR-Tools is missing' => static function (): void {
+        $payload = json_encode([
+            'ok' => false, 'python' => '3.12.4', 'ortools' => null,
+            'error' => 'ModuleNotFoundError: No module named ortools',
+        ]);
+        $result = Health::parseProbe(new ProcessResult(1, (string) $payload), 'C:/venv/python.exe');
+        Assert::false($result['ok']);
+        Assert::contains('ortools', strtolower((string) $result['detail']));
+    },
+
+    'parseProbe fails when the LP solver is unavailable' => static function (): void {
+        $payload = json_encode([
+            'ok' => true, 'python' => '3.12.4', 'ortools' => '9.15.6755',
+            'solvers' => ['glop' => false, 'scip' => true, 'cbc' => true],
+        ]);
+        $result = Health::parseProbe(new ProcessResult(0, (string) $payload), 'python');
+        Assert::false($result['ok']);
+        Assert::contains('GLOP', (string) $result['detail']);
+    },
+
+    'parseProbe reports a timeout instead of pretending success' => static function (): void {
+        $result = Health::parseProbe(new ProcessResult(-1, timedOut: true, durationMs: 15000), 'python');
+        Assert::false($result['ok']);
+        Assert::contains('timed out', (string) $result['detail']);
+    },
+
+    'parseProbe handles an interpreter that printed something else' => static function (): void {
+        $result = Health::parseProbe(new ProcessResult(1, 'Fatal error: something', 'trace'), 'python');
+        Assert::false($result['ok']);
+        Assert::contains('did not return JSON', (string) $result['detail']);
     },
 
     'pythonExists rejects an empty path with an actionable message' => static function (): void {

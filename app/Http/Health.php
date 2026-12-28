@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Process\ProcessResult;
 use App\Support\Config;
 
 /**
@@ -67,9 +68,86 @@ final class Health
     }
 
     /**
-     * Default engine check: does the configured interpreter exist?
-     * Executing it needs proc_open, which is Phase 2 (PythonRunner); this check
-     * stays honest by reporting what it actually verified.
+     * Turn the output of `optimizer/health_probe.py` into an engine status.
+     *
+     * This is the check that matters: it proves the interpreter starts AND that
+     * OR-Tools imports with a working LP solver in the environment PHP actually
+     * launches — not that a file exists at some path.
+     */
+    public static function parseProbe(ProcessResult $result, string $bin): array
+    {
+        if ($result->timedOut) {
+            return [
+                'ok' => false,
+                'executed' => true,
+                'detail' => 'The environment probe timed out (' . $result->describe() . ').',
+            ];
+        }
+
+        $data = $result->json();
+        if ($data === null) {
+            $excerpt = trim($result->stdout) === ''
+                ? $result->stderrExcerpt(300)
+                : substr(trim($result->stdout), 0, 300);
+            return [
+                'ok' => false,
+                'executed' => true,
+                'detail' => 'The interpreter ran but did not return JSON: ' . ($excerpt === '' ? '(no output)' : $excerpt),
+            ];
+        }
+
+        $ortools = $data['ortools'] ?? null;
+        $solvers = is_array($data['solvers'] ?? null) ? $data['solvers'] : [];
+        $python = is_string($data['python'] ?? null) ? $data['python'] : null;
+
+        if (($data['ok'] ?? false) !== true) {
+            return [
+                'ok' => false,
+                'executed' => true,
+                'python' => $python,
+                'ortools' => is_string($ortools) ? $ortools : null,
+                'solvers' => $solvers,
+                'detail' => 'The engine is not usable: ' . (string) ($data['error'] ?? 'unknown error'),
+            ];
+        }
+
+        if (!is_string($ortools) || $ortools === '') {
+            return [
+                'ok' => false,
+                'executed' => true,
+                'python' => $python,
+                'detail' => 'Python ' . (string) $python . ' runs, but OR-Tools is not installed in it.',
+            ];
+        }
+
+        if (($solvers['glop'] ?? false) !== true) {
+            return [
+                'ok' => false,
+                'executed' => true,
+                'python' => $python,
+                'ortools' => $ortools,
+                'solvers' => $solvers,
+                'detail' => 'OR-Tools ' . $ortools . ' loaded but the GLOP LP solver is unavailable.',
+            ];
+        }
+
+        $solverList = implode('/', array_keys(array_filter($solvers)));
+
+        return [
+            'ok' => true,
+            'executed' => true,
+            'python' => $python,
+            'ortools' => $ortools,
+            'solvers' => $solvers,
+            'detail' => sprintf('Python %s with OR-Tools %s (%s)', (string) $python, $ortools, $solverList),
+            'executable' => $bin,
+        ];
+    }
+
+    /**
+     * Fallback engine check, used only when the PHP build has no proc_open: does
+     * the configured interpreter exist? It reports `executed => false` so nobody
+     * mistakes a file check for a working engine (/api/health prefers parseProbe).
      */
     public static function pythonExists(string $bin): array
     {
