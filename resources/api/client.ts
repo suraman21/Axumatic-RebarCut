@@ -79,3 +79,277 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
     signal?.removeEventListener('abort', onAbort);
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Error shape                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * An error the API chose to show: a catalogued code plus the specific detail
+ * line (which row, which length, which stock). Anything else — a dead server, a
+ * proxy page — arrives as a plain Error and is shown as "no answer".
+ */
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly detail: string,
+    readonly correlationId: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+
+  /** Code and detail in one line, for the error banner. */
+  describe(): string {
+    return this.detail ? `${this.message} ${this.detail}` : this.message;
+  }
+}
+
+type Envelope<T> = { data?: T; error?: { code?: string; message?: string; details?: { detail?: string }; correlation_id?: string } };
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { accept: 'application/json', ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new ApiError('E9000', 'The server did not answer. Is PHP still running?', '', '');
+  }
+
+  const text = await response.text();
+  let parsed: Envelope<T>;
+  try {
+    parsed = JSON.parse(text) as Envelope<T>;
+  } catch {
+    throw new ApiError(
+      'E9000',
+      response.ok
+        ? 'The server answered with something that is not JSON.'
+        : `The server answered HTTP ${response.status}.`,
+      '',
+      '',
+    );
+  }
+
+  if (parsed.error) {
+    throw new ApiError(
+      parsed.error.code ?? 'E9000',
+      parsed.error.message ?? 'The request failed.',
+      parsed.error.details?.detail ?? '',
+      parsed.error.correlation_id ?? '',
+    );
+  }
+  if (!response.ok || parsed.data === undefined) {
+    throw new ApiError('E9000', `The server answered HTTP ${response.status}.`, '', '');
+  }
+  return parsed.data;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Schedules                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export type SheetHeader = {
+  row_index: number;
+  columns: Record<string, number>;
+  headers: string[];
+  missing?: string[];
+};
+
+export type SheetInfo = {
+  index: number;
+  name: string;
+  detected_rows: number;
+  header: SheetHeader | null;
+  sample_rows: string[][];
+};
+
+export type PreviewProblem = { field: string; code: string; value: string; message: string };
+
+export type PreviewRow = {
+  source_row: number;
+  bar_mark: string;
+  member_ref: string;
+  diameter_mm: number | null;
+  length_mm: number | null;
+  quantity: number | null;
+  grade: string;
+  spacing_mm: number | null;
+  notes: string;
+  total_length_mm: number;
+  status: 'ok' | 'flagged';
+  problems: PreviewProblem[];
+  raw: Record<string, string>;
+};
+
+export type DiameterTotal = {
+  diameter_mm: number;
+  grade: string;
+  rows: number;
+  pieces: number;
+  total_length_mm: number;
+};
+
+export type PreviewSummary = {
+  rows: number;
+  importable_rows: number;
+  flagged_rows: number;
+  pieces: number;
+  total_length_mm: number;
+  by_diameter: DiameterTotal[];
+};
+
+export type Preview = {
+  sheet: { index: number; name: string };
+  header: SheetHeader;
+  units: { length: string };
+  rows: PreviewRow[];
+  summary: PreviewSummary;
+};
+
+export type UploadRecord = {
+  id: string;
+  filename: string;
+  bytes: number;
+  uploaded_at: string;
+  sheet?: { index: number; name: string } | null;
+  stats?: PreviewSummary | null;
+  bars_needed?: number | null;
+};
+
+export type UploadResponse = {
+  upload: UploadRecord;
+  format: string;
+  sheets: SheetInfo[];
+  preview: Preview | null;
+  preview_error: { code: string; detail: string } | null;
+};
+
+export type PreviewResponse = { preview: Preview; upload: UploadRecord };
+
+/** One upload, one request: the API stores the file and reads it in the same call. */
+export async function uploadSchedule(file: File): Promise<UploadResponse> {
+  const body = new FormData();
+  body.append('file', file);
+  return apiFetch<UploadResponse>('/api/uploads', { method: 'POST', body });
+}
+
+export type MappingOverride = { sheet_index: number; mapping?: Record<string, number>; default_grade?: string; length_unit?: 'mm' | 'cm' | 'm' };
+
+export async function previewSchedule(uploadId: string, body: MappingOverride): Promise<PreviewResponse> {
+  return apiFetch<PreviewResponse>(`/api/uploads/${uploadId}/preview`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listUploads(): Promise<{ uploads: UploadRecord[] }> {
+  return apiFetch<{ uploads: UploadRecord[] }>('/api/uploads');
+}
+
+/* -------------------------------------------------------------------------- */
+/* Plans                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export type BarPlan = {
+  pieces_mm: number[];
+  remainder_mm: number;
+  reusable: boolean;
+  utilisation_pct: number;
+};
+
+export type PlanGroup = {
+  diameter: number;
+  grade: string;
+  bars_needed: number;
+  pieces: number;
+  total_length_mm: number;
+  bars: BarPlan[];
+  useful_mm: number;
+  kerf_loss_mm: number;
+  trim_loss_mm: number;
+  reusable_offcut_mm: number;
+  reusable_offcuts: number;
+  scrap_mm: number;
+  total_consumption_mm: number;
+  utilisation_pct: number;
+  waste_pct: number;
+  lower_bound_bars: number;
+  optimality: string;
+  gap_pct: number;
+  weight_kg: number;
+};
+
+export type PlanTotals = {
+  bars_needed: number;
+  pieces: number;
+  useful_mm: number;
+  kerf_loss_mm: number;
+  trim_loss_mm: number;
+  reusable_offcut_mm: number;
+  reusable_offcuts: number;
+  scrap_mm: number;
+  total_consumption_mm: number;
+  utilisation_pct: number;
+  waste_pct: number;
+  weight_kg: number;
+};
+
+export type PlanSummaryView = {
+  id: string;
+  upload_id: string;
+  filename: string;
+  created_at: string;
+  stock_len_mm: number;
+  bars_needed: number;
+  pieces: number;
+  utilisation_pct: number;
+  waste_pct: number;
+  weight_kg: number;
+  reusable_offcut_mm: number;
+  scrap_mm: number;
+  answer: string;
+  optimality: string[];
+};
+
+export type PlanDetail = PlanSummaryView & {
+  params: Record<string, unknown>;
+  preview: PreviewSummary;
+  groups: PlanGroup[];
+  totals: PlanTotals;
+  fingerprint: string;
+};
+
+export type RunRequest = {
+  upload_id: string;
+  sheet_index: number;
+  mapping?: Record<string, number>;
+  default_grade?: string;
+  length_unit?: 'mm' | 'cm' | 'm';
+  stock_len_mm: number;
+  kerf_mm: number;
+  trim_mm: number;
+  min_reusable_offcut_mm: number;
+  accept_source_rows?: number[];
+};
+
+export async function runOptimisation(body: RunRequest): Promise<{ plan: PlanDetail }> {
+  return apiFetch<{ plan: PlanDetail }>('/api/optimisations', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listPlans(uploadId?: string): Promise<{ plans: PlanSummaryView[] }> {
+  const query = uploadId ? `?upload_id=${encodeURIComponent(uploadId)}` : '';
+  return apiFetch<{ plans: PlanSummaryView[] }>(`/api/optimisations${query}`);
+}
+
+export async function fetchPlan(id: string): Promise<{ plan: PlanDetail }> {
+  return apiFetch<{ plan: PlanDetail }>(`/api/optimisations/${id}`);
+}

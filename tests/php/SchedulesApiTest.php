@@ -1,0 +1,259 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\SchedulesApi;
+use App\Import\ImportException;
+use App\Import\RowValidator;
+use App\Job\JobBuilder;
+use App\Job\OptimisationService;
+use App\Job\ResultValidator;
+use App\Process\ProcessResult;
+use App\Storage\FileStore;
+use Tests\Assert;
+
+require_once __DIR__ . '/Support/Fakes.php';
+
+use function Tests\Support\fixture;
+
+/** A throwaway store root, cleaned up when the suite ends. */
+function test_store(): FileStore
+{
+    $root = sys_get_temp_dir() . '/axumatic-store-' . bin2hex(random_bytes(4));
+    @mkdir($root, 0o777, true);
+    register_shutdown_function(static function () use ($root): void {
+        $items = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($items as $item) {
+            $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+        }
+        @rmdir($root);
+    });
+    return new FileStore($root);
+}
+
+/** An upload as PHP presents it once the bytes have landed in a temp file. */
+function uploaded_schedule(string $filename = 'footing-schedule.xlsx'): array
+{
+    $tmp = sys_get_temp_dir() . '/upload-' . bin2hex(random_bytes(4)) . '.' . pathinfo($filename, PATHINFO_EXTENSION);
+    copy(__DIR__ . '/../fixtures/bbs/footing-schedule.xlsx', $tmp);
+    return [
+        'name' => $filename,
+        'tmp_name' => $tmp,
+        'size' => (int) filesize($tmp),
+        'error' => UPLOAD_ERR_OK,
+    ];
+}
+
+function api(
+    FileStore $store,
+    \Tests\Support\FakeRunner $runner,
+    ?\Tests\Support\FakeBbsReader $reader = null,
+    array $overrides = [],
+): SchedulesApi {
+    $reader ??= new \Tests\Support\FakeBbsReader(
+        ['format' => 'xlsx', 'sheets' => [[
+            'index' => 0,
+            'name' => 'Reinforcement Schedule',
+            'detected_rows' => 12,
+            'header' => ['row_index' => 2, 'columns' => ['length_mm' => 6], 'headers' => ['Footing ID'], 'missing' => []],
+            'sample_rows' => [['F1', '2350']],
+        ]]],
+        fixture('parsed.json'),
+    );
+
+    $service = new OptimisationService(
+        $reader,
+        $runner,
+        new RowValidator(),
+        new JobBuilder(),
+        new ResultValidator(),
+        sys_get_temp_dir() . '/axumatic-api-jobs',
+    );
+
+    return new SchedulesApi(
+        $store,
+        $reader,
+        $service,
+        new RowValidator(),
+        $overrides['maxUploadBytes'] ?? 10_485_760,
+        static fn (string $path): bool => is_file($path),
+    );
+}
+
+function engine_runner(): \Tests\Support\FakeRunner
+{
+    return new \Tests\Support\FakeRunner([
+        new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+    ]);
+}
+
+return [
+    'uploading a workbook stores it and returns sheets plus a preview' => static function (): void {
+        $store = test_store();
+        $result = api($store, engine_runner())->upload(uploaded_schedule());
+
+        Assert::same(32, strlen($result['upload']['id']));
+        Assert::same('footing-schedule.xlsx', $result['upload']['filename']);
+        Assert::same('xlsx', $result['format']);
+        Assert::same(1, count($result['sheets']));
+        Assert::same(104, $result['preview']['summary']['pieces']);
+        Assert::same(8, $result['preview']['summary']['rows']);
+        Assert::null($result['preview_error']);
+
+        // The bytes and the record are on disk, and the record knows its sheet.
+        $stored = $store->findUpload($result['upload']['id']);
+        Assert::notNull($stored);
+        Assert::same(104, $stored['stats']['pieces']);
+        Assert::same('Reinforcement Schedule', $stored['sheet']['name']);
+        Assert::notNull($store->sourcePath($stored));
+        Assert::true(str_starts_with((string) $store->sourcePath($stored), $store->root()), 'source lives inside the store');
+    },
+
+    'the upload is refused for every unusable file' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner());
+
+        $cases = [
+            'no file' => [null, 'E1001'],
+            'wrong extension' => [['name' => 'plan.pdf', 'tmp_name' => '/tmp/x.pdf', 'size' => 10, 'error' => UPLOAD_ERR_OK], 'E1001'],
+            'partial upload' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_PARTIAL], 'E1001'],
+            'no tmp dir' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_NO_TMP_DIR], 'E1001'],
+            'php size limit' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_INI_SIZE], 'E1002'],
+            'file not really uploaded' => [['name' => 'a.xlsx', 'tmp_name' => '/nope/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_OK], 'E1001'],
+        ];
+
+        foreach ($cases as $label => [$file, $expected]) {
+            $thrown = Assert::throws(static fn () => $api->upload($file), $label);
+            Assert::same($expected, $thrown->errorCode, $label);
+        }
+
+        Assert::same([], $store->listUploads(), 'a refused upload must not be stored');
+    },
+
+    'an oversize file is refused before it is read' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner(), null, ['maxUploadBytes' => 1024]);
+        $file = uploaded_schedule();
+
+        $thrown = Assert::throws(static fn () => $api->upload($file), 'expected E1002');
+        Assert::same('E1002', $thrown->errorCode);
+        Assert::contains('0.0 MB', $thrown->detail);
+    },
+
+    'a sheet with no findable header is stored with a mapping prompt, not lost' => static function (): void {
+        $store = test_store();
+        $reader = new \Tests\Support\FakeBbsReader(
+            ['format' => 'xlsx', 'sheets' => [['index' => 0, 'name' => 'Sheet1']]],
+            [],
+            null,
+            new ImportException('E2001', 'no row looks like a schedule header'),
+        );
+
+        $result = api($store, engine_runner(), $reader)->upload(uploaded_schedule());
+
+        Assert::null($result['preview']);
+        Assert::same('E2001', $result['preview_error']['code']);
+        Assert::notNull($store->findUpload($result['upload']['id']), 'the file is still stored');
+    },
+
+    'preview re-reads one sheet with the operator mapping' => static function (): void {
+        $store = test_store();
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+        $api = api($store, engine_runner(), $reader);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $result = $api->preview($id, [
+            'sheet_index' => 0,
+            'mapping' => ['length_mm' => 6, 'quantity' => 5],
+            'default_grade' => 'B500BWR',
+            'length_unit' => 'm',
+        ]);
+
+        Assert::same(104, $result['preview']['summary']['pieces']);
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same('parse', $call['method']);
+        Assert::same(['length_mm' => 6, 'quantity' => 5], $call['mapping']);
+        Assert::same('B500BWR', $call['grade']);
+        Assert::same('m', $call['unit']);
+    },
+
+    'optimising returns and stores a plan with the bar count' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner());
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $result = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+
+        Assert::same(23, $result['plan']['bars_needed']);
+        Assert::same(104, $result['plan']['pieces']);
+        Assert::same(12000, $result['plan']['stock_len_mm']);
+        Assert::same(['PROVEN_OPTIMAL'], $result['plan']['optimality']);
+        Assert::contains('23 bars of 12 000 mm', $result['plan']['answer']);
+        Assert::same($id, $result['plan']['upload_id']);
+        Assert::same('footing-schedule.xlsx', $result['plan']['filename']);
+
+        // The cutting list travels with the plan (the UI draws bars from it).
+        Assert::same(2, count($result['plan']['groups']));
+        Assert::true(count($result['plan']['groups'][0]['bars']) === 16);
+
+        $stored = $store->findPlan($result['plan']['id']);
+        Assert::notNull($stored);
+        Assert::same(23, $stored['summary']['bars_needed']);
+        Assert::same(64, strlen((string) $stored['fingerprint']));
+    },
+
+    'optimising an unknown schedule is a 404-style catalogue error' => static function (): void {
+        $api = api(test_store(), engine_runner());
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => str_repeat('a', 32)]));
+        Assert::same('E1005', $thrown->errorCode);
+
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => '../../etc/passwd']));
+        Assert::same('E1005', $thrown->errorCode, 'ids never reach the filesystem');
+    },
+
+    'the plan list and the schedule list are newest-first and join filenames' => static function (): void {
+        $store = test_store();
+        $runner = engine_runner();
+        // The 6 m plan is a real engine run for the same schedule (52 bars).
+        $runner->queue(new ProcessResult(0, json_encode(fixture('engine-6m.json'), JSON_THROW_ON_ERROR)));
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule('site-a.xlsx'))['upload']['id'];
+        $first = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000])['plan'];
+        $second = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 6000])['plan'];
+
+        $plans = $api->plans()['plans'];
+        Assert::same(2, count($plans));
+        Assert::same($second['id'], $plans[0]['id'], 'newest first');
+        Assert::same('site-a.xlsx', $plans[0]['filename']);
+        Assert::same(52, $plans[0]['bars_needed'], 'the newest plan is the 6 m one');
+        Assert::same(6000, $plans[0]['stock_len_mm']);
+        Assert::false(isset($plans[0]['groups']), 'the list view stays small');
+
+        $uploads = $api->uploads()['uploads'];
+        Assert::same(1, count($uploads));
+        Assert::same($id, $uploads[0]['id']);
+        Assert::notNull($uploads[0]['bars_needed'], 'the list shows the latest bar count');
+
+        $full = $api->plan($first['id'])['plan'];
+        Assert::true(isset($full['groups'][0]['bars'][0]['pieces_mm']), 'the detail view carries the cutting list');
+    },
+
+    'a plan that does not exist is E1006' => static function (): void {
+        $api = api(test_store(), engine_runner());
+        $thrown = Assert::throws(static fn () => $api->plan(str_repeat('b', 32)));
+        Assert::same('E1006', $thrown->errorCode);
+    },
+
+    'an engine failure inside a run surfaces as E3004 and stores nothing' => static function (): void {
+        $store = test_store();
+        $api = api($store, new \Tests\Support\FakeRunner([new ProcessResult(0, '')]));
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => $id]));
+        Assert::same('E3004', $thrown->errorCode);
+        Assert::same([], $store->listPlans(), 'a failed run is not history');
+    },
+];

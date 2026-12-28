@@ -28,8 +28,27 @@ return [
 
         $call = $runner->lastCall();
         Assert::notNull($call);
-        Assert::same(['parse', '--file', '/tmp/schedule.xlsx', '--sheet', '0', '--out', '-', '--grade', 'B500BWR', '--map', 'length_mm=6'], $call['arguments']);
+        Assert::same(
+            ['-m', 'optimizer.bbs', 'parse', '--file', '/tmp/schedule.xlsx', '--sheet', '0', '--out', '-', '--grade', 'B500BWR', '--map', 'length_mm=6'],
+            $call['arguments'],
+            'the module path must be part of the invocation'
+        );
         Assert::same(30.0, $call['timeout']);
+    },
+
+    'both subcommands are invoked as python -m optimizer.bbs' => static function (): void {
+        $payload = json_encode(['ok' => true, 'rows' => [], 'sheets' => []], JSON_THROW_ON_ERROR);
+        $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);
+        (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+        Assert::same(['-m', 'optimizer.bbs', 'parse'], array_slice($runner->lastCall()['arguments'], 0, 3));
+
+        $runner2 = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);
+        try {
+            (new PythonBbsReader($runner2))->inspect('/tmp/x.xlsx');
+        } catch (\App\Import\ImportException) {
+            // no sheets in the payload: the argv is what this test is about
+        }
+        Assert::same(['-m', 'optimizer.bbs', 'inspect'], array_slice($runner2->lastCall()['arguments'], 0, 3));
     },
 
     'inspect returns sheets with a proposed header' => static function (): void {

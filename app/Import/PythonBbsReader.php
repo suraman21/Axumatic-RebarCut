@@ -156,10 +156,19 @@ final class PythonBbsReader implements BbsReader
         ];
     }
 
-    /** @param list<string> $arguments */
+    /**
+     * @param list<string> $arguments subcommand plus flags
+     */
     private function call(array $arguments): array
     {
-        $result = $this->runner->run($arguments, $this->timeoutS);
+        // The module path is part of the invocation, not a caller concern:
+        // `python inspect ...` would try to run a file called "inspect", which is
+        // exactly the kind of bug a recorded-runner test cannot see. argv is
+        // [interpreter, -m, optimizer.bbs, inspect, --file, ...].
+        $result = $this->runner->run(
+            array_merge(['-m', 'optimizer.bbs'], $arguments),
+            $this->timeoutS
+        );
 
         $payload = $result->json();
         if ($payload !== null && ($payload['ok'] ?? false) === true) {

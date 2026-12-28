@@ -121,6 +121,14 @@ export const IconArrow = (p: IconProps) => (
   </Base>
 );
 
+export const IconDownload = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 4v10" />
+    <path d="m7.5 9.5 4.5 4.5 4.5-4.5" />
+    <path d="M4.5 19.5h15" />
+  </Base>
+);
+
 export const IconAlert = (p: IconProps) => (
   <Base {...p}>
     <path d="M12 4.5 3.5 19h17L12 4.5Z" />
