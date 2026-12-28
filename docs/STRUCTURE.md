@@ -1,0 +1,106 @@
+# Repository structure — Axumatic RebarCut
+
+The tree below is canonical. Directories marked *(empty, Phase 1)* exist as
+placeholders with a `.gitkeep` so the shape is visible before code lands.
+
+```
+rebar/
+├── app/                          PHP 8.2 application (PSR-4: App\)
+│   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
+│   ├── Spreadsheet/              PhpSpreadsheet read, header/column detection (Phase 1)
+│   ├── Job/                      grouping, job JSON, persistence, result validation (Phase 2)
+│   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
+│   ├── Report/                   Excel (PhpSpreadsheet) + PDF (Dompdf)        (Phase 3)
+│   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
+├── public/                       the ONLY web-served directory
+│   ├── index.php                 front controller
+│   └── assets/                   Vite build output (generated, git-ignored)
+├── resources/                    React + TypeScript source                   (Phase 1)
+│   ├── app/  components/  pages/  api/  styles/  types/
+├── optimizer/                    Python optimisation engine (exists, tested)
+│   ├── __init__.py  solver.py  cli.py
+├── tools/                        developer and operations tooling (exists)
+│   ├── benchmark.py  benchmark_baseline.py  validate.py
+│   ├── hosting_check.php  hosting_check.py
+│   └── migrate.php               (Phase 1)
+├── tests/
+│   ├── test_solver.py            Python unit + invariant tests (exists)
+│   ├── php/                      PHP tests                             (Phase 1)
+│   └── fixtures/                 small BBS files, golden JSON results
+├── database/
+│   ├── migrations/               NNNN_name.sql, forward-only
+│   └── seed/                     allowlists, default settings
+├── docs/                         see docs/README.md for the index
+│   ├── TECHNICAL-PROPOSAL.md  SYSTEM-DESIGN.md  STRUCTURE.md
+│   ├── DATA-MODEL.md  API.md  TESTING.md  BENCHMARKS.md  RESEARCH.md
+│   ├── AGENTS.md  STATUS.md  TASKS.md
+│   ├── ADR/                      decision records, append-only
+│   ├── benchmarks/               raw benchmark JSON
+│   └── hosting-evidence/         raw Phase 0 probe output, dated
+├── examples/job-example.json     sample job payload
+├── storage/                      runtime files, NEVER committed
+│   ├── uploads/  jobs/  results/  logs/
+├── config/                       app config (real values not committed)
+├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
+├── package.json                  (Phase 1) React build
+├── composer.json                 (Phase 1) PhpSpreadsheet, Dompdf, PHPUnit
+├── pyproject.toml                Python lint/format/test configuration
+├── .editorconfig
+└── README.md
+```
+
+## Rules
+
+### Where code goes
+
+| You are adding… | It goes in | Never in |
+|---|---|---|
+| An HTTP endpoint | `app/Http/` + route table | `public/index.php` |
+| Anything that reads a spreadsheet | `app/Spreadsheet/` | the endpoint |
+| Anything that builds or validates a job/result | `app/Job/` | the endpoint |
+| Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
+| Excel/PDF rendering | `app/Report/` | the endpoint, and never in Python |
+| Optimisation mathematics | `optimizer/solver.py` | PHP |
+| A benchmark, probe or maintenance script | `tools/` | `app/` |
+| A decision | `docs/ADR/` | a commit message or chat |
+| Work to be done | `docs/TASKS.md` | code comments, TODOs, issues |
+
+### Naming
+
+| Kind | Convention | Example |
+|---|---|---|
+| PHP classes | `StudlyCase.php`, one class per file, namespace matches directory | `app/Process/PythonRunner.php` |
+| PHP methods/vars | `camelCase`; constants `SCREAMING_SNAKE` | `runJob()` |
+| DB tables/columns | `snake_case`, plural tables, `_mm` suffix for lengths | `optimisation_groups.stock_len_mm` |
+| Python modules | `snake_case`, pure functions where possible | `column_generation_solve` |
+| React components | `PascalCase.tsx`; hooks `useThing.ts` | `MappingGrid.tsx` |
+| API fields | `snake_case` JSON, `_mm` / `_pct` suffixes | `reusable_offcut_mm` |
+| Migrations | `NNNN_short_name.sql` | `0003_add_bar_pieces.sql` |
+| Tasks | `P{phase}-{nn}` | `P2-04` |
+
+### Forbidden in this repository
+
+* `.env`, credentials, DB passwords, probe tokens with real values.
+* `storage/` contents, `node_modules/`, `vendor/`, `.venv/`, `__pycache__/`.
+* Generated assets in `public/assets/` (build output, git-ignored).
+* Large binary fixtures over 1 MB — use a generator script instead.
+* Any second source of truth for progress (`TODO.md`, `PROGRESS.md`, issues).
+
+### Root-level discipline
+
+Only these files belong at the repository root: `README.md`, `requirements.txt`,
+`pyproject.toml`, `.editorconfig`, `.gitignore`, `package.json`,
+`composer.json`, and the directories listed above. If a new root file appears,
+justify it in `STATUS.md` or move it.
+
+### Generated vs committed
+
+| Generated | Committed |
+|---|---|
+| `public/assets/*` | `resources/` source |
+| `storage/**` | `database/migrations/*.sql` |
+| `docs/benchmarks/*.json` (committed — they are evidence) | — |
+| `__pycache__`, `.venv` | `requirements.txt` |
+
+Benchmark JSON is deliberately committed: it is the evidence behind performance
+claims and must be reviewable in a diff.

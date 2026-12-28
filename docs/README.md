@@ -1,0 +1,73 @@
+# Documentation index
+
+One map so documentation does not sprawl. Every file below has a single job;
+if a new document does not fit a row here, decide where it belongs before
+creating it.
+
+## Reading order for a new contributor (human or AI)
+
+1. `README.md` — what the product is, why the approach was chosen
+2. `docs/STATUS.md` — **where the project is right now** (always current)
+3. `docs/AGENTS.md` — working agreement, invariants, definition of done
+4. `docs/TASKS.md` — the only backlog; pick work from here
+5. `docs/SYSTEM-DESIGN.md` — how the system works end to end
+6. `docs/STRUCTURE.md` — where files go
+7. `docs/DATA-MODEL.md`, `docs/API.md` — contracts
+8. `docs/TESTING.md` — how to prove it works
+9. `docs/ADR/` — why things are the way they are (read before proposing changes)
+
+## The documents
+
+| File | Purpose | Owner / when updated |
+|---|---|---|
+| `docs/TECHNICAL-PROPOSAL.md` | Why the architecture is what it is: hosting analysis, solver evaluation, go/no-go plan. Revision 2, decision-level document. | Change only when a decision changes; record the change as an ADR first |
+| `docs/SYSTEM-DESIGN.md` | How the system works: components, flows, error taxonomy, security, NFRs, invariants | Whenever a component or flow changes |
+| `docs/STRUCTURE.md` | Canonical file/folder tree, naming rules, where new code goes | When a directory is added or moved |
+| `docs/DATA-MODEL.md` | MariaDB schema, ownership, immutability and provenance rules | With every migration |
+| `docs/API.md` | HTTP contract between React and PHP; the job/result contract between PHP and Python | With every endpoint or payload change |
+| `docs/AGENTS.md` | Working agreement for AI agents: invariants, commands, definition of done, forbidden actions | Rarely; when a hard rule is added |
+| `docs/STATUS.md` | Live progress: phase, gate states, done, next, blockers, metrics, session log | **Every work session** |
+| `docs/TASKS.md` | Backlog with IDs, acceptance criteria, dependencies | Every session; the only place work is tracked |
+| `docs/TESTING.md` | Test strategy, fixtures, performance regression thresholds | When test approach changes |
+| `CONTRIBUTING.md` (root) | Setup, standards, commit and PR rules | When tooling or process changes |
+| `docs/BENCHMARKS.md` | Measured solver results and how to reproduce them | When the solver or instances change |
+| `docs/ADR/NNNN-*.md` | Decision records: context, decision, consequences | Append-only; supersede, never edit history |
+| `docs/hosting-evidence/` | Raw output of the Phase 0 probe, dated | Once per server change |
+| `docs/RESEARCH.md` | Revision 1 background research (market, theory, hosting) | Frozen; superseded for decisions |
+| `docs/benchmarks/` | Machine-readable benchmark results | When benchmarks are re-run |
+
+### Decision records
+
+| ADR | Decision |
+|---|---|
+| [0001](ADR/0001-pattern-based-column-generation.md) | Pattern-based column generation as the primary optimiser |
+| [0002](ADR/0002-on-demand-cli-no-resident-worker.md) | On-demand Python CLI; no resident worker, queue or Cron |
+| [0003](ADR/0003-integer-millimetres.md) | Integer millimetres everywhere |
+| [0004](ADR/0004-equality-coverage.md) | Equality coverage — never over-produce a length |
+| [0005](ADR/0005-optimality-certification-and-labels.md) | Optimality certified, labelled in three states |
+| [0006](ADR/0006-group-by-diameter-and-grade-one-stock.md) | Group by (diameter, grade); one stock length per optimisation |
+| [0007](ADR/0007-no-cad-dxf-in-mvp.md) | No CAD/DXF in the MVP |
+| [0008](ADR/0008-php-parses-once-python-solves-only.md) | PHP parses once; Python only solves |
+
+Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
+
+## Rules that keep this usable
+
+1. **`STATUS.md` is the only "where are we" file.** No other document may claim
+   progress. If a task is done, it moves in `TASKS.md` and is summarised in
+   `STATUS.md` in the same session.
+2. **`TASKS.md` is the only backlog.** Do not track work in prose documents,
+   issues and a TODO list simultaneously.
+3. **ADRs are append-only.** To change a decision, write a new ADR that
+   supersedes the old one and update the pointer in the old file's header.
+4. **Numbers come from files.** Any performance claim in a document must cite a
+   JSON file in `docs/benchmarks/` or a line in `docs/hosting-evidence/`.
+5. **No decision without a document.** If it changes how the system behaves, it
+   gets an ADR; if it changes a contract, it updates `API.md` or `DATA-MODEL.md`
+   in the same change.
+
+## Deliberately absent
+
+* A wiki, a Notion mirror, or duplicated docs in another system — one source of
+  truth, in the repository, versioned with the code.
+* Sprint boards or story points. Work is sized in hours and tracked by ID.

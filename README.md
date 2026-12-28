@@ -43,6 +43,9 @@ after the hosting go/no-go test passes (see below).
   performance, hosting incompatibility register, recommended implementation,
   and the go/no-go test. Start here.
 * [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — measured results and how to reproduce them.
+* [docs/STATUS.md](docs/STATUS.md) — where the project is right now
+* [docs/README.md](docs/README.md) — documentation index (design, data model, API, ADRs, tasks)
+* [CONTRIBUTING.md](CONTRIBUTING.md) — setup, standards, review checklist
 * [docs/RESEARCH.md](docs/RESEARCH.md) — background research (market, theory,
   earlier hosting assessment). Superseded for decisions by the proposal.
 
