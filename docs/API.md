@@ -337,16 +337,24 @@ Written by `App\Spreadsheet\CuttingPlanWorkbook` with a dependency-free writer
 (`app/Spreadsheet/Xlsx.php` + `Zip.php`): no PhpSpreadsheet, no `ext-zip`, pure
 PHP, so it works on shared hosting and can be tested without a spreadsheet app.
 
+It is written as a **report**, not as a printed spreadsheet (see
+[ADR-0010](ADR/0010-workbook-is-a-report.md)): a filled header banner, the plain
+answer line first, four KPI figures, then named sections with a hairline rule.
+There is no autofilter and no gridlines.
+
 | Sheet | What it is for |
 |---|---|
-| `Summary` | The answer, the bar count, the per-diameter table, the four-category waste breakdown, the cutting rules, the colour key and the verification statement |
-| `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen |
-| `Offcuts` | Remainders grouped by length and class, reusable first, with metres back into stock |
+| `Summary` | Banner, the answer, four KPI figures (bars to buy, utilisation, reusable offcut, mass), then `THE ORDER` (facts and cutting rules), `BY DIAMETER`, `WHERE THE STEEL GOES` (the four-category waste breakdown with shares of the steel bought), `COLOUR KEY`, and `CHECKED BEFORE IT WAS STORED` (three checkable verification lines) |
+| `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen, with a white cut mark wherever one piece ends |
+| `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 
 The drawing is built from `pieces_mm`, not from a summary: the cell a piece
 covers is the millimetre range it occupies on the bar, so a full bar looks full.
-Header rows are frozen, columns are sized for A4 landscape, and every number is
-a real number (no text that only looks like a number).
+Each sheet is fitted to one page wide and prints portrait, except the cutting
+plan, which prints landscape; the banner rows are frozen on the cutting plan and
+the Summary is the tab Excel opens. Every number is a real number (no text that
+only looks like a number) and machine labels such as `PROVEN_OPTIMAL` are
+translated on the page — the raw label stays in the JSON.
 
 **PDF — planned (P3-04).** Needs Dompdf, which is not installed, so it is not
 claimed; the on-screen plan prints through the browser stylesheet instead.

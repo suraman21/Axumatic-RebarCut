@@ -15,7 +15,7 @@ rebar/
 │   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary
 │   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
-│   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan workbook (exists, tested)
+│   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan report workbook (exists, tested)
 │   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
 │   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Offcuts sheets
 │   ├── Storage/                  file store: schedules/{id}/, plans/{id}.json (exists, tested)
@@ -45,6 +45,9 @@ rebar/
 │   ├── pipeline.php              one real run: xlsx → job → engine → verified bar count
 │   ├── benchmark.py  benchmark_baseline.py  validate.py
 │   ├── hosting_check.php  hosting_check.py
+│   ├── export.php                fixture → workbook (the file to open in Excel)
+│   ├── export_check.py           opens that workbook with openpyxl and asserts the design
+│   ├── render_workbook.py        paints a sheet into a PNG (design aid, not a renderer)
 │   └── migrate.php               (Phase 1)
 ├── tests/
 │   ├── test_solver.py            Python unit + invariant tests (exists)

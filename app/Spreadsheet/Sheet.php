@@ -30,6 +30,10 @@ final class Sheet
     private int $freezeCols = 0;
     private ?string $filter = null;
     private bool $gridlines = false;
+    private bool $defaultTab = false;
+    private int $zoom = 100;
+    private string $orientation = 'portrait';
+    private int $paperSize = 9;
 
     public function __construct(
         private readonly StyleBook $styles,
@@ -117,6 +121,33 @@ final class Sheet
         return $this;
     }
 
+    /** The tab Excel opens first. Only one sheet may claim it. */
+    public function defaultTab(bool $default = true): self
+    {
+        $this->defaultTab = $default;
+
+        return $this;
+    }
+
+    public function zoom(int $percent): self
+    {
+        $this->zoom = max(50, min(200, $percent));
+
+        return $this;
+    }
+
+    /**
+     * How the sheet lands on paper: one page wide, as many pages tall as it
+     * needs, so a wide cutting plan prints without cutting off the drawings.
+     */
+    public function printSetup(string $orientation = 'portrait', int $paperSize = 9): self
+    {
+        $this->orientation = $orientation === 'landscape' ? 'landscape' : 'portrait';
+        $this->paperSize = $paperSize;
+
+        return $this;
+    }
+
     public function toXml(): string
     {
         [$maxRow, $maxCol] = $this->bounds();
@@ -126,7 +157,8 @@ final class Sheet
             . '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
             . '<dimension ref="A1:' . Xlsx::column($maxCol - 1) . $maxRow . '"/>'
             . '<sheetViews><sheetView' . ($this->gridlines ? '' : ' showGridLines="0"')
-            . ' workbookViewId="0" tabSelected="1">';
+            . ' workbookViewId="0"' . ($this->defaultTab ? ' tabSelected="1"' : '')
+            . ' zoomScale="' . $this->zoom . '">';
 
         if ($this->freezeRows > 0 || $this->freezeCols > 0) {
             $xml .= '<pane'
@@ -191,7 +223,7 @@ final class Sheet
         }
 
         $xml .= '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
-            . '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>'
+            . '<pageSetup orientation="' . $this->orientation . '" fitToWidth="1" fitToHeight="0" paperSize="' . $this->paperSize . '"/>'
             . '</worksheet>';
 
         return $xml;

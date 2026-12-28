@@ -23,19 +23,74 @@ return [
         Assert::contains('/xl/worksheets/sheet3.xml', $book['[Content_Types].xml']);
     },
 
-    'the summary answers "how many bars" with the verified numbers' => static function (): void {
+    'the summary reads as a report: banner, answer line, then four figures' => static function (): void {
         $summary = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
 
-        Assert::contains('Axumatic RebarCut — cutting plan', $summary);
-        Assert::contains('104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used', $summary);
+        // Header band: brand kicker, title, then the context line.
+        Assert::contains('AXUMATIC REBARCUT', $summary);
+        Assert::contains('>Cutting plan<', $summary);
+        Assert::contains('12000 mm stock', $summary);
+
+        // The answer comes before any table does.
+        $answer = '104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used';
+        Assert::contains($answer, $summary);
+        Assert::true(
+            strpos($summary, $answer) < strpos($summary, 'BY DIAMETER'),
+            'the answer must be above the tables'
+        );
+
+        // The four KPI figures, right after the answer.
+        Assert::contains('Bars to buy', $summary);
+        Assert::contains('Steel utilisation', $summary);
         Assert::contains('<v>23</v>', $summary);
-        Assert::contains('<v>94.63</v>', $summary);
-        Assert::contains('<v>284.3</v>', $summary);
-        Assert::contains('PROVEN_OPTIMAL', $summary);
-        // The waste table balances: 276 000 mm of bar bought for 261 180 mm of pieces.
+        Assert::contains('<v>0.9463</v>', $summary);
+        Assert::contains('<v>10.9</v>', $summary);      // 10 900 mm reusable, in metres
+        Assert::contains('<v>284.3</v>', $summary);     // nominal mass, kg
+
+        // The waste table balances: 276 000 mm of bar bought for 261 180 mm cut.
         Assert::contains('<v>276000</v>', $summary);
         Assert::contains('<v>261180</v>', $summary);
-        Assert::contains('Where the steel goes', $summary);
+        Assert::contains('WHERE THE STEEL GOES', $summary);
+
+        // Machine labels are translated for a reader: no PROVEN_OPTIMAL on the page.
+        Assert::contains('proven optimal', $summary);
+        Assert::false(strpos($summary, 'PROVEN_OPTIMAL') !== false, 'raw optimisation labels must not reach the report');
+    },
+
+    'the summary is a sectioned report rather than a grid of cells' => static function (): void {
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+        $summary = $book['xl/worksheets/sheet1.xml'];
+
+        // Section headings, each with a hairline rule under it.
+        foreach (['THE ORDER', 'BY DIAMETER', 'WHERE THE STEEL GOES', 'COLOUR KEY', 'CHECKED BEFORE IT WAS STORED'] as $heading) {
+            Assert::contains('>' . $heading . '<', $summary);
+        }
+
+        // No filter arrows and no gridlines: those are what made the old sheet
+        // look like a spreadsheet rather than a report.
+        Assert::false(strpos($summary, '<autoFilter') !== false, 'the summary must not carry an autofilter');
+        Assert::contains('showGridLines="0"', $summary);
+
+        // The header band is a filled block, not a single bold cell.
+        Assert::contains('rgb="FF0A1020"', $book['xl/styles.xml']);
+
+        // The verification block is three checkable lines.
+        Assert::same(3, substr_count($summary, '>✓<'));
+    },
+
+    'only the first sheet claims the default tab, and each sheet prints landscape or portrait' => static function (): void {
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+
+        Assert::same(1, substr_count($book['xl/worksheets/sheet1.xml'], 'tabSelected="1"'));
+        Assert::false(strpos($book['xl/worksheets/sheet2.xml'], 'tabSelected') !== false, 'only one tab may be selected');
+        Assert::false(strpos($book['xl/worksheets/sheet3.xml'], 'tabSelected') !== false, 'only one tab may be selected');
+
+        // The cutting plan is wide (48 strip cells) so it prints landscape and is
+        // fitted to one page wide; the two narrow sheets stay portrait.
+        Assert::contains('orientation="landscape"', $book['xl/worksheets/sheet2.xml']);
+        Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet1.xml']);
+        Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet3.xml']);
+        Assert::contains('fitToWidth="1"', $book['xl/worksheets/sheet2.xml']);
     },
 
     'the cutting plan has one row per stock bar and a drawn strip beside it' => static function (): void {
@@ -53,14 +108,40 @@ return [
         Assert::contains('scrap', $sheet);
 
         // The first bar row carries six data cells and then the drawn bar.
+        // Row 8 is the first bar: banner (1-3), note, spacer, group title, header.
         $strip = 7 + CuttingPlanWorkbook::STRIP_CELLS - 1;
-        $first = '<c r="G6"';
-        $last = '<c r="' . \App\Spreadsheet\Xlsx::column($strip - 1) . '6"';
+        $first = '<c r="G8"';
+        $last = '<c r="' . \App\Spreadsheet\Xlsx::column($strip - 1) . '8"';
         Assert::contains($first, $sheet);
         Assert::contains($last, $sheet);
 
         Assert::contains('<v>9400</v>', $sheet);   // cut total of bar 1
         Assert::contains('<v>2560</v>', $sheet);   // its remainder
+
+        // The drawing is labelled with the scale it is drawn at.
+        Assert::contains('drawn to scale', $sheet);
+    },
+
+    'the drawn bar marks every cut, so equal pieces do not merge into one block' => static function (): void {
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+        $sheet = $book['xl/worksheets/sheet2.xml'];
+
+        // A white right edge is the cut mark; it appears in the border table.
+        Assert::same(
+            1,
+            substr_count($book['xl/styles.xml'], '<right style="thin"><color rgb="FFFFFFFF"/>'),
+            'exactly one white right-edge border is defined'
+        );
+
+        // Bar 1 is four equal 2350 pieces: without cut marks it would be a solid
+        // block, so its strip must carry three interior marks plus the end.
+        $lengths = [2350 => ['length' => 2350, 'colour' => Palette::piece(0)]];
+        $bar = ['pieces_mm' => [2350, 2350, 2350, 2350], 'remainder_mm' => 2560, 'reusable' => true];
+        $cells = CuttingPlanWorkbook::strip($bar, 12000, 20, 5, $lengths);
+
+        $pieces = array_column($cells, 'piece');
+        Assert::same(4, count(array_unique(array_filter($pieces, static fn (int $p): bool => $p >= 0))), 'four pieces must stay distinguishable');
+        Assert::contains('>reusable<', $sheet);
     },
 
     'the drawn bar uses the plan palette, not arbitrary colours' => static function (): void {
@@ -79,8 +160,10 @@ return [
         Assert::contains('Offcuts and scrap', $sheet);
         Assert::contains('<v>2560</v>', $sheet);   // the one reusable Ø12 offcut
         Assert::contains('<v>1020</v>', $sheet);   // six reusable Ø16 offcuts
-        Assert::contains('Worth keeping', $sheet);
-        Assert::contains('metres back into stock', $sheet);
+        // What to keep and what to throw away, with the totals per diameter.
+        Assert::contains('back to the rack', $sheet);
+        Assert::contains('too short to reuse', $sheet);
+        Assert::contains('reusable · keep', $sheet);
     },
 
     'a strip is proportional and keeps the trim, pieces and remainder in order' => static function (): void {

@@ -16,6 +16,9 @@ final class StyleBook
 {
     public const BORDER_LINE = 'FFD3D8E6';
 
+    /** White separator: it reads as a cut mark inside a coloured bar strip. */
+    public const SEPARATOR = 'FFFFFFFF';
+
     /** @var list<array<string,mixed>> */
     private array $fonts = [[]];
 
@@ -50,7 +53,7 @@ final class StyleBook
 
     /**
      * The style index for a description. Supported keys:
-     * `bold`, `italic`, `size`, `color`, `fill`, `border` (`thin`),
+     * `bold`, `italic`, `size`, `color`, `fill`, `border` (`all|bottom|right`),
      * `align` (`left|center|right`), `valign` (`top|center|bottom`),
      * `wrap` (bool), `numFmt` (a format code), `indent`.
      *
@@ -64,7 +67,7 @@ final class StyleBook
             'size' => (float) ($style['size'] ?? 11),
             'color' => self::colour($style['color'] ?? null),
             'fill' => self::colour($style['fill'] ?? null),
-            'border' => (bool) ($style['border'] ?? false),
+            'border' => (string) ($style['border'] ?? ''),
             'align' => (string) ($style['align'] ?? ''),
             'valign' => (string) ($style['valign'] ?? ''),
             'wrap' => (bool) ($style['wrap'] ?? false),
@@ -79,7 +82,7 @@ final class StyleBook
 
         $fontId = $this->font($normal);
         $fillId = $this->fill($normal['fill']);
-        $borderId = $normal['border'] ? $this->border() : 0;
+        $borderId = $normal['border'] === '' ? 0 : $this->border($normal['border']);
         $numFmtId = $this->numFmt($normal['numFmt']);
 
         $alignment = [];
@@ -147,13 +150,24 @@ final class StyleBook
         return count($this->fills) - 1;
     }
 
-    private function border(): int
+    /**
+     * Border variants: `all` (a light box, for tables), `bottom` (a rule under a
+     * section heading, which is what makes a report read as sections rather than
+     * as a wall of cells) and `right` (a white separator, used to cut a bar
+     * drawing into visible pieces without changing its colours).
+     */
+    private function border(string $kind): int
     {
-        if (count($this->borders) > 1) {
-            return 1;
+        if (!in_array($kind, ['all', 'bottom', 'right'], true)) {
+            return 0;
         }
-        $this->borders[] = ['type' => 'thin'];
-        return 1;
+        foreach ($this->borders as $index => $existing) {
+            if (($existing['type'] ?? '') === $kind) {
+                return $index;
+            }
+        }
+        $this->borders[] = ['type' => $kind];
+        return count($this->borders) - 1;
     }
 
     private function numFmt(string $code): int
@@ -195,14 +209,20 @@ final class StyleBook
 
         $borders = '';
         foreach ($this->borders as $border) {
-            if (($border['type'] ?? '') === 'thin') {
-                $side = static fn (string $name): string => '<' . $name . ' style="thin"><color rgb="'
-                    . self::BORDER_LINE . '"/></' . $name . '>';
-                $borders .= '<border>' . $side('left') . $side('right') . $side('top') . $side('bottom')
-                    . '<diagonal/></border>';
-            } else {
+            $kind = $border['type'] ?? '';
+            if ($kind === '') {
                 $borders .= '<border><left/><right/><top/><bottom/><diagonal/></border>';
+                continue;
             }
+            $line = $kind === 'right' ? self::SEPARATOR : self::BORDER_LINE;
+            $side = static fn (string $name): string => '<' . $name . ' style="thin"><color rgb="'
+                . $line . '"/></' . $name . '>';
+            $empty = static fn (string $name): string => '<' . $name . '/>';
+            $borders .= match ($kind) {
+                'bottom' => '<border>' . $empty('left') . $empty('right') . $empty('top') . $side('bottom') . '<diagonal/></border>',
+                'right' => '<border>' . $empty('left') . $side('right') . $empty('top') . $empty('bottom') . '<diagonal/></border>',
+                default => '<border>' . $side('left') . $side('right') . $side('top') . $side('bottom') . '<diagonal/></border>',
+            };
         }
 
         $custom = '';
