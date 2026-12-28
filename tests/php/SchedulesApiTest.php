@@ -274,4 +274,92 @@ return [
         Assert::same('E3004', $thrown->errorCode);
         Assert::same([], $store->listPlans(), 'a failed run is not history');
     },
+
+    'the same request twice solves once and hands back the same plan' => static function (): void {
+        $store = test_store();
+        $runner = engine_runner();   // exactly one result queued
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $first = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        $second = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+
+        Assert::same($first['plan']['id'], $second['plan']['id'], 'the same request must not create a second plan');
+        Assert::same(false, $first['reused']);
+        Assert::same(true, $second['reused']);
+        Assert::same(1, count($runner->calls), 'a second click must not start the engine again');
+        Assert::same(1, count($store->listPlans()), 'one request, one stored plan');
+    },
+
+    'a different request still solves again' => static function (): void {
+        $store = test_store();
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+            new ProcessResult(0, json_encode(fixture('engine-6m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $twelve = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        // Same schedule, different bar length: a genuinely different question.
+        $six = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 6000]);
+
+        Assert::false($twelve['plan']['id'] === $six['plan']['id']);
+        Assert::same(false, $six['reused']);
+        Assert::same(2, count($runner->calls));
+        Assert::same(2, count($store->listPlans()));
+    },
+
+    'a second click while the first is still solving is E3002' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner());
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        // Somebody else holds the solve lock for this upload.
+        Assert::true($store->acquireLock('solve:' . $id));
+
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => $id]));
+        Assert::same('E3002', $thrown->errorCode, 'two engines must not run at once');
+        Assert::same([], $store->listPlans(), 'a refused run is not history');
+
+        // Once the lock is gone the same request goes through.
+        $store->releaseLock('solve:' . $id);
+        Assert::same(23, $api->optimise(['upload_id' => $id])['plan']['bars_needed']);
+    },
+
+    'the lock is released even when the run fails' => static function (): void {
+        $store = test_store();
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(137, '', 'Killed'),
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => $id]));
+        Assert::same('E3005', $thrown->errorCode);
+
+        // A dead engine must not wedge the schedule for the next try.
+        Assert::true($store->acquireLock('solve:' . $id), 'the failed run must have released its lock');
+        $store->releaseLock('solve:' . $id);
+        Assert::same(23, $api->optimise(['upload_id' => $id])['plan']['bars_needed']);
+    },
+
+    'an abandoned lock is stolen so a crashed run cannot wedge a schedule' => static function (): void {
+        $store = test_store();
+
+        Assert::true($store->acquireLock('solve:test'));
+        Assert::false($store->acquireLock('solve:test'), 'a held lock must refuse a second holder');
+
+        // Simulate a PHP process that died mid-solve: the file stays, untouched.
+        $files = glob($store->root() . '/locks/*.lock') ?: [];
+        Assert::same(1, count($files));
+        touch($files[0], time() - 600);
+
+        Assert::true($store->acquireLock('solve:test', 120), 'a stale lock must be stolen');
+        $store->releaseLock('solve:test');
+        Assert::true($store->acquireLock('solve:test'), 'release makes the lock takeable again');
+        $store->releaseLock('solve:test');
+        Assert::false(is_file($files[0]), 'releasing removes the file');
+    },
 ];

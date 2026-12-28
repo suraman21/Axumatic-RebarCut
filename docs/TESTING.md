@@ -22,7 +22,7 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 187 tests / 1 198 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 200 tests / 1 368 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 134 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |

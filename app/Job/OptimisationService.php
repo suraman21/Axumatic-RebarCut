@@ -9,6 +9,7 @@ use App\Import\ImportException;
 use App\Import\ImportPreview;
 use App\Import\RowValidator;
 use App\Import\ScheduleRow;
+use App\Process\ProcessException;
 use App\Process\ProcessRunner;
 
 /**
@@ -179,6 +180,9 @@ final class OptimisationService
                 throw new ImportException('E4001', 'The job file could not be written.');
             }
 
+            // A wrong interpreter, a disabled proc_open or a failed spawn throws
+            // ProcessException (E3005) straight out of the runner — it must not be
+            // converted into anything else on the way up.
             $process = $this->engine->run(
                 [
                     '-m', 'optimizer.cli',
@@ -193,6 +197,9 @@ final class OptimisationService
                 throw new ImportException('E3003', 'The optimiser was stopped at the wall-clock deadline.');
             }
 
+            // Decode first, even on a failed exit: the engine writes
+            // {"ok": false, "error": "..."} and exits 2 or 4, so its own sentence
+            // is available to show the operator (docs/API.md §4.4).
             $payload = $process->json();
             if ($payload === null) {
                 // The engine writes its result to --out; stdout is a fallback.
@@ -200,6 +207,30 @@ final class OptimisationService
                 $decoded = json_decode($raw, true);
                 $payload = is_array($decoded) ? $decoded : null;
             }
+
+            if (!$process->ok()) {
+                $reason = is_array($payload) && is_string($payload['error'] ?? null) && $payload['error'] !== ''
+                    ? $payload['error']
+                    : $process->describe();
+
+                if ($process->exitCode === 2) {
+                    // The job asks for something impossible (a cut that does not
+                    // fit the chosen stock). The operator can fix that, so it is
+                    // E3001 with the engine's own words, not a server fault.
+                    throw new ImportException('E3001', $reason);
+                }
+
+                // Anything else means the child did not finish its work: a
+                // traceback, a missing module, an out-of-memory kill. That is
+                // the engine being unavailable (E3005), not a corrupt result
+                // (E3004) and certainly not our disk (E4001).
+                throw new ProcessException(sprintf(
+                    'The optimisation engine failed (exit %d): %s',
+                    $process->exitCode,
+                    $reason
+                ));
+            }
+
             if ($payload === null) {
                 throw new ImportException(
                     'E3004',

@@ -7,6 +7,7 @@ use App\Import\RowValidator;
 use App\Job\JobBuilder;
 use App\Job\OptimisationService;
 use App\Job\ResultValidator;
+use App\Process\ProcessException;
 use App\Process\ProcessResult;
 use Tests\Assert;
 
@@ -97,6 +98,68 @@ return [
         ]);
         $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
         Assert::same('E3003', $thrown->errorCode);
+    },
+
+    'a broken interpreter is E3005 and keeps the operator hint' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            static function (array $arguments): ProcessResult {
+                throw new ProcessException('Failed to start the Python interpreter: check PYTHON_BIN in .env.');
+            },
+        ]);
+
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3005', $thrown->errorCode);
+        Assert::true($thrown instanceof ProcessException);
+        Assert::contains('PYTHON_BIN', $thrown->getMessage());
+    },
+
+    'a child killed mid-run is E3005 with the exit code, not a corrupt result' => static function (): void {
+        // 137 = 128 + SIGKILL: the OOM killer or a hosting watchdog, not a bug
+        // in the schedule. Reporting E3004 would blame the data.
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(137, '', 'Killed', durationMs: 900),
+        ]);
+
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3005', $thrown->errorCode);
+        Assert::contains('exit 137', $thrown->getMessage());
+        Assert::contains('Killed', $thrown->getMessage());
+    },
+
+    'the engine refusing the job is E3001 with the engine\'s own sentence' => static function (): void {
+        // python -m optimizer.cli exits 2 and writes {"ok": false, "error": …} when
+        // a cut cannot fit the chosen stock. That is the operator's to fix, so it
+        // must arrive as E3001, not as "the engine is not available".
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(2, json_encode(
+                ['ok' => false, 'error' => 'a 14 500 mm cut does not fit in 12 000 mm stock'],
+                JSON_THROW_ON_ERROR
+            )),
+        ]);
+
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3001', $thrown->errorCode);
+        Assert::contains('14 500 mm cut', $thrown->detail);
+    },
+
+    'a truncated or corrupt payload is E3004, never a half-read plan' => static function (): void {
+        foreach ([
+            'cut off mid-object' => '{"ok": true, "result": {"groups": [',
+            'not json at all' => 'Traceback (most recent call last): ...',
+            'json but not an object' => '"ok"',
+        ] as $label => $stdout) {
+            $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $stdout)]);
+            $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []), $label);
+            Assert::same('E3004', $thrown->errorCode, $label);
+        }
+
+        // A capped stdout is never parsed either: a partial list is worse than
+        // no list, because it looks plausible.
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR), stdoutTruncated: true),
+        ]);
+        $thrown = Assert::throws(static fn () => service($runner)->plan('/schedules/footing.xlsx', []));
+        Assert::same('E3004', $thrown->errorCode, 'truncated stdout');
     },
 
     'the result file is read when stdout is empty' => static function (): void {

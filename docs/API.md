@@ -296,6 +296,32 @@ stored, and the API refuses the plan (`E3004`) when any invariant fails:
 `fingerprint` is the job fingerprint (`sha256` of the canonical job JSON), so the
 same request twice is visibly the same job.
 
+**One request, one solve.** Two guards sit in front of the engine:
+
+* **Idempotency.** The request is canonicalised — `upload_id`, `sheet_index`,
+  `mapping` (keys sorted), `default_grade`, `length_unit`, stock/kerf/trim/offcut
+  and `accept_source_rows` (sorted) — and hashed. If a plan for the same
+  `upload_id` and the same hash was stored within **10 minutes**, that plan is
+  returned unchanged with `"reused": true`, and the engine is not started. A
+  second click, or a browser retry after a slow response, therefore costs
+  nothing and cannot create a duplicate in the history. A *different* question
+  (6 m instead of 12 m) hashes differently and does solve again.
+* **Lock.** While a solve is running, a lock file in `storage/locks/` is held for
+  that upload. A second request for the same schedule at that moment gets:
+
+```json
+{"error": {"code": "E3002", "message": "Another optimisation is running. Try again shortly.",
+           "details": {"detail": "Another optimisation for this schedule is already running.",
+                       "retry_after_s": 15},
+           "correlation_id": "…"}}
+```
+
+  HTTP `429`. `retry_after_s` is present on every `E3002`, so a client has
+  something to count down instead of guessing. The lock is released in a
+  `finally`, so a failed run cannot wedge the schedule; a lock file older than
+  120 s is treated as abandoned (the PHP process died mid-solve) and is stolen.
+  The lock key is hashed, so nothing a user types reaches a path.
+
 **Two masses, two meanings.** `weight_kg` is the mass of the **pieces** (the
 lengths actually cut). `stock_weight_kg` is the mass of the **bars bought** —
 `bars × stock_len_mm × d²/162 kg per metre` — and is always larger; the
@@ -363,10 +389,17 @@ There is no autofilter and no gridlines.
 |---|---|
 | `Summary` | One screen (25 rows): banner, the answer, four figures (bars to buy, utilisation, reusable offcut, **steel bought** in kg), one line with the mass cut, `BARS BY DIAMETER`, `COLOUR KEY`, then three lines of small print — the material balance, the cutting rules, and what has and has not been verified |
 | `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen, with a white cut mark wherever one piece ends |
+| `Patterns` | One row per distinct way a bar is cut, with how many bars use it (the saw set-ups, not the bars): repeated lengths collapsed as `2350 × 5`, used/left mm, offcut class, and a total that reconciles to the cutting plan's bar count |
 | `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 
 The drawing is built from `pieces_mm`, not from a summary: the cell a piece
 covers is the millimetre range it occupies on the bar, so a full bar looks full.
+
+**The same plan always exports to the same bytes.** The ZIP uses a fixed DOS
+timestamp and `docProps/core.xml` is stamped with the plan's own `created_at`
+rather than the moment of export, so two downloads of one stored plan are
+byte-identical and can be diffed. `tools/export_check.py` builds the workbook
+twice and compares the sha256 to keep that true.
 Each sheet is fitted to one page wide and prints portrait, except the cutting
 plan, which prints landscape; the banner rows are frozen on the cutting plan and
 the Summary is the tab Excel opens. Every number is a real number (no text that
@@ -539,10 +572,11 @@ Failure: `{"ok": false, "error": "message"}` — no traceback unless `--debug`
 | Code | Meaning | PHP behaviour |
 |---|---|---|
 | `0` | result written; check `ok` | validate and store, or reject with `E3004` if `ok=false` |
-| `2` | invalid job (geometry/empties) | surface the message as `E3001`, do not retry |
+| `2` | invalid job (geometry/empties) | `E3001` (422) with the engine's own sentence from `{"ok":false,"error":…}`  the schedule asks for something that cannot be cut, so the operator can fix it |
 | `3` | reserved (solver degrades instead of failing) | treat as internal error if ever seen |
-| `4` | internal error | `E3004`/`E3005`, log correlation id, no retry |
-| other | crash / killed / not found | `E3005`, check interpreter path |
+| `4` | internal error | `E3005` (503) with the engine's message, log correlation id, no retry |
+| `≥128` / `−1` | killed by a signal (OOM killer, hosting watchdog) | `E3005` with the exit code in the detail. `E3003` (504) is reserved for **our own** deadline, where "it was stopped because it took too long" is true |
+| runner throws | interpreter missing, `proc_open` disabled, spawn failed | `E3005` before the engine starts; never `E4001` — a `ProcessException` is caught before the storage catch-all |
 
 ### 4.5 Compatibility rule
 

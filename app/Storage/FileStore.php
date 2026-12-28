@@ -212,6 +212,81 @@ final class FileStore
     }
 
     /**
+     * A plan already produced by this exact request, if it is recent enough.
+     *
+     * Two clicks on "Optimise" (or a browser retry after a slow response) must
+     * not solve the same schedule twice: the second call returns the stored plan
+     * instead of starting the engine again.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findPlanByRequest(string $uploadId, string $requestKey, int $ttlSeconds = 600): ?array
+    {
+        if ($requestKey === '') {
+            return null;
+        }
+        $now = microtime(true);
+        foreach ($this->listPlans($uploadId, 200) as $record) {
+            if ((string) ($record['request'] ?? '') !== $requestKey) {
+                continue;
+            }
+            if ($now - (float) ($record['created_ms'] ?? 0) > $ttlSeconds) {
+                return null;
+            }
+            return $record;
+        }
+
+        return null;
+    }
+
+    /**
+     * Take the solve lock for one upload. Returns false when somebody else
+     * already holds it, so the caller can answer 429 instead of running two
+     * engines against the same CPU.
+     *
+     * The lock is a file created with O_EXCL, which is atomic on every
+     * filesystem shared hosting uses. A lock older than `$ttlSeconds` is
+     * considered abandoned (the PHP process died mid-solve) and is stolen,
+     * because a lock nobody releases would wedge the upload forever.
+     */
+    public function acquireLock(string $key, int $ttlSeconds = 120): bool
+    {
+        $path = $this->lockPath($key);
+        $handle = @fopen($path, 'x');
+        if ($handle === false) {
+            $age = @filemtime($path);
+            if ($age !== false && (time() - $age) > $ttlSeconds) {
+                @unlink($path);
+                $handle = @fopen($path, 'x');
+            }
+            if ($handle === false) {
+                return false;
+            }
+        }
+
+        fwrite($handle, (string) getmypid());
+        fclose($handle);
+
+        return true;
+    }
+
+    public function releaseLock(string $key): void
+    {
+        @unlink($this->lockPath($key));
+    }
+
+    private function lockPath(string $key): string
+    {
+        $root = $this->root . DIRECTORY_SEPARATOR . 'locks';
+        if (!is_dir($root) && !@mkdir($root, 0o775, true) && !is_dir($root)) {
+            throw new RuntimeException('The lock directory could not be created: ' . $root);
+        }
+
+        // Only a hash reaches the filesystem: the key may contain user input.
+        return $root . DIRECTORY_SEPARATOR . hash('sha256', $key) . '.lock';
+    }
+
+    /**
      * @param list<array<string,mixed>> $records
      * @return list<array<string,mixed>>
      */

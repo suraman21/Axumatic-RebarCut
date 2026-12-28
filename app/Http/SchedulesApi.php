@@ -166,12 +166,32 @@ final class SchedulesApi
             ));
         }
 
-        $run = $this->service->plan($source, $options);
+        // Idempotency: the same request twice returns the plan that already
+        // exists instead of solving again. Two clicks, or a browser retry after
+        // a slow response, must not cost another engine run.
+        $requestKey = self::requestKey((string) $record['id'], $options);
+        $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
+        if ($existing !== null) {
+            return ['plan' => self::planView($existing, true), 'reused' => true];
+        }
+
+        // One solve per upload at a time: the second caller gets 429 (E3002)
+        // rather than two engines fighting for the same CPU.
+        if (!$this->store->acquireLock('solve:' . $record['id'])) {
+            throw new ImportException('E3002', 'Another optimisation for this schedule is already running.');
+        }
+
+        try {
+            $run = $this->service->plan($source, $options);
+        } finally {
+            $this->store->releaseLock('solve:' . $record['id']);
+        }
 
         $plan = $this->store->savePlan([
             'upload_id' => (string) $record['id'],
             'filename' => (string) $record['filename'],
             'fingerprint' => (string) $run['job_fingerprint'],
+            'request' => $requestKey,
             'params' => [
                 'stock_len_mm' => (int) $run['job']['stock_len_mm'],
                 'kerf_mm' => (int) $run['job']['kerf_mm'],
@@ -183,7 +203,40 @@ final class SchedulesApi
             'summary' => $run['summary'],
         ]);
 
-        return ['plan' => self::planView($plan, true)];
+        return ['plan' => self::planView($plan, true), 'reused' => false];
+    }
+
+    /**
+     * Everything that can change the answer, in one canonical string.
+     *
+     * Built from the request only — not from the result — so it can be computed
+     * before the engine runs. `accept_source_rows` is sorted and mapping keys
+     * are sorted by column, so two logically identical requests hash the same.
+     *
+     * @param array<string,mixed> $options
+     */
+    private static function requestKey(string $uploadId, array $options): string
+    {
+        $mapping = is_array($options['mapping'] ?? null) ? $options['mapping'] : [];
+        ksort($mapping);
+
+        $accepted = is_array($options['accept_source_rows'] ?? null) ? $options['accept_source_rows'] : [];
+        sort($accepted);
+
+        $canonical = [
+            'upload' => $uploadId,
+            'sheet_index' => $options['sheet_index'] ?? 0,
+            'mapping' => $mapping,
+            'default_grade' => $options['default_grade'] ?? '',
+            'length_unit' => $options['length_unit'] ?? 'mm',
+            'stock_len_mm' => $options['stock_len_mm'] ?? null,
+            'kerf_mm' => $options['kerf_mm'] ?? null,
+            'trim_mm' => $options['trim_mm'] ?? null,
+            'min_reusable_offcut_mm' => $options['min_reusable_offcut_mm'] ?? null,
+            'accept_source_rows' => $accepted,
+        ];
+
+        return hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR));
     }
 
     /** @return array<string,mixed> */

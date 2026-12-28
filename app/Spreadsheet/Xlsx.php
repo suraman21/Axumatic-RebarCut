@@ -24,9 +24,30 @@ final class Xlsx
 
     private StyleBook $styles;
 
+    /** Fixed document stamp; null means "now" (a generated, not a stored, report). */
+    private ?string $createdAt = null;
+
     public function __construct(private string $creator = 'Axumatic RebarCut')
     {
         $this->styles = new StyleBook();
+    }
+
+    /**
+     * Stamp the file with the moment the plan was made instead of the moment it
+     * was exported.
+     *
+     * Two exports of the same stored plan must be byte-identical — otherwise a
+     * workbook emailed to a client cannot be compared with the one on the
+     * server, and `tools/export_check.py` cannot prove reproducibility. The
+     * only part of the package that used to follow the clock was this stamp.
+     */
+    public function createdAt(string $iso): self
+    {
+        $timestamp = strtotime($iso);
+        if ($timestamp !== false) {
+            $this->createdAt = gmdate('Y-m-d\TH:i:s\Z', $timestamp);
+        }
+        return $this;
     }
 
     /** @param array{rows?:int,cols?:int} $options */
@@ -96,7 +117,7 @@ final class Xlsx
 
     private function coreProps(): string
     {
-        $now = gmdate('Y-m-d\TH:i:s\Z');
+        $now = $this->createdAt ?? gmdate('Y-m-d\TH:i:s\Z');
 
         return self::declaration()
             . '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"'

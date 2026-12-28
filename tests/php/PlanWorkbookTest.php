@@ -13,14 +13,50 @@ use function Tests\Support\entries;
 use function Tests\Support\plan;
 
 return [
-    'the workbook has the three sheets a foreman needs' => static function (): void {
+    'the workbook has the four sheets a foreman needs, in reading order' => static function (): void {
         $book = entries(CuttingPlanWorkbook::build(plan('12m')));
 
+        // Summary → Cutting plan → Patterns → Offcuts: the answer, then the bars,
+        // then the runs, then what is left over.
         $workbook = $book['xl/workbook.xml'];
         Assert::contains('<sheet name="Summary"', $workbook);
         Assert::contains('<sheet name="Cutting plan"', $workbook);
+        Assert::contains('<sheet name="Patterns"', $workbook);
         Assert::contains('<sheet name="Offcuts"', $workbook);
-        Assert::contains('/xl/worksheets/sheet3.xml', $book['[Content_Types].xml']);
+        foreach ([1, 2, 3, 4] as $index) {
+            Assert::contains('/xl/worksheets/sheet' . $index . '.xml', $book['[Content_Types].xml']);
+        }
+        Assert::true(
+            strpos($workbook, 'name="Patterns"') < strpos($workbook, 'name="Offcuts"'),
+            'patterns belong beside the cutting plan, before the offcuts'
+        );
+    },
+
+    'the patterns sheet collapses the bars into distinct runs' => static function (): void {
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+        $sheet = $book['xl/worksheets/sheet3.xml'];
+
+        // 23 bars, but only a handful of distinct ways to cut one.
+        Assert::contains('Cutting patterns', $sheet);
+        Assert::contains('5 patterns · 23 bars', $sheet);
+
+        // Repeated lengths collapse into a ×count, as a site cut list is written.
+        Assert::contains('>2350 × 5<', $sheet);
+        Assert::contains('>3035 × 2 + 2435 × 2<', $sheet);
+
+        // The bar count on this sheet must equal the cutting sheet's bar count:
+        // both are the same bars, grouped differently.
+        Assert::contains('<v>23</v>', $sheet);
+        $cutting = $book['xl/worksheets/sheet2.xml'];
+        Assert::same(
+            substr_count($cutting, '>reusable</t>') + substr_count($cutting, '>scrap</t>'),
+            23,
+            'one row per bar on the cutting sheet'
+        );
+
+        // Every pattern row is a pattern, not a bar: far fewer rows than bars.
+        Assert::same(5, substr_count($sheet, '>Ø12<') + substr_count($sheet, '>Ø16<'));
+        Assert::false(strpos($sheet, 'tabSelected') !== false, 'only the summary tab may be selected');
     },
 
     'the summary reads as a report: banner, answer line, then four figures' => static function (): void {
@@ -98,13 +134,17 @@ return [
 
         Assert::same(1, substr_count($book['xl/worksheets/sheet1.xml'], 'tabSelected="1"'));
         Assert::false(strpos($book['xl/worksheets/sheet2.xml'], 'tabSelected') !== false, 'only one tab may be selected');
-        Assert::false(strpos($book['xl/worksheets/sheet3.xml'], 'tabSelected') !== false, 'only one tab may be selected');
+        foreach ([3, 4] as $index) {
+            Assert::false(strpos($book['xl/worksheets/sheet' . $index . '.xml'], 'tabSelected') !== false, 'only one tab may be selected');
+        }
 
         // The cutting plan is wide (48 strip cells) so it prints landscape and is
         // fitted to one page wide; the two narrow sheets stay portrait.
         Assert::contains('orientation="landscape"', $book['xl/worksheets/sheet2.xml']);
         Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet1.xml']);
-        Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet3.xml']);
+        foreach ([3, 4] as $index) {
+            Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet' . $index . '.xml']);
+        }
         Assert::contains('fitToWidth="1"', $book['xl/worksheets/sheet2.xml']);
     },
 
@@ -170,7 +210,7 @@ return [
     },
 
     'the offcut sheet groups remainders and says what is worth keeping' => static function (): void {
-        $sheet = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet3.xml'];
+        $sheet = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet4.xml'];
 
         Assert::contains('Offcuts and scrap', $sheet);
         Assert::contains('<v>2560</v>', $sheet);   // the one reusable Ø12 offcut
@@ -179,6 +219,38 @@ return [
         Assert::contains('back to the rack', $sheet);
         Assert::contains('too short to reuse', $sheet);
         Assert::contains('reusable · keep', $sheet);
+    },
+
+    'the same plan exported twice is byte-identical' => static function (): void {
+        // P3-05: an export people email to a client must not change because a
+        // minute passed. No clock, no random id, no iteration-order drift.
+        $plan = plan('12m');
+        $first = CuttingPlanWorkbook::build($plan);
+        $second = CuttingPlanWorkbook::build($plan);
+
+        Assert::same(strlen($first), strlen($second));
+        Assert::same(hash('sha256', $first), hash('sha256', $second), 'two exports of one plan must match byte for byte');
+
+        // Building something else in between must not leak state into the next build.
+        CuttingPlanWorkbook::build(plan('6m'));
+        Assert::same(hash('sha256', $first), hash('sha256', CuttingPlanWorkbook::build($plan)));
+
+        $entries = entries($first);
+        Assert::true(isset($entries['xl/worksheets/sheet1.xml']), 'the archive is readable');
+
+        // The document stamp is the plan's own moment, not the export's: this is
+        // what used to make two exports differ.
+        Assert::contains('<dcterms:created xsi:type="dcterms:W3CDTF">2026-12-28T09:15:04Z</dcterms:created>', $entries['docProps/core.xml']);
+        Assert::false(
+            str_contains($entries['docProps/core.xml'], gmdate('Y-m-d\TH:i')),
+            'the package must not be stamped with the current time'
+        );
+
+        // The ZIP carries a fixed timestamp rather than "now", so a file diff of
+        // two exports is empty. Bytes 10..13 of a local header are DOS time+date.
+        $header = unpack('vtime/vdate', substr($first, 10, 4));
+        Assert::same(0x0000, $header['time'], 'the ZIP time must not follow the clock');
+        Assert::same(0x2821, (int) $header['date'], 'the ZIP date must be the fixed constant');
     },
 
     'a strip is proportional and keeps the trim, pieces and remainder in order' => static function (): void {

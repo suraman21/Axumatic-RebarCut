@@ -37,8 +37,12 @@ final class CuttingPlanWorkbook
     public static function build(array $plan): string
     {
         $book = new Xlsx('Axumatic RebarCut');
+        // The report is stamped with when the plan was solved, not when the file
+        // was exported, so the same plan always exports to the same bytes.
+        $book->createdAt((string) ($plan['created_at'] ?? ''));
         self::summarySheet($book, $plan);
         self::cuttingSheet($book, $plan);
+        self::patternsSheet($book, $plan);
         self::offcutSheet($book, $plan);
 
         return $book->bytes();
@@ -495,6 +499,155 @@ final class CuttingPlanWorkbook
         }
 
         $sheet->freeze(3, 1);
+    }
+
+    /* ----------------------------------------------------------- patterns --- */
+
+    /**
+     * Every distinct way a bar is cut, once, with how many bars use it.
+     *
+     * The cutting sheet answers "what is in bar 7"; this answers "what do I set
+     * the saw to, and how many times". On site the pieces for one pattern are cut
+     * in one run, so a 23-bar plan made of six patterns means six set-ups, not
+     * twenty-three. Nothing here is new steel: the rows are the same `pieces_mm`
+     * grouped, so the bar count matches the cutting sheet exactly.
+     *
+     * Kept on its own tab, never on the Summary: it is a second question, not
+     * part of the answer (docs/ADR/0012-*).
+     *
+     * @param array<string,mixed> $plan
+     */
+    private static function patternsSheet(Xlsx $book, array $plan): void
+    {
+        $patterns = self::patterns($plan);
+        $bars = array_sum(array_column($patterns, 'count'));
+
+        $sheet = $book->sheet('Patterns', ['rows' => 30, 'cols' => 8]);
+        $sheet->widths([1 => 7, 2 => 46, 3 => 9, 4 => 7, 5 => 12, 6 => 12, 7 => 13, 8 => 3])
+            ->printSetup('portrait');
+
+        self::banner(
+            $sheet,
+            1,
+            7,
+            'Cutting patterns',
+            sprintf(
+                '%d %s · %s bars',
+                count($patterns),
+                count($patterns) === 1 ? 'pattern' : 'patterns',
+                self::thousands($bars)
+            )
+        );
+
+        $sheet->cell(4, 1, 'One row per distinct way a bar is cut. Cut every bar of a pattern in one run: fewer saw set-ups than working bar by bar.', ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true]);
+        $sheet->merge(4, 1, 4, 7)->height(4, 20);
+        $sheet->height(5, 8);
+
+        // "Pcs/bar" and "Bars" side by side must not be misread as totals: one is
+        // what comes off a bar, the other is how many bars use this pattern.
+        $headers = ['Ø', 'Cut list (mm)', 'Pcs/bar', 'Bars', 'Used (mm)', 'Left (mm)', 'Offcut'];
+        $row = 6;
+        foreach ($headers as $index => $text) {
+            $sheet->cell($row, $index + 1, $text, self::headerStyle() + ['align' => $index >= 2 && $index <= 5 ? 'right' : 'left']);
+        }
+        $sheet->height($row, 24);
+        $row++;
+
+        $cutTotal = 0;
+        foreach ($patterns as $pattern) {
+            $style = self::dataStyle();
+            $sheet->cell($row, 1, sprintf('Ø%d', $pattern['diameter']), $style + ['color' => Palette::MUTED]);
+            $sheet->cell($row, 2, self::patternText($pattern['pieces']), $style);
+            $sheet->cell($row, 3, count($pattern['pieces']), $style + ['align' => 'right']);
+            $sheet->cell($row, 4, $pattern['count'], $style + ['align' => 'right']);
+            $sheet->cell($row, 5, $pattern['used'], $style + ['align' => 'right', 'numFmt' => '#,##0']);
+            $sheet->cell($row, 6, $pattern['remainder'], $style + ['align' => 'right', 'numFmt' => '#,##0']);
+            $sheet->cell(
+                $row,
+                7,
+                $pattern['reusable'] ? 'reusable' : 'scrap',
+                $style + ['color' => $pattern['reusable'] ? '#0B7D6E' : '#B03A3A']
+            );
+            $sheet->height($row, 17);
+            $cutTotal += $pattern['used'] * $pattern['count'];
+            $row++;
+        }
+
+        $total = self::totalStyle();
+        $sheet->cell($row, 1, '', $total);
+        $sheet->cell($row, 2, sprintf('Total · %s bars', self::thousands($bars)), $total);
+        $sheet->cell($row, 3, '', $total);
+        $sheet->cell($row, 4, $bars, $total + ['align' => 'right']);
+        $sheet->cell($row, 5, $cutTotal, $total + ['align' => 'right', 'numFmt' => '#,##0']);
+        $sheet->cell($row, 6, '', $total);
+        $sheet->cell($row, 7, '', $total);
+        $sheet->height($row, 19);
+
+        $sheet->freeze(6, 1);
+    }
+
+    /**
+     * The plan's bars grouped by the exact multiset of pieces on them.
+     *
+     * Bars of different diameters never share a pattern: the bar is the unit
+     * being cut, so Ø12 and Ø16 are different jobs even when the lengths match.
+     *
+     * @param array<string,mixed> $plan
+     * @return list<array{diameter:int,pieces:list<int>,count:int,used:int,remainder:int,reusable:bool}>
+     */
+    private static function patterns(array $plan): array
+    {
+        $patterns = [];
+        foreach (self::groups($plan) as $group) {
+            foreach (self::bars($group) as $bar) {
+                $pieces = array_map(static fn (mixed $piece): int => (int) $piece, $bar['pieces_mm'] ?? []);
+                // Descending: the longest piece first is how a cut list is read.
+                rsort($pieces);
+                $key = (int) ($group['diameter'] ?? 0) . '|' . implode('+', $pieces);
+                if (!isset($patterns[$key])) {
+                    $patterns[$key] = [
+                        'diameter' => (int) ($group['diameter'] ?? 0),
+                        'pieces' => $pieces,
+                        'count' => 0,
+                        'used' => array_sum($pieces),
+                        'remainder' => (int) ($bar['remainder_mm'] ?? 0),
+                        'reusable' => (bool) ($bar['reusable'] ?? false),
+                    ];
+                }
+                $patterns[$key]['count']++;
+            }
+        }
+
+        $patterns = array_values($patterns);
+        // Diameter, then the most-used pattern first: that is the order a saw
+        // operator wants the runs in.
+        usort($patterns, static function (array $left, array $right): int {
+            return [$left['diameter'], -$left['count'], -$left['used']]
+                <=> [$right['diameter'], -$right['count'], -$right['used']];
+        });
+
+        return $patterns;
+    }
+
+    /**
+     * `3200 + 2100 × 2` — repeated lengths collapsed, which is how a cutting
+     * list is written on a site hoarding.
+     *
+     * @param list<int> $pieces
+     */
+    private static function patternText(array $pieces): string
+    {
+        $counts = [];
+        foreach ($pieces as $piece) {
+            $counts[$piece] = ($counts[$piece] ?? 0) + 1;
+        }
+
+        $parts = [];
+        foreach ($counts as $length => $count) {
+            $parts[] = $count === 1 ? (string) $length : sprintf('%d × %d', $length, $count);
+        }
+
+        return implode(' + ', $parts);
     }
 
     /* ----------------------------------------------------------- offcuts --- */

@@ -52,6 +52,8 @@ creating it.
 | [0010](ADR/0010-workbook-is-a-report.md) | The Excel export is a designed report, not a printed grid |
 | [0011](ADR/0011-three-verification-levels.md) | Three verification levels, never one "verified" badge; two masses, two meanings |
 | [0012](ADR/0012-cut-the-report-back-to-one-screen.md) | Cut the workbook back to one screen: three blocks and three lines |
+| [0013](ADR/0013-one-click-one-solve.md) | One click, one solve: per-schedule lock, 10-minute repeat window |
+| [0014](ADR/0014-engine-failures-report-what-failed.md) | Engine failures report what actually failed: `E3001`/`E3003`/`E3004`/`E3005` |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 
