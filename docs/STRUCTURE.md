@@ -12,6 +12,10 @@ rebar/
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
 │   ├── Report/                   Excel (PhpSpreadsheet) + PDF (Dompdf)        (Phase 3)
 │   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
+├── bootstrap/autoload.php        PSR-4 autoloader (works without Composer)
+├── config/app.php                configuration read from .env
+├── scripts/                      Windows tooling (PowerShell)
+│   ├── _common.ps1  doctor.ps1  setup.ps1  serve.ps1  test.ps1
 ├── public/                       the ONLY web-served directory
 │   ├── index.php                 front controller
 │   └── assets/                   Vite build output (generated, git-ignored)
@@ -25,7 +29,7 @@ rebar/
 │   └── migrate.php               (Phase 1)
 ├── tests/
 │   ├── test_solver.py            Python unit + invariant tests (exists)
-│   ├── php/                      PHP tests                             (Phase 1)
+│   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
 │   └── fixtures/                 small BBS files, golden JSON results
 ├── database/
 │   ├── migrations/               NNNN_name.sql, forward-only
@@ -43,7 +47,7 @@ rebar/
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
 ├── package.json                  (Phase 1) React build
-├── composer.json                 (Phase 1) PhpSpreadsheet, Dompdf, PHPUnit
+├── composer.json                 PhpSpreadsheet, Dompdf, PHPUnit
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig
 └── README.md

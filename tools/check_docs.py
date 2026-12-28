@@ -33,6 +33,7 @@ REQUIRED = [
     "docs/STATUS.md",
     "docs/TASKS.md",
     "docs/BENCHMARKS.md",
+    "docs/LOCAL-SETUP.md",
     "docs/ADR/0000-template.md",
 ]
 
@@ -40,7 +41,8 @@ REQUIRED = [
 REQUIRED_SECTIONS = {
     "docs/SYSTEM-DESIGN.md": ["## 14. Invariants", "I1", "I12"],
     "docs/AGENTS.md": ["Definition of done", "Forbidden actions"],
-    "docs/STATUS.md": ["## 2. Hosting gates", "## 8. Session log"],
+    # section numbers shift as the project grows; match the heading text only
+    "docs/STATUS.md": ["Hosting gates", "Session log", "Verification matrix"],
     "docs/TASKS.md": ["Epic P0", "Epic P4"],
 }
 

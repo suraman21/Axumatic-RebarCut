@@ -42,6 +42,27 @@ Treat both as severity-1.
 
 ---
 
+## 1b. Environment rules (non-negotiable)
+
+Development and testing happen on the **user's Windows PC**. The agent cannot
+reach it. That produces three hard rules:
+
+1. **Never claim a test passed that you did not execute.** The verification
+   matrix in `docs/LOCAL-SETUP.md` §8 and `docs/STATUS.md` §4 says what the
+   sandbox can and cannot run. PhpSpreadsheet, MySQL, Composer, npm and
+   PowerShell are *not* runnable there — write "implemented, unverified here;
+   run `scripts\test.ps1`", never "tests pass".
+2. **No Docker, no WSL requirement, no daemon, no service** to make local
+   development "easier" (ADR-0002). The local stack is: native PHP, a Python
+   venv, Node, MariaDB/MySQL. Anything else is scope creep.
+3. **The PC is not a server.** Local runs prove the code works; they never prove
+   cPanel compatibility (`disable_functions`, LVE limits, request timeouts).
+   Hosting gates stay deferred until a server exists.
+
+Every new PHP file whose logic allows it gets an assertion in
+`tests/php/run.php` (no extensions required), so the agent can actually execute
+it in the wasm PHP harness and the user can re-run the same file natively.
+
 ## 2. Commands you will actually run
 
 ```bash
@@ -54,6 +75,9 @@ python3 -m venv .venv
 
 # the contract PHP will call
 .venv/bin/python -m optimizer.cli --job examples/job-example.json --out /tmp/r.json
+
+# PHP logic tests — no Composer, no extensions
+php tests/php/run.php
 
 # documentation sanity (broken links, missing required docs, unclosed diagrams)
 python3 tools/check_docs.py

@@ -6,10 +6,20 @@ provenance**, not towards code coverage percentages.
 
 ---
 
+## 0. What runs where
+
+Local-first: the user runs everything on their Windows PC via
+`scripts\test.ps1`. The agent executes only Python and pure-PHP logic (wasm
+PHP with json/ctype). The authoritative table of what is verified by whom is
+`docs/LOCAL-SETUP.md` §8; the current state is `docs/STATUS.md` §4. Hosting
+gates (G1–G10) are deferred until a server exists and are **not** part of the
+test plan until then.
+
 ## 1. Levels
 
 | Level | Scope | Tool | Where | Must run before |
 |---|---|---|---|---|
+| Unit (PHP) | config, router, error catalog, JSON envelopes, health | custom runner | `tests/php/` | any commit touching `app/` or `public/` |
 | Unit (solver) | CG, pricing, accounting, validation, labelling | `unittest` | `tests/test_solver.py` | any commit touching `optimizer/` |
 | Property / oracle | random instances vs exact MIP | `unittest` (script) | `tools/validate.py` | any commit touching `optimizer/` |
 | Golden file | fixture workbook → normalised JSON | PHPUnit | `tests/php/` | any commit touching `app/Spreadsheet/` |

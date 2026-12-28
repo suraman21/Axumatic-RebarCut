@@ -49,22 +49,38 @@ after the hosting go/no-go test passes (see below).
 * [docs/RESEARCH.md](docs/RESEARCH.md) — background research (market, theory,
   earlier hosting assessment). Superseded for decisions by the proposal.
 
-## Quick start
+## Quick start — Windows PC
+
+Development is local; hosting comes later. Full guide with expected outputs:
+**[docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md)**.
+
+```powershell
+git clone <repository-url> Axumatic-RebarCut
+cd Axumatic-RebarCut
+Copy-Item .env.example .env
+notepad .env                              # DB credentials
+
+powershell -ExecutionPolicy Bypass -File scripts\doctor.ps1   # tools + PHP extensions
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1    # venv, composer, npm, database
+powershell -ExecutionPolicy Bypass -File scripts\test.ps1     # all suites
+powershell -ExecutionPolicy Bypass -File scripts\serve.ps1    # http://127.0.0.1:8080
+```
+
+Then open `http://127.0.0.1:8080/api/health` — it reports exactly what is
+missing instead of failing silently.
+
+Requirements: PHP 8.2/8.3 with mbstring, zip, dom, gd, fileinfo, pdo_mysql ·
+Python 3.12 (3.11–3.13) · Node 20/22 LTS · MariaDB 11.4 or MySQL 8 ·
+Composer 2.7+. No Docker.
+
+## Quick start — engine only (any OS)
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --only-binary=:all: -r requirements.txt
-
-# correctness
-.venv/bin/python -m unittest discover -s tests -v
-
-# randomised cross-validation against exact MIPs
-.venv/bin/python tools/validate.py --trials 200 --seed 11
-
-# benchmarks (deterministic; same numbers on any machine, different timings)
-.venv/bin/python tools/benchmark.py --instances XS,S,M,L,XL,XXL,XXXL --repeat 3
-
-# solve a job through the same CLI contract PHP uses
+.venv/bin/python -m unittest discover -s tests -v          # 8 tests
+.venv/bin/python tools/validate.py --trials 200 --seed 11  # vs exact MIPs
+.venv/bin/python tools/benchmark.py --instances M,L --repeat 1
 .venv/bin/python -m optimizer.cli --job examples/job-example.json --out result.json
 ```
 

@@ -1,11 +1,33 @@
 # Axumatic RebarCut — Technical Proposal and Development Plan
 
-**Status:** revision 2 — updated to confirmed product, solver and architecture decisions
+**Status:** revision 3 — local-first development; hosting verification deferred
+**Supersedes:** revision 2 on the *development environment* only (architecture unchanged)
 **Supersedes:** `docs/RESEARCH.md` (revision 1), which remains as background research
 **Date:** 2026-12-28
 **Scope:** evaluate on-demand PHP→Python CLI execution on the target cPanel shared host, evaluate the pattern-based solver, identify hosting incompatibilities before development, recommend the simplest reliable implementation, and define the benchmark and go/no-go test
 
 ---
+
+## 0. Revision 3 — development environment (added 2026-12-28)
+
+No hosting is available yet, so the project is **developed and tested locally on
+the user's Windows PC** and deployed later. This changes execution, not
+architecture:
+
+* The confirmed cPanel architecture, on-demand PHP→Python CLI and MariaDB remain
+  the deployment target. Nothing in §3–§6 is withdrawn.
+* The hosting gates (§5) are **deferred to Phase 5**, after a release candidate
+  exists. They are still the pre-deployment gate; they are simply no longer the
+  pre-development gate.
+* Local setup is native Windows: PHP 8.2/8.3, Python 3.12 venv, Node, MariaDB,
+  Composer — **no Docker, no WSL requirement, no services**. See
+  `docs/LOCAL-SETUP.md`.
+* Verification honesty: the agent runs Python and pure PHP logic in its sandbox;
+  anything needing PhpSpreadsheet, MySQL, Composer, npm or PowerShell is written
+  and marked unverified until the user runs `scripts\test.ps1`. The matrix is
+  `docs/LOCAL-SETUP.md` §8.
+* The probe in §5.2 stays in the repository as `tools/hosting_check.php`; it is
+  run once a server is acquired.
 
 ## 1. Executive summary
 
