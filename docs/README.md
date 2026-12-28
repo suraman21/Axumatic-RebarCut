@@ -54,6 +54,8 @@ creating it.
 | [0012](ADR/0012-cut-the-report-back-to-one-screen.md) | Cut the workbook back to one screen: three blocks and three lines |
 | [0013](ADR/0013-one-click-one-solve.md) | One click, one solve: per-schedule lock, 10-minute repeat window |
 | [0014](ADR/0014-engine-failures-report-what-failed.md) | Engine failures report what actually failed: `E3001`/`E3003`/`E3004`/`E3005` |
+| [0015](ADR/0015-the-printed-plan.md) | The printed plan: one sheet, millimetres first, kilograms alongside, a PDF per plan |
+| [0016](ADR/0016-a-pdf-without-dependencies.md) | The app writes the PDF itself — no Dompdf, no Composer |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

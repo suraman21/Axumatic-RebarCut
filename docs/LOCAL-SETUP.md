@@ -16,7 +16,7 @@ result from a claim.
 | Tool | Version | Why this version | Check |
 |---|---|---|---|
 | PHP | **8.2 minimum** — your PC runs **8.2.4**, which is the version this code is written and reviewed against (8.3/8.4 work too) | 8.2 is the *floor*: nothing in `app/`, `tools/` or `tests/` uses a post-8.2 feature, so the same code runs on your 8.2.4 and on a newer host | `php -v` |
-| Composer | 2.7+ | PhpSpreadsheet, Dompdf, PHPUnit | `composer -V` |
+| Composer | 2.7+ | optional: the app needs no package (`app/` has its own `.xlsx` and PDF writers); it only drives PHPUnit | `composer -V` |
 | Python | **3.12.x** (3.11–3.13 supported) | production server runs 3.12.16; OR-Tools 9.15 needs ≥3.9 | `python --version` |
 | Node.js | **20 or 22 LTS** | builds the React interface (Vite + TypeScript). Build-time only — the running app is PHP + Python | `node -v` |
 | npm | 10+ | ships with Node 20/22 | `npm -v` |
@@ -353,7 +353,7 @@ different levels of confidence, and the project uses them explicitly:
 | Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
 | PHP serving HTML (`/`, `/app/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
 | PHP syntax of every file | **Yes** | PHP parser pass over all files | `php -l` if you want |
-| PhpSpreadsheet import, Dompdf export | **No** | needs zip/dom/gd — absent in sandbox | you run the fixtures |
+| Excel and PDF export | **Yes** | both writers are pure PHP — `tools\export.php` / `tools\export_pdf.php` build the fixture plans in the sandbox, and `tools\export_check.py` / `tools\pdf_check.py` re-read them with openpyxl / pypdf | you open the same files in Excel and a PDF reader |
 | Database access, migrations | **No** | no MySQL driver in sandbox | `scripts\setup.ps1` then health |
 | Composer / npm / Vite builds | **No** | not installed in sandbox | `scripts\setup.ps1` |
 | Windows paths, PowerShell scripts, encoding | **No** | no Windows environment | first run, then report |

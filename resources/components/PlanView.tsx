@@ -212,6 +212,14 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
         </a>
         <a
           className="btn btn--ghost btn--sm"
+          href={`/api/optimisations/${plan.id}/export.pdf`}
+          download={`cutting-plan-${plan.id}.pdf`}
+        >
+          <IconDownload width={14} height={14} />
+          PDF
+        </a>
+        <a
+          className="btn btn--ghost btn--sm"
           href={`/api/optimisations/${plan.id}/export.csv`}
           download={`cutting-plan-${plan.id}.csv`}
         >
@@ -221,7 +229,7 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           Print this plan
         </button>
         <span className="muted small-note">
-          Excel has the summary, the bar-by-bar list with the same coloured drawing, and the offcut register.
+          Excel for the office, PDF for the printer, CSV for anything else — same numbers, same drawings.
         </span>
       </div>
 
