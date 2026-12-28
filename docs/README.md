@@ -51,6 +51,7 @@ creating it.
 | [0009](ADR/0009-python-reads-the-workbook.md) | The Python side reads the workbook; PHP still decides what is true |
 | [0010](ADR/0010-workbook-is-a-report.md) | The Excel export is a designed report, not a printed grid |
 | [0011](ADR/0011-three-verification-levels.md) | Three verification levels, never one "verified" badge; two masses, two meanings |
+| [0012](ADR/0012-cut-the-report-back-to-one-screen.md) | Cut the workbook back to one screen: three blocks and three lines |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

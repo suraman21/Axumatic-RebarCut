@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanDetail, PlanGroup } from '../api/client';
-import { IconAlert, IconCheck, IconClock, IconDownload } from './Icons';
+import { IconDownload } from './Icons';
 import { BarLine, LengthKey } from './BarLine';
 import {
   REUSABLE_COLOUR,
@@ -8,13 +8,12 @@ import {
   TRIM_COLOUR,
   barTotalMm,
   groupColours,
-  legend,
   segments,
 } from '../lib/layout';
 import { isProven, metres, optimalityLabel, pct, qty, timestamp } from '../lib/format';
 
 /** How many bars of a group get a line in the overview before "and N more". */
-const OVERVIEW_BARS = 16;
+const OVERVIEW_BARS = 8;
 
 function params(plan: PlanDetail): { trim: number; kerf: number } {
   return {
@@ -50,39 +49,14 @@ function GroupCard({ plan, group }: { plan: PlanDetail; group: PlanGroup }) {
     <div className="group-card">
       <div className="group-card__head">
         <div>
-          <strong>Ø{group.diameter}</strong> <span className="muted">{group.grade || 'grade not given'}</span>
+          <strong>Ø{group.diameter}</strong> {group.grade ? <span className="muted">{group.grade}</span> : null}
           <p className="muted small-note">
             {qty(group.bars_needed)} bars of {qty(stock)} mm · {qty(group.pieces)} pieces ·{' '}
-            {metres(group.useful_mm)} m cut
+            {metres(group.useful_mm)} m cut · {pct(group.utilisation_pct)} used ·{' '}
+            {metres(group.reusable_offcut_mm)} m reusable · {metres(group.scrap_mm)} m scrap
           </p>
         </div>
-        <div className="group-card__stats">
-          <span className="tag tag--ok">{optimalityLabel(group.optimality)}</span>
-          <span className="muted small-note">lower bound {qty(group.lower_bound_bars)}</span>
-        </div>
-      </div>
-
-      <div className="group-card__chips">
-        <span className="mini-stat">
-          <small>Used</small>
-          {pct(group.utilisation_pct)}
-        </span>
-        <span className="mini-stat">
-          <small>Reusable offcut</small>
-          {metres(group.reusable_offcut_mm)} m
-        </span>
-        <span className="mini-stat">
-          <small>Scrap</small>
-          {metres(group.scrap_mm)} m
-        </span>
-        <span className="mini-stat">
-          <small>Kerf + trim</small>
-          {metres(group.kerf_loss_mm + group.trim_loss_mm)} m
-        </span>
-        <span className="mini-stat">
-          <small>Mass</small>
-          {qty(group.weight_kg)} kg
-        </span>
+        <span className="tag tag--ok">{optimalityLabel(group.optimality)}</span>
       </div>
 
       <LengthKey entries={entries} />
@@ -209,7 +183,6 @@ function Composition({ plan }: { plan: PlanDetail }) {
 export function PlanView({ plan }: { plan: PlanDetail }) {
   const totals = plan.totals;
   const proven = isProven(plan.optimality);
-  const entries = useMemo(() => legend(plan), [plan]);
   const { trim, kerf } = params(plan);
 
   return (
@@ -292,69 +265,18 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           </span>
         </div>
         <div className="panel__body">
-          <div className="panel panel--inset">
-            <div className="panel__body">
-              <p className="muted small-note">
-                Every bar is drawn left to right to scale: pieces in their cut length&rsquo;s colour, grey for end trim
-                and saw kerf, pale green for a reusable offcut and pale red for scrap. Same colours as the workbook.
-              </p>
-              <LengthKey entries={entries} />
-            </div>
-          </div>
-
           {plan.groups.map((group) => (
             <GroupCard key={`${group.diameter}-${group.grade}`} plan={plan} group={group} />
           ))}
-        </div>
-      </div>
 
-      <div className="panel">
-        <div className="panel__head">
-          <h2>What is verified — and what is not</h2>
-          <span className="pill" style={{ marginLeft: 'auto' }}>
-            {proven ? 'minimum bar count proven' : 'best list found'}
-          </span>
-        </div>
-        <div className="panel__body">
-          <div className="checklist">
-            <div className="checklist__item">
-              <span className="checklist__mark">
-                <IconCheck />
-              </span>
-              <span>
-                <strong>Calculation — checked.</strong> Every bar was re-derived from its cut list: the
-                remainder equals stock − trim − cuts − kerf, and pieces + kerf + trim + offcut add up to
-                the bars bought, to the millimetre.
-              </span>
-              <span className="mono muted">checked</span>
-            </div>
-            <div className="checklist__item">
-              <span className="checklist__mark">
-                {proven ? <IconCheck /> : <IconClock />}
-              </span>
-              <span>
-                <strong>Optimisation — {proven ? 'proven.' : 'best found.'}</strong>{' '}
-                {proven
-                  ? 'Each diameter is at its certified minimum bar count, so no shorter cutting list exists for these pieces.'
-                  : 'The search stopped at the best list it found; the certified minimum was not reached for every diameter.'}
-              </span>
-              <span className="mono muted">{proven ? 'proven' : 'best found'}</span>
-            </div>
-            <div className="checklist__item is-todo">
-              <span className="checklist__mark checklist__mark--todo">
-                <IconAlert />
-              </span>
-              <span>
-                <strong>Engineering input — your check.</strong> The cut lengths are taken from your
-                schedule exactly as given. Bending allowances, bar shapes and the kerf/trim entered here
-                are not verified by this tool.
-              </span>
-              <span className="mono muted">your check</span>
-            </div>
-          </div>
+          {/* One line instead of a panel: what was checked, what was not, and
+              the fingerprint. Nothing here should compete with the drawings. */}
           <p className="muted small-note">
-            Fingerprint <code>{plan.fingerprint.slice(0, 12)}…</code> — the same numbers, the same list,
-            every time you export.
+            Bars are drawn left to right to scale: pieces in their cut length&rsquo;s colour, grey for end trim
+            and saw kerf, green for a reusable offcut, red for scrap. Calculation checked — every bar
+            re-derives from its cut list. Bar count {proven ? 'proven minimal' : 'best found, not proven'}.
+            Cut lengths and bending allowances come from your schedule, not from this tool.{' '}
+            <code>{plan.fingerprint.slice(0, 12)}…</code>
           </p>
         </div>
       </div>
