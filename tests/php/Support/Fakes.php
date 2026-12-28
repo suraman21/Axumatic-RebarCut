@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Import\BbsReader;
+use App\Job\ResultValidator;
 use App\Import\ImportException;
 use App\Process\ProcessResult;
 use App\Process\ProcessRunner;
@@ -116,4 +117,43 @@ function fixture(string $name): array
         throw new \RuntimeException('fixture is not JSON: ' . $path);
     }
     return $decoded;
+}
+
+/**
+ * A stored plan in exactly the shape `SchedulesApi::plan()['plan']` has, built
+ * from the recorded reader/engine fixtures. `$which` picks the stock length
+ * (`'12m'`, `'6m'`).
+ *
+ * @return array<string,mixed>
+ */
+function plan(string $which = '12m'): array
+{
+    $job = fixture('job-' . $which . '.json');
+    $summary = (new ResultValidator())->validate($job, fixture('engine-' . $which . '.json'))->toArray();
+
+    return [
+        'id' => '9c1e7d0b4a5f4c2e9b8d6a1f3c7e5d24',
+        'upload_id' => '2f7c9a41b0e34d6f8a1c5d0e7b9a2c33',
+        'filename' => 'axumatic-footing-reinforcement-schedule.xlsx',
+        'created_at' => '2026-12-28T09:15:04Z',
+        'stock_len_mm' => (int) ($job['stock_len_mm'] ?? 0),
+        'params' => [
+            'stock_len_mm' => (int) ($job['stock_len_mm'] ?? 0),
+            'kerf_mm' => (int) ($job['kerf_mm'] ?? 0),
+            'trim_mm' => (int) ($job['trim_mm'] ?? 0),
+            'min_reusable_offcut_mm' => (int) ($job['min_reusable_offcut_mm'] ?? 0),
+            'sheet_index' => 0,
+            'default_grade' => 'B500BWR',
+            'length_unit' => 'mm',
+        ],
+        'preview' => $summary['preview'] ?? [],
+        'answer' => (string) ($summary['answer'] ?? ''),
+        'optimality' => array_values(array_unique(array_map(
+            static fn (array $group): string => (string) ($group['optimality'] ?? ''),
+            $summary['groups'] ?? []
+        ))),
+        'groups' => $summary['groups'] ?? [],
+        'totals' => $summary['totals'] ?? [],
+        'fingerprint' => 'abc123def456',
+    ];
 }

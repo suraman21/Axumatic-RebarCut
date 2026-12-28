@@ -2048,6 +2048,175 @@ svg {
   align-items: center;
 }
 
+/* 1-D bar drawings ---------------------------------------------------------- */
+.panel--inset {
+  background: var(--canvas);
+  box-shadow: none;
+  border-color: var(--line);
+}
+
+.length-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+
+.length-key__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.length-key__item--muted {
+  color: var(--muted-2);
+}
+
+.length-key__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(10 16 32 / 12%);
+}
+
+.length-key__swatch--reusable {
+  background: #b9ebdd;
+}
+
+.length-key__swatch--scrap {
+  background: #f7c9c9;
+}
+
+.length-key__count {
+  color: var(--muted-2);
+}
+
+.composition {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.composition__bar {
+  display: flex;
+  height: 16px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--canvas-2);
+  box-shadow: inset 0 0 0 1px rgb(10 16 32 / 7%);
+}
+
+.composition__seg {
+  display: block;
+  height: 100%;
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 55%);
+}
+
+.composition__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+
+.composition__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.composition__item strong {
+  color: var(--ink-2);
+  font-weight: 620;
+}
+
+.composition__item--total {
+  margin-left: auto;
+  color: var(--muted-2);
+}
+
+.composition__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(10 16 32 / 12%);
+}
+
+.bar-line {
+  display: block;
+  width: 100%;
+}
+
+.bar-line__track {
+  display: flex;
+  width: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--canvas-2);
+  box-shadow: inset 0 0 0 1px rgb(10 16 32 / 7%);
+}
+
+.bar-line__seg {
+  display: block;
+  height: 100%;
+}
+
+.bar-line__seg--piece {
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 55%);
+}
+
+.bar-line__seg--trim,
+.bar-line__seg--remainder {
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 55%);
+}
+
+/* Saw kerf is a hairline of bare track: drawing it in a colour would overstate
+   how much steel it costs. */
+.bar-line__seg--kerf {
+  background: transparent;
+}
+
+.bar-stack {
+  display: grid;
+  gap: 5px;
+}
+
+.bar-stack__row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 118px;
+  gap: 8px;
+  align-items: center;
+}
+
+.bar-stack__no {
+  font-size: 0.72rem;
+  color: var(--muted-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-stack__meta {
+  font-size: 0.72rem;
+  color: var(--muted-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-col {
+  min-width: 200px;
+  width: 32%;
+}
+
 .plan-actions {
   align-items: center;
 }
@@ -2424,6 +2593,22 @@ svg {
 
   .result-hero {
     background: #fff;
+  }
+
+  /* The drawings are the point of the printout: keep the fills. */
+  .bar-line__track,
+  .bar-line__seg,
+  .composition__bar,
+  .composition__seg,
+  .length-key__swatch,
+  .tag {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .layout-col {
+    min-width: 0;
+    width: 28%;
   }
 
   .data-table tr {

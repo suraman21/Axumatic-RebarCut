@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** run `scripts\test.ps1`, then open `/app/uploads` in the browser and import your workbook — the upload → 12 m → plan path is now implemented end to end
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** open a plan at `/app/plans` and look at the new bar drawings, then download the Excel workbook and open it in Excel/LibreOffice
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -18,7 +18,7 @@ deferred verification task before deployment.
 | 0 — local environment | **in progress**: code and scripts written; user must run them on Windows | `scripts\doctor.ps1` and `scripts\test.ps1` pass on the user's PC |
 | 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → preview → mapping form` implemented; only your file has been read) |
 | 2 — optimiser integration | **built, awaiting your run** | 20 schedules end-to-end locally, zero failed jobs, labels verified (`POST /api/optimisations` implemented; real `proc_open` still unverified here) |
-| 3 — results and exports | **in progress** | results screen, cutting list, printing and CSV export built; XLSX/PDF exports not |
+| 3 — results and exports | **in progress** | results screen, 1-D bar drawings, cutting list, printing, CSV **and XLSX** built; PDF not |
 | 4 — hardening and release candidate | not started | security pass + deployment runbook written |
 | 5 — hosting acquisition and deployment | **deferred by decision** | probe gates G1–G10 pass on the acquired server |
 
@@ -69,6 +69,8 @@ are separate risks and both are documented.
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
 | **HTML delivery**: `/`, `/app`, `/app/{section}` serve the bundle; unbuilt bundle ⇒ readable instruction page, not a blank screen; `no-store` HTML + immutable hashed assets | `app/Http/Html.php`, `public/index.php`, `public/.htaccess` |
+| **1-D bar drawings**: every stock bar drawn left→right to scale — pieces in their cut length's colour, trim/kerf in grey, reusable offcut pale green, scrap pale red — with a colour key, a per-diameter stack of bars, and the same drawing in the workbook | `resources/components/BarLine.tsx`, `resources/lib/layout.ts`, `app/Spreadsheet/CuttingPlanWorkbook::strip()` |
+| **Excel workbook export**: a dependency-free .xlsx writer (stored zip + inline strings + fills/borders/merges/frozen headers) and a three-sheet cutting plan; opened with openpyxl to prove a real spreadsheet app reads it | `app/Spreadsheet/*`, `tools/export.php`, `tools/export_check.py`, `GET /api/optimisations/{id}/export.xlsx` |
 | **Upload → optimise → plan over HTTP**: 5 routes, JSON envelope `{data}`/`{error}`, file-per-record store (`storage/schedules/{id}/`, `storage/plans/{id}.json`), JSON-only writes with a 256 KiB cap, same-origin check, storage errors as `E4001` + correlation id | `app/Http/{SchedulesApi,Request,RequestException,ApiResponse}.php`, `app/Storage/FileStore.php`, `public/index.php` |
 | **Workspace screens that do the work**: drag-drop upload, detected column mapping as chips, per-row problem tags, manual mapping form, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, CSV export | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
 
@@ -86,20 +88,23 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, CSV export) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 166 tests / 693 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, CSV export, XLSX writer, workbook layout) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 181 tests / 1 031 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 18 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 17 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008` |
 | The same path through **real HTTP + multipart** | **No** | wasm PHP has no `$_FILES`/`move_uploaded_file` | your PC: import the workbook at `/app/uploads` |
 | CSV cutting-list export | **Yes** | `PlanCsvTest` against the recorded 12 m result | 5 tests: header, one row per bar, quoting, formula-injection guard, empty plan |
+| Excel workbook (a real spreadsheet application can open it) | **Yes** | the file built by `tools/export.php` was opened with **openpyxl** — an independent reader — for 12 m and 6 m | 3 sheets, 23 bars / 1 104 painted strip cells (12 m) and 52 bars / 2 496 (6 m); `zipfile.testzip()` clean; numbers match the verified plan |
+| The 1-D drawing maths (segments, colours, order, overflow) | **Yes** | `resources/lib/layout.ts` compiled with `tsc` and executed in Node against the recorded engine bars | 23 bars: no segment overflow, colour = cut length, remainder class correct, order preserved |
+| How the drawings *look* | **No** | no browser in the sandbox | open `/app/plans`, compare against the workbook |
 | The same chain through a real child process | **No** | wasm PHP has no `proc_open` | your PC: `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` |
 | Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
 | `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
-| PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 66 files | |
+| PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 76 files | |
 | PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | not on the import path any more (ADR-0009); only reports will need it |
 | Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
 | Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
-| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 215 kB JS / 65 kB gzip + 32 kB CSS | `npm run build` in `scripts\test.ps1` |
+| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 219 kB JS / 66 kB gzip + 34 kB CSS | `npm run build` in `scripts\test.ps1` |
 | How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/`, `/app/uploads`, `/app/optimisations`, `/app/plans`; report layout issues |
 | Composer / PHPUnit | **No** | Composer not installed in sandbox | your PC: `setup.ps1` |
 | PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
@@ -124,7 +129,7 @@ it. When you do, this table is updated with the date and the command output.
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
 | P0-04d | Import your workbook at `/app/uploads`, run 12 m, then open the plan and print it — report what is wrong (numbers *and* layout) | user |
-| P3-08 | XLSX + PDF exports (P3-03, P3-04) and the pattern diagram (P3-02) | agent |
+| P3-08 | PDF export (P3-04) and the patterns sheet (P3-10) | agent |
 | P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
@@ -150,8 +155,9 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 166 tests, 693 assertions, ~0.7 s (wasm) | < 2 s | 30 s |
-| Front-end bundle | 215 kB JS (65 kB gzip) + 32 kB CSS | < 250 kB JS | 500 kB |
+| PHP unit suite | 181 tests, 1 031 assertions, ~1.0 s (wasm) | < 2 s | 30 s |
+| Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
+| Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
@@ -174,6 +180,32 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — 1-D bar drawings and a real Excel workbook
+- Did: **drawings.** `resources/lib/layout.ts` turns a verified `pieces_mm`
+  array into trim / piece / kerf / remainder segments with one colour per cut
+  length (twelve-entry palette, mirrored in PHP); `BarLine.tsx` draws them as
+  percentage-width DOM segments (exact to the pixel, tooltips, prints cleanly).
+  The plan screen now shows a colour key, a stack of up to 16 bars per diameter
+  and the same drawing beside every row of the cutting list. **Excel.** A
+  dependency-free .xlsx writer: `Zip` (stored entries, `pack`/`crc32`),
+  `Xlsx`/`Sheet` (inline strings, merges, fills, borders, column widths, frozen
+  headers, print setup), `StyleBook` (de-duplicated fonts/fills/borders/number
+  formats), `Palette`, and `CuttingPlanWorkbook` with three sheets — Summary,
+  Cutting plan (one row per stock bar plus the bar painted in 48 cells), Offcuts.
+  Route `GET /api/optimisations/{id}/export.xlsx`; `tools/export.php` renders it
+  without a browser; `tools/export_check.py` opens it with openpyxl.
+- Verified: PHP **181 tests / 1 031 assertions / 0 failures** (wasm 8.3.11), all
+  76 PHP files parse; `tsc --noEmit` clean; `vite build` 219 kB JS (66 kB gzip) +
+  34 kB CSS; `check_frontend`/`check_docs` clean. The exported workbook was
+  opened by **openpyxl**: 3 sheets, 23 bars and 1 104 painted strip cells for
+  12 m (52 bars / 2 496 cells at 6 m), `zipfile.testzip()` clean, and the summary
+  reproduces 23 bars / 94.63 % / 284.3 kg. The drawing maths was executed in Node
+  against all 23 recorded bars: no overflow, colours and order correct.
+- Not verified: how the drawings look in a real browser; LibreOffice reading the
+  workbook (openpyxl is the independent check); a Foreman's opinion, which is the
+  only test that counts.
+- Next: you open `/app/plans`, then the workbook, and say what is unreadable.
 
 ### 2026-12-28 — agent — the app now does the work: upload → optimise → plan
 - Did: the HTTP path behind the screens. `app/Storage/FileStore.php` (one
