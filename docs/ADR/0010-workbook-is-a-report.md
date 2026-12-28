@@ -68,6 +68,16 @@ The writer grew three things to make this possible, all of them generic:
 colour for cut marks), and `Sheet` gained `printSetup()`, `defaultTab()` and
 `zoom()`. Nothing customer-specific lives in the writer.
 
+## What it looks like
+
+Both images are approximations painted by `tools/render_workbook.py` from the
+12 m fixture — close enough to judge hierarchy and colour, not a substitute for
+opening the file in Excel.
+
+![Summary sheet: ink banner, answer line, four KPI figures, then named sections](../images/workbook-summary.png)
+
+![Cutting plan: one row per bar, each drawn to scale with a white cut mark between pieces](../images/workbook-cutting-plan.png)
+
 ## Consequences
 
 * The workbook is judged by looking at it, and this sandbox has no Excel and no
