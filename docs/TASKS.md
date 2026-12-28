@@ -18,10 +18,10 @@ These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P0-01 | Clone the repo on Windows and run the doctor | `scripts\doctor.ps1` prints `All required tools found.` (exit 0) | S | — | todo |
-| P0-02 | Install dependencies | `scripts\setup.ps1` prints `Environment ready.`; `.env` contains the venv `PYTHON_BIN`; `ortools 9.15.6755` reported | S | P0-01 | todo |
-| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, smoke, python unittest, engine probe, migrations, validation, docs) | S | P0-02 | todo |
-| P0-04 | Confirm the app boots | `/` returns the setup-ok JSON; `/api/health` returns `"status":"ok"` with database and engine both ok | S | P0-02 | todo |
+| P0-01 | Clone the repo on Windows and run the doctor | `scripts\doctor.ps1` prints `All required tools found.` (exit 0) | S | — | **done** — Windows doctor passed after fixing Composer stderr version detection |
+| P0-02 | Install dependencies | `scripts\setup.ps1` prints `Environment ready.`; `.env` contains the venv `PYTHON_BIN`; `ortools 9.15.6755` reported | S | P0-01 | **blocked** — setup reached Environment ready and OR-Tools is available, but Composer package downloads timed out; pip's optional pip self-upgrade also timed out |
+| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, smoke, python unittest, engine probe, migrations, validation, docs) | S | P0-02 | **done** — full Windows suite passed: 187 PHP tests, 31 Python tests, 120 exact-MIP trials, frontend, pipeline, migrations and docs |
+| P0-04 | Confirm the app boots | `/` returns the setup-ok JSON; `/api/health` returns `"status":"ok"` with database and engine both ok | S | P0-02 | **done** — `/` and `/api/health` return HTTP 200; engine and MariaDB report ok |
 | P0-05 | Report failures back | Every failure pasted with the exact command and full output; agent adds a regression test before fixing | S | P0-03 | todo |
 | P0-06 | Confirm platform details | PHP version, MariaDB/MySQL version and whether XAMPP/standalone is used, recorded in `STATUS.md` §7 | S | P0-01 | **done** — PHP 8.2.4, MariaDB 10.4.28, root `M:\Axumatic Rebarcut` |
 | P0-07 | Collect 3–5 real BBS files | Anonymised files in `tests/fixtures/` with a note on the format each represents | S | user | blocked |

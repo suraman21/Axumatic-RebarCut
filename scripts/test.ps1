@@ -37,8 +37,16 @@ function Invoke-Suite {
         $script:results += [pscustomobject]@{ Suite = $Name; Status = 'SKIP'; Detail = 'tool not found' }
         return
     }
-    $output = & $Exe @Arguments 2>&1 | Out-String
-    $code = $LASTEXITCODE
+    $previousPreference = $ErrorActionPreference
+    try {
+        # Native tools may write expected diagnostics to stderr while exiting
+        # successfully. Capture that output and use the exit code as the result.
+        $ErrorActionPreference = 'Continue'
+        $output = & $Exe @Arguments 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
     if ($code -eq 0) {
         $script:results += [pscustomobject]@{ Suite = $Name; Status = 'PASS'; Detail = $Expect }
         Write-Host $output

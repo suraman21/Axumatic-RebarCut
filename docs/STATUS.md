@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** open a plan at `/app/plans`, press **PDF** and print it — page 1 is the answer and the figures, pages 2+ are every bar with its drawing — and tell us what a foreman would complain about
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** open a plan at `/app/plans`, press **PDF** and print it — page 1 is the answer and the figures, pages 2+ are every bar with its drawing — and tell us what a foreman would complain about; provide 3–5 additional anonymised BBS files when available
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -15,7 +15,7 @@ deferred verification task before deployment.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — local environment | **in progress**: code and scripts written; user must run them on Windows | `scripts\doctor.ps1` and `scripts\test.ps1` pass on the user's PC |
+| 0 — local environment | **verified on Windows**: doctor and full test suite pass; Composer downloads remain blocked by network timeouts | `scripts\doctor.ps1`, `scripts\test.ps1`, and `/api/health` pass |
 | 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → preview → mapping form` implemented; only your file has been read) |
 | 2 — optimiser integration | **built, awaiting your run** | 20 schedules end-to-end locally, zero failed jobs, labels verified (`POST /api/optimisations` implemented; real `proc_open` still unverified here) |
 | 3 — results and exports | **in progress** | results screen, 1-D bar drawings, cutting list, browser printing, CSV, XLSX **and PDF** built |
@@ -181,7 +181,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 ---
 
-## 8. Open questions
+## 8. Decisions and open questions
 
 1. ~~Report layout: page per bar or page per pattern type?~~ Answered: **neither** — one
    continuous numbered bar list, one block per bar, never split across a page
@@ -234,6 +234,19 @@ Newest first. One entry per session; facts and file paths.
   a native-PHP timing, and Dompdf — deliberately not used (ADR-0016).
 - Next: the user prints one plan from `/app/plans`; then P3-09 (plans into the
   MariaDB tables) or P0-07 (more real schedules).
+
+### 2026-12-28 — Windows setup and runtime verification
+
+- On the previous checkout (`3e3cc3b`), `scripts\doctor.ps1` passed after fixing
+  Composer version detection when its batch launcher writes version text to stderr.
+- `scripts\setup.ps1` reached Environment ready, but Composer downloads and pip's
+  optional self-upgrade timed out. Existing OR-Tools/openpyxl packages remained usable.
+- `scripts\test.ps1` passed: 187 PHP tests, 31 Python tests, 120 exact-MIP trials,
+  frontend checks/build, engine probe, pipeline, migrations and docs. `/` and
+  `/api/health` returned HTTP 200; MariaDB 10.4.28 and Python/OR-Tools were healthy.
+- `php tools\export.php --out plan.xlsx` generated a workbook verified by
+  `tools\export_check.py` with openpyxl. Visual inspection in Excel was interrupted.
+- One real BBS fixture is available; P0-07 remains blocked pending more examples.
 
 ### 2026-12-28 — agent — the reader measured at the size a building actually is
 - Did: **a schedule generator** — `tools/gen_schedule.py` writes 500–10 000 rows in

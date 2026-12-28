@@ -55,10 +55,16 @@ function Get-ToolVersion {
         [Parameter(Mandatory)][string[]] $Arguments,
         [string] $Pattern = '(\d+\.\d+(?:\.\d+)?)'
     )
+    $previousPreference = $ErrorActionPreference
     try {
+        # Some Windows launchers (notably Composer's .bat shim) print version
+        # details to stderr. Keep those lines available for parsing instead of
+        # letting Stop turn an otherwise successful version check into failure.
+        $ErrorActionPreference = 'Continue'
         $output = & $Path @Arguments 2>&1 | Out-String
         if ($output -match $Pattern) { return $Matches[1] }
     } catch { }
+    finally { $ErrorActionPreference = $previousPreference }
     return $null
 }
 

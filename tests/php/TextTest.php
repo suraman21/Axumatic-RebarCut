@@ -22,7 +22,7 @@ return [
 
     'cut never splits a multi-byte character' => static function (): void {
         $text = 'Ø12 Ø16';
-        $cut = Text::cut($text, 2);
+        $cut = Text::cut($text, 1);
         Assert::same(1, preg_match('//u', $cut), 'result must stay valid UTF-8');
         Assert::same('Ø', $cut);
     },

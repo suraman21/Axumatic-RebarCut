@@ -29,7 +29,7 @@ use App\Support\Config;
 use App\Support\Database;
 use App\Support\Env;
 
-require __DIR__ . '/../bootstrap/autoload.php';
+require_once __DIR__ . '/../bootstrap/autoload.php';
 
 // PHP's built-in server (scripts/serve.ps1) sends everything here; let it serve
 // real files (css, js, images) itself.
