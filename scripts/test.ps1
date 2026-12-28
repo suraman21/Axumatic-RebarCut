@@ -14,7 +14,8 @@
 [CmdletBinding()]
 param(
     [switch] $Quick,        # fewer validation trials
-    [switch] $SkipDatabase  # no database yet: skip the migration status check
+    [switch] $SkipDatabase, # no database yet: skip the migration status check
+    [switch] $SkipFrontend  # skip the TypeScript + bundle check
 )
 
 . "$PSScriptRoot\_common.ps1"
@@ -55,6 +56,19 @@ try {
 
     Write-Host "==> PHP front-controller smoke test" -ForegroundColor Cyan
     Invoke-Suite -Name 'php smoke (tests/php/smoke.php)' -Exe $php -Arguments @('tests\php\smoke.php') -Expect 'PASS'
+
+    Write-Host "==> Front end (TypeScript + bundle)" -ForegroundColor Cyan
+    $npm = Resolve-Tool -Name 'npm' -EnvVar 'NPM_BIN'
+    if ($SkipFrontend) {
+        $script:results += [pscustomobject]@{ Suite = 'front end (npm run build)'; Status = 'SKIP'; Detail = '-SkipFrontend' }
+    } elseif (-not $npm) {
+        $script:results += [pscustomobject]@{ Suite = 'front end (npm run build)'; Status = 'SKIP'; Detail = 'npm not installed' }
+    } else {
+        Invoke-Suite -Name 'front end (npm run build)' -Exe $npm -Arguments @('run', 'build') -Expect 'public/assets built'
+
+        Write-Host "==> Front-end consistency (classes, tokens)" -ForegroundColor Cyan
+        Invoke-Suite -Name 'check_frontend.py' -Exe $venvPython -Arguments @('tools\check_frontend.py') -Expect '0 problem(s)'
+    }
 
     Write-Host "==> Python solver tests" -ForegroundColor Cyan
     Invoke-Suite -Name 'python unittest (solver + probe)' -Exe $venvPython -Arguments @('-m', 'unittest', 'discover', '-s', 'tests') -Expect '13 tests'

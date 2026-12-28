@@ -114,8 +114,21 @@ if ($SkipNode) {
     Push-Location $script:RepoRoot
     try {
         & $npm install --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { Write-Warn2 "npm install failed - run it manually to see the error" }
-        else { Write-Ok "node         packages installed" }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warn2 "npm install failed - run it manually to see the error"
+        } else {
+            Write-Ok "node         packages installed"
+            # The bundle is generated (public/assets is git-ignored), so without
+            # this step the app serves the "front end not built" page.
+            Write-Step "Building the interface"
+            & $npm run build
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warn2 "front end  build failed - the API still works, the UI will not"
+                Write-Host "  Run alone to see the error:  npm run build" -ForegroundColor DarkGray
+            } else {
+                Write-Ok "front end  public\assets\ built"
+            }
+        }
     } finally { Pop-Location }
 }
 

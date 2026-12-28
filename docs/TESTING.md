@@ -22,8 +22,10 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 75 tests / 255 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 80 tests / 271 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
+| Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
+| Front-end consistency | `python3 tools/check_frontend.py` | 134 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
 | Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 13 tests | solver invariants or the health-probe contract broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
@@ -41,6 +43,9 @@ Notes that matter when reading a failure:
 * The engine probe is tested on its **failing** path too (a Python without
   OR-Tools must print `"ok":false` and exit 1) — that is the exact symptom of
   `PYTHON_BIN` pointing at the wrong interpreter.
+* The front end is type-checked, not screenshot-tested. Nothing in the pipeline
+  can tell you a button looks wrong; that check is human and happens on `/` and
+  `/app` before a release.
 
 ## 1. Levels
 

@@ -56,7 +56,7 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 75 tests / 255 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 80 tests / 271 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
@@ -65,6 +65,10 @@ are separate risks and both are documented.
 | **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
 | **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
 | **Python tests: 13** (solver 8 + health probe 5) | `tests/test_health_probe.py` |
+| **SaaS front end**: product page (hero with a drawn cutting plan, capabilities, measured benchmarks, plans, FAQ) and workspace shell (sidebar, KPIs, live system status, honest empty states) | `resources/` — React 18 + TypeScript + Vite |
+| **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
+| **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
+| **HTML delivery**: `/`, `/app`, `/app/{section}` serve the bundle; unbuilt bundle ⇒ readable instruction page, not a blank screen; `no-store` HTML + immutable hashed assets | `app/Http/Html.php`, `public/index.php`, `public/.htaccess` |
 
 Commits: `711bea9` (engine), `8654393` (documentation system), plus the
 local-development commit.
@@ -80,14 +84,16 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 75 tests / 255 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 80 tests / 271 assertions, 0 failures |
 | Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
 | `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
 | PHP syntax of all files | **Yes** | parser pass over every file | |
 | PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | your PC: `scripts\test.ps1` |
 | Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
 | Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
-| Composer / npm / Vite | **No** | not installed in sandbox | your PC: `setup.ps1` |
+| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 183 kB JS / 58 kB gzip | `npm run build` in `scripts\test.ps1` |
+| How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/` and `/app`, report layout issues |
+| Composer / PHPUnit | **No** | Composer not installed in sandbox | your PC: `setup.ps1` |
 | PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
 | Everything hosting-related | **No** | no server | Phase 5 |
 
@@ -105,6 +111,7 @@ it. When you do, this table is updated with the date and the command output.
 | P0-03 | Run `scripts\test.ps1`, report the suite table | user |
 | P0-04 | Open `/api/health`, confirm `"status":"ok"` with `engine.executed: true` and `database.ok: true` | user |
 | P0-04b | Run `php tools\migrate.php` and paste the output — first real test of the schema | user |
+| P0-04c | Open `/` and `/app`, report anything that looks wrong (spacing, contrast, mobile) — the agent cannot see a rendered page | user |
 | P0-05 | Report any failures; agent fixes and adds a regression test | both |
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
@@ -132,7 +139,8 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 75 tests, 255 assertions, ~190 ms (wasm) | < 2 s | 30 s |
+| PHP unit suite | 80 tests, 271 assertions, ~190 ms (wasm) | < 2 s | 30 s |
+| Front-end bundle | 183 kB JS (58 kB gzip) + 24 kB CSS | < 250 kB JS | 500 kB |
 | Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
@@ -155,6 +163,29 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — SaaS front end (product page + workspace)
+- Did: `resources/` React 18 + TypeScript + Vite: design-token stylesheet
+  (`styles/app.css`), product page (`pages/Landing.tsx` — hero with a cutting
+  plan drawn from the benchmark instance, capabilities, measured benchmarks,
+  plans, FAQ, honest "live vs in build" panel), workspace shell
+  (`pages/Workspace.tsx` — sidebar, KPIs, live system status from
+  `/api/health`, empty states that say what is missing), typed API client,
+  history router, icon set. `package.json`, `vite.config.ts`, `tsconfig.json`
+  (strict). `app/Http/Html.php` serves the bundle for `/`, `/app`,
+  `/app/{section}` and shows an instruction page when the bundle is missing;
+  `/api` now carries the endpoint index that used to live at `/`.
+  `public/.htaccess` (rewrite + immutable asset caching). `setup.ps1` builds the
+  bundle; `test.ps1` gained a `npm run build` suite; docs updated.
+- Verified: `tsc --noEmit` clean; `tools/check_frontend.py` clean (and proven
+  to fail on an injected typo); `vite build` produces 183 kB JS (58 kB gzip)
+  + 24 kB CSS; PHP suite **80 tests / 271 assertions / 0 failures** in wasm PHP
+  8.4.1; smoke test now also asserts `GET /` is an HTML document; all HTML
+  delivery paths unit-tested (built / unbuilt / empty bundle / escaped reason).
+- Not verified: how any of it *looks* — the sandbox has no browser. The user
+  reviews `/` and `/app` and reports layout problems.
+- Next: user reviews the UI; then BBS import (P1-03 … P1-09) so the empty states
+  have data.
 
 ### 2026-12-28 — agent — process layer, health probe, schema, migration runner
 - User reported a working local stack: PHP **8.2.4**, MariaDB **10.4.28**, venv

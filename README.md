@@ -61,24 +61,35 @@ Copy-Item .env.example .env
 notepad .env                              # DB credentials
 
 powershell -ExecutionPolicy Bypass -File scripts\doctor.ps1   # tools + PHP extensions
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1    # venv, composer, npm, database
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1    # venv, composer, npm build, database, migrations
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1     # all suites
 powershell -ExecutionPolicy Bypass -File scripts\serve.ps1    # http://127.0.0.1:8080
 ```
 
-Then open `http://127.0.0.1:8080/api/health` — it reports exactly what is
-missing instead of failing silently.
+Then open `http://127.0.0.1:8080/` for the product page and
+`http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`
+reports exactly what is missing instead of failing silently.
 
-Requirements: PHP 8.2/8.3 with mbstring, zip, dom, gd, fileinfo, pdo_mysql ·
-Python 3.12 (3.11–3.13) · Node 20/22 LTS · MariaDB 11.4 or MySQL 8 ·
-Composer 2.7+. No Docker.
+The interface is React 18 + TypeScript, built by Vite into `public/assets/`
+(generated, never committed). PHP serves the same bundle for `/` and `/app/*`, so
+a deep link or a refresh works on shared hosting without a Node runtime:
+
+```powershell
+npm install            # once
+npm run build          # public/assets/, hashed filenames
+npm run dev            # Vite on :5173, proxies /api to PHP on :8080
+```
+
+Requirements: PHP 8.2+ with mbstring, zip, dom, gd, fileinfo, pdo_mysql ·
+Python 3.12 (3.11–3.13) · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
+MySQL 8 · Composer 2.7+. No Docker.
 
 ## Quick start — engine only (any OS)
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --only-binary=:all: -r requirements.txt
-.venv/bin/python -m unittest discover -s tests -v          # 8 tests
+.venv/bin/python -m unittest discover -s tests -v          # 13 tests
 .venv/bin/python tools/validate.py --trials 200 --seed 11  # vs exact MIPs
 .venv/bin/python tools/benchmark.py --instances M,L --repeat 1
 .venv/bin/python -m optimizer.cli --job examples/job-example.json --out result.json

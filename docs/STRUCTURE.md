@@ -17,10 +17,18 @@ rebar/
 ├── scripts/                      Windows tooling (PowerShell)
 │   ├── _common.ps1  doctor.ps1  setup.ps1  serve.ps1  test.ps1
 ├── public/                       the ONLY web-served directory
-│   ├── index.php                 front controller
+│   ├── index.php                 front controller (HTML for /, /app/*; JSON for /api/*)
+│   ├── .htaccess                 rewrite to index.php, immutable cache for hashed assets
 │   └── assets/                   Vite build output (generated, git-ignored)
-├── resources/                    React + TypeScript source                   (Phase 1)
-│   ├── app/  components/  pages/  api/  styles/  types/
+├── resources/                    React + TypeScript front end (exists, built by npm)
+│   ├── index.html                Vite entry (served at / and /app by PHP)
+│   ├── main.tsx  App.tsx         mount + route switch (marketing vs workspace)
+│   ├── pages/                    Landing.tsx, Workspace.tsx
+│   ├── components/              Icons, Brand, MarketingChrome, PlanPreview, StatusChip
+│   ├── api/client.ts             typed fetch of /api/health
+│   ├── lib/                      tiny history router, useHealth hook
+│   ├── styles/app.css            design tokens + every component style
+│   └── public/favicon.svg        copied to public/assets/ by Vite
 ├── optimizer/                    Python optimisation engine (exists, tested)
 │   ├── __init__.py  solver.py  cli.py
 ├── tools/                        developer and operations tooling (exists)
@@ -46,7 +54,7 @@ rebar/
 │   ├── uploads/  jobs/  results/  logs/
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
-├── package.json                  (Phase 1) React build
+├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
 ├── composer.json                 PhpSpreadsheet, Dompdf, PHPUnit
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig

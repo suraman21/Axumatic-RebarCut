@@ -8,6 +8,7 @@
 declare(strict_types=1);
 
 use App\Http\Health;
+use App\Http\Html;
 use App\Http\Json;
 use App\Http\Router;
 use App\Process\ProcessException;
@@ -90,13 +91,21 @@ $router->get('/api/error-catalog', static function (): array {
     return Json::success($catalog);
 });
 
-$router->get('/', static function (): array {
+// The API index moved off `/` when the interface landed: `/` is the product
+// page, `/api` lists the machine-readable endpoints, and the workspace lives at
+// `/app` — all four served by the same built bundle below.
+$router->get('/api', static function (): array {
     return Json::raw([
         'status' => 'ok',
-        'message' => 'Axumatic RebarCut — setup ok. See /api/health.',
+        'message' => 'Axumatic RebarCut API. The interface is at /.',
         'endpoints' => ['/api/health', '/api/error-catalog'],
     ]);
 });
+
+$publicDir = APP_BASE_PATH . '/public';
+$router->get('/', static fn (): array => Html::spa($publicDir));
+$router->get('/app', static fn (): array => Html::spa($publicDir));
+$router->get('/app/{section}', static fn (): array => Html::spa($publicDir));
 
 $match = $router->resolve($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 

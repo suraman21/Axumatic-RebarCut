@@ -1,0 +1,33 @@
+# Apache / cPanel configuration.
+#
+# The document root must be this folder (public/), never the repository root —
+# .env, storage/ and database/ live outside it on purpose.
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # The hashed bundle, the favicon and anything else that exists on disk is
+    # served by Apache directly: no PHP process for a cached .js file.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Everything else (/ , /app , /app/optimisations , /api/health) goes through
+    # the front controller, which decides between HTML and JSON.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    # Bundle names contain a content hash, so they can be cached forever. The
+    # HTML is sent with `Cache-Control: no-store` by App\Http\Html instead, which
+    # is what makes a new deployment visible immediately.
+    <FilesMatch "^index-[A-Za-z0-9_-]+\.(js|css)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# No directory listings anywhere in the document root.
+Options -Indexes

@@ -42,7 +42,8 @@ These tasks belong to the user; the agent cannot touch their machine.
 | P1-07 | Value normalisation | Handles `mm` vs `m`, `1,234.56` vs `1.234,56`, trailing units in text, empty cells; every coercion has a unit test | M | P1-06 | todo |
 | P1-08 | Row validation report | Returns counts (valid/warning/error/excluded) and per-row messages; nothing dropped silently; duplicates and implausible lengths flagged | M | P1-07 | todo |
 | P1-09 | Mapping endpoints | `POST /api/uploads/{id}/mapping` creates an immutable version and returns the report; `GET …/preview` re-reads it | M | P1-08 | todo |
-| P1-10 | React: upload + mapping UI | Upload with progress; sheet picker; header row picker; per-column override with confidence highlight; validation grid | L | P1-09 | todo |
+| P1-10 | React: upload + mapping UI | Upload with progress; sheet picker; header row picker; per-column override with confidence highlight; validation grid | L | P1-09 | **doing** — shell + landing done, form screens wait for P1-09 |
+| P1-14 | Product page + workspace shell | Modern, responsive interface: product page (hero, capabilities, measured benchmarks, plans, FAQ), workspace (sidebar, KPIs, live system status from `/api/health`, honest empty states); `npm run build` clean; served by PHP at `/` and `/app` | M | P1-01 | **done** |
 | P1-11 | Import test suite | Golden files: fixture → expected normalised JSON, byte-compared | M | P1-08, P0-07 | todo |
 | P1-12 | Parse performance check | 2,000-row `.xlsx` and `.xls` parse timing recorded in the parse budget table | S | P1-04 | todo |
 | P1-13 | Import regression corpus | Every real file that broke the importer becomes a permanent fixture + test | S | P0-07 | todo |
