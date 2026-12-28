@@ -33,6 +33,8 @@ final class Xlsx
     public function sheet(string $name, array $options = []): Sheet
     {
         $sheet = new Sheet($this->styles, $name, (int) ($options['rows'] ?? 0), (int) ($options['cols'] ?? 0));
+        // The first sheet is the one Excel shows when the file opens.
+        $sheet->defaultTab($this->sheets === []);
         $this->sheets[] = $sheet;
         return $sheet;
     }

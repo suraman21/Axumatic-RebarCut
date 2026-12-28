@@ -82,17 +82,56 @@ def main() -> int:
     if book.sheetnames != expected_sheets:
         fail(f"sheets are {book.sheetnames}, expected {expected_sheets}")
 
+    # The Summary is a report, so the checks read it like one: banner, answer,
+    # four KPI cards, then the fact block under them.
     summary = book["Summary"]
-    facts = {}
-    for row in summary.iter_rows(min_row=1, max_row=20, max_col=2, values_only=True):
-        if row[0] and row[1] is not None:
-            facts[str(row[0])] = row[1]
+    if summary["A1"].value != "AXUMATIC REBARCUT":
+        fail(f"the summary is missing its banner kicker (A1 = {summary['A1'].value!r})")
+    if summary["A2"].value != "Cutting plan":
+        fail(f"the summary title is {summary['A2'].value!r}, expected 'Cutting plan'")
+    answer = str(summary["A4"].value or "")
+    if "bars of" not in answer:
+        fail(f"the answer line is missing or unreadable: {answer!r}")
 
-    for label in ("Schedule", "Bars to buy", "Pieces", "Steel utilisation", "Optimality"):
+    cards = {}
+    for label_column, value_column in (("A", "A"), ("C", "C"), ("E", "E"), ("G", "G")):
+        label = summary[f"{label_column}6"].value
+        value = summary[f"{value_column}7"].value
+        if not label or value is None:
+            fail(f"the KPI card at {label_column}6 is empty")
+        cards[str(label)] = value
+
+    for label in ("Bars to buy", "Steel utilisation", "Reusable offcut", "Nominal mass"):
+        if label not in cards:
+            fail(f"the summary is missing the '{label}' card")
+    if not isinstance(cards["Bars to buy"], int) or cards["Bars to buy"] < 1:
+        fail(f"bars to buy is {cards['Bars to buy']!r}, expected a positive integer")
+    if not 0 < float(cards["Steel utilisation"]) <= 1:
+        fail(f"utilisation is {cards['Steel utilisation']!r}, expected a share between 0 and 1")
+
+    facts = {}
+    for row in summary.iter_rows(min_row=11, max_row=16, min_col=2, max_col=3, values_only=True):
+        if row[0]:
+            facts[str(row[0])] = row[1]
+    for label in ("Schedule file", "Plan id", "Cutting rules", "Optimality"):
         if label not in facts:
             fail(f"the summary is missing '{label}'")
 
+    # A report, not a spreadsheet: no filter arrows, no gridlines, named sections.
+    headings = {str(cell.value) for row in summary.iter_rows(min_row=1, max_row=summary.max_row, max_col=1) for cell in row}
+    for heading in ("THE ORDER", "BY DIAMETER", "WHERE THE STEEL GOES", "COLOUR KEY"):
+        if heading not in headings:
+            fail(f"the summary is missing the '{heading}' section")
+    for sheet in book:
+        if sheet.auto_filter.ref:
+            fail(f"{sheet.title} carries an autofilter, which is what made the old export unreadable")
+        if sheet.sheet_view.showGridLines:
+            fail(f"{sheet.title} shows gridlines")
+
     plan = book["Cutting plan"]
+    if plan.page_setup.orientation != "landscape":
+        fail(f"the cutting plan prints {plan.page_setup.orientation}, expected landscape")
+
     bars = 0
     strip_cells = 0
     for row in plan.iter_rows(min_row=1, max_row=plan.max_row, min_col=1, max_col=54):
@@ -106,12 +145,13 @@ def main() -> int:
         fail("the drawn bar strips are missing or empty")
 
     offcuts = book["Offcuts"]
-    if "Offcuts and scrap" != str(offcuts["A1"].value):
-        fail("the offcut sheet has lost its title")
+    if offcuts["A2"].value != "Offcuts and scrap":
+        fail(f"the offcut sheet has lost its title (A2 = {offcuts['A2'].value!r})")
 
     print(f"ok    {len(book.sheetnames)} sheets, {bars} stock bars drawn, {strip_cells} coloured strip cells")
-    print(f"ok    summary: {facts.get('Answer', facts.get('Schedule'))}")
-    print(f"ok    bars to buy: {facts.get('Bars to buy')} · utilisation {facts.get('Steel utilisation')}")
+    print(f"ok    answer: {answer}")
+    print(f"ok    bars to buy: {cards['Bars to buy']} · utilisation {cards['Steel utilisation']:.1%}")
+    print(f"ok    reusable offcut: {cards['Reusable offcut']} m · mass {cards['Nominal mass']} kg")
 
     if temporary is not None:
         Path(temporary.name).unlink(missing_ok=True)

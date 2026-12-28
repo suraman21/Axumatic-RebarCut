@@ -49,6 +49,7 @@ creating it.
 | [0007](ADR/0007-no-cad-dxf-in-mvp.md) | No CAD/DXF in the MVP |
 | [0008](ADR/0008-php-parses-once-python-solves-only.md) | ~~PHP parses once; Python only solves~~ (superseded by 0009) |
 | [0009](ADR/0009-python-reads-the-workbook.md) | The Python side reads the workbook; PHP still decides what is true |
+| [0010](ADR/0010-workbook-is-a-report.md) | The Excel export is a designed report, not a printed grid |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 
