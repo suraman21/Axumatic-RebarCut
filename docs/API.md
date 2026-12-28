@@ -246,10 +246,13 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
       "utilisation_pct": 94.63,
       "waste_pct": 1.12,
       "weight_kg": 284.3,
+      "stock_weight_kg": 303.4,
       "reusable_offcut_mm": 10900,
       "scrap_mm": 2940,
       "answer": "104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used",
       "optimality": ["PROVEN_OPTIMAL"],
+      "verification": { "calculation": "checked", "optimisation": "proven",
+                        "engineering_input": "not_checked" },
       "params": { "stock_len_mm": 12000, "kerf_mm": 5, "trim_mm": 20,
                   "min_reusable_offcut_mm": 1000, "sheet_index": 0,
                   "default_grade": "B500BWR", "length_unit": "mm" },
@@ -267,13 +270,14 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
           "scrap_mm": 2940, "total_consumption_mm": 192000,
           "utilisation_pct": 96.77, "waste_pct": 1.9,
           "lower_bound_bars": 16, "optimality": "PROVEN_OPTIMAL", "gap_pct": 0.0,
-          "weight_kg": 165.1 }
+          "weight_kg": 165.2, "stock_weight_kg": 170.7 }
       ],
       "totals": { "bars_needed": 23, "pieces": 104, "useful_mm": 261180,
                   "kerf_loss_mm": 520, "trim_loss_mm": 460,
                   "reusable_offcut_mm": 10900, "reusable_offcuts": 5,
                   "scrap_mm": 2940, "total_consumption_mm": 276000,
-                  "utilisation_pct": 94.63, "waste_pct": 1.12, "weight_kg": 284.3 },
+                  "utilisation_pct": 94.63, "waste_pct": 1.12,
+                  "weight_kg": 284.3, "stock_weight_kg": 303.4 },
       "fingerprint": "sha256:…"
     }
   }
@@ -291,6 +295,19 @@ stored, and the API refuses the plan (`E3004`) when any invariant fails:
 
 `fingerprint` is the job fingerprint (`sha256` of the canonical job JSON), so the
 same request twice is visibly the same job.
+
+**Two masses, two meanings.** `weight_kg` is the mass of the **pieces** (the
+lengths actually cut). `stock_weight_kg` is the mass of the **bars bought** —
+`bars × stock_len_mm × d²/162 kg per metre` — and is always larger; the
+difference is the offcut and scrap already in the totals. Nominal mass, not a
+weighbridge ticket.
+
+**`verification` keeps three claims apart** (ADR-0011). `calculation` is
+`"checked"` when every bar re-derived from its cut list; `optimisation` is
+`"proven"` only when every diameter carries `PROVEN_OPTIMAL`, otherwise
+`"best_found"`; `engineering_input` is `"not_checked"` — the cut lengths come
+from the schedule as given, and bending allowances, bar shapes and the
+kerf/trim are not something this service can verify.
 
 ### 2.5 `GET /api/optimisations` and `GET /api/optimisations/{id}`
 
@@ -344,7 +361,7 @@ There is no autofilter and no gridlines.
 
 | Sheet | What it is for |
 |---|---|
-| `Summary` | Banner, the answer, four KPI figures (bars to buy, utilisation, reusable offcut, mass), then `THE ORDER` (facts and cutting rules), `BY DIAMETER`, `WHERE THE STEEL GOES` (the four-category waste breakdown with shares of the steel bought), `COLOUR KEY`, and `CHECKED BEFORE IT WAS STORED` (three checkable verification lines) |
+| `Summary` | Banner, the answer, four KPI figures (bars to buy, utilisation, reusable offcut, **steel bought** in kg), then `THE ORDER` (facts and cutting rules), `BY DIAMETER`, `WHERE THE STEEL GOES` (the four-category waste breakdown with shares of the steel bought), `MATERIAL MASS` (pieces vs bought vs left over, per diameter, at d²/162 kg/m), `COLOUR KEY`, and `WHAT IS VERIFIED — AND WHAT IS NOT` (calculation / optimisation / engineering input) |
 | `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen, with a white cut mark wherever one piece ends |
 | `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 

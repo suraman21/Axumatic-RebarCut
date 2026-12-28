@@ -83,6 +83,7 @@ final class ResultValidator
             'scrap_mm' => 0,
             'total_consumption_mm' => 0,
             'weight_kg' => 0.0,
+            'stock_weight_kg' => 0.0,
         ];
 
         foreach (array_values($jobGroups) as $jobGroup) {
@@ -112,6 +113,7 @@ final class ResultValidator
                 $totals[$field] += (int) $summary[$field];
             }
             $totals['weight_kg'] += (float) $summary['weight_kg'];
+            $totals['stock_weight_kg'] += (float) $summary['stock_weight_kg'];
         }
 
         if ($totals['total_consumption_mm'] !== $totals['bars_needed'] * $stock) {
@@ -129,6 +131,7 @@ final class ResultValidator
             )
             : 0.0;
         $totals['weight_kg'] = round($totals['weight_kg'], 1);
+        $totals['stock_weight_kg'] = round($totals['stock_weight_kg'], 1);
 
         $this->assertEngineTotals($result['totals'] ?? null, $totals);
 
@@ -297,6 +300,7 @@ final class ResultValidator
             'optimality' => $optimality,
             'gap_pct' => $barsUsed > 0 ? round(($barsUsed - $lowerBound) / $barsUsed * 100, 2) : 0.0,
             'weight_kg' => round(PlanSummary::weightKg($diameter, $useful), 1),
+            'stock_weight_kg' => round(PlanSummary::weightKg($diameter, $barsUsed * $stock), 1),
         ];
     }
 

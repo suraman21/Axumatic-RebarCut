@@ -9,6 +9,7 @@ use App\Import\ImportException;
 use App\Import\ImportPreview;
 use App\Import\RowValidator;
 use App\Job\OptimisationService;
+use App\Job\PlanSummary;
 use App\Storage\FileStore;
 use App\Support\Text;
 
@@ -283,6 +284,7 @@ final class SchedulesApi
             'utilisation_pct' => (float) ($totals['utilisation_pct'] ?? 0),
             'waste_pct' => (float) ($totals['waste_pct'] ?? 0),
             'weight_kg' => (float) ($totals['weight_kg'] ?? 0),
+            'stock_weight_kg' => self::stockWeightKg($summary, $totals, $groups),
             'reusable_offcut_mm' => (int) ($totals['reusable_offcut_mm'] ?? 0),
             'scrap_mm' => (int) ($totals['scrap_mm'] ?? 0),
             'answer' => (string) ($summary['answer'] ?? ''),
@@ -290,6 +292,9 @@ final class SchedulesApi
                 static fn ($group): string => (string) ($group['optimality'] ?? ''),
                 $groups
             ))),
+            // Three levels, kept apart on purpose: a plan can be arithmetically
+            // perfect and still be built on a wrong drawing (see ADR-0011).
+            'verification' => self::verification($groups),
         ];
 
         if (!$full) {
@@ -303,6 +308,58 @@ final class SchedulesApi
         $view['fingerprint'] = (string) ($record['fingerprint'] ?? '');
 
         return $view;
+    }
+
+    /**
+     * Mass of the bars actually bought, not just of the pieces cut out of them.
+     *
+     * The engine records the mass of the pieces; a customer buys the whole bar,
+     * so the two differ by everything left over. Derived here (d²/162 kg per
+     * metre, the conventional nominal mass) so that plans stored before this
+     * field existed still report the right number.
+     *
+     * @param array<string,mixed> $summary
+     * @param array<string,mixed> $totals
+     * @param array<int,mixed> $groups
+     */
+    private static function stockWeightKg(array $summary, array $totals, array $groups): float
+    {
+        if (isset($totals['stock_weight_kg']) && (float) $totals['stock_weight_kg'] > 0) {
+            return (float) $totals['stock_weight_kg'];
+        }
+
+        $stock = (int) ($summary['stock_len_mm'] ?? 0);
+        $total = 0.0;
+        foreach ($groups as $group) {
+            if (!is_array($group)) {
+                continue;
+            }
+            $total += PlanSummary::weightKg((int) ($group['diameter'] ?? 0), (int) ($group['bars_needed'] ?? 0) * $stock);
+        }
+
+        return round($total, 1);
+    }
+
+    /**
+     * @param array<int,mixed> $groups
+     * @return array<string,string>
+     */
+    private static function verification(array $groups): array
+    {
+        $labels = [];
+        foreach ($groups as $group) {
+            if (is_array($group)) {
+                $labels[] = (string) ($group['optimality'] ?? '');
+            }
+        }
+        $proven = $labels !== [] && !array_diff($labels, ['PROVEN_OPTIMAL']);
+
+        return [
+            'calculation' => 'checked',
+            'optimisation' => $proven ? 'proven' : 'best_found',
+            // No amount of arithmetic proves the cut lengths are the right ones.
+            'engineering_input' => 'not_checked',
+        ];
     }
 
     private static function safeFilename(string $name): string

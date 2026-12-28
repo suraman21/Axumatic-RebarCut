@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanDetail, PlanGroup } from '../api/client';
-import { IconDownload } from './Icons';
+import { IconAlert, IconCheck, IconClock, IconDownload } from './Icons';
 import { BarLine, LengthKey } from './BarLine';
 import {
   REUSABLE_COLOUR,
@@ -273,12 +273,14 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           <span className="kpi__hint">{qty(totals.reusable_offcuts)} pieces back into stock</span>
         </div>
         <div className="kpi">
-          <span className="kpi__label">Steel mass</span>
+          <span className="kpi__label">Steel bought</span>
           <span className="kpi__value">
-            {qty(totals.weight_kg)}
+            {qty(plan.stock_weight_kg)}
             <small>kg</small>
           </span>
-          <span className="kpi__hint">Nominal d²/162 kg per metre</span>
+          <span className="kpi__hint">
+            {qty(totals.weight_kg)} kg of it is cut pieces · nominal d²/162
+          </span>
         </div>
       </div>
 
@@ -308,14 +310,51 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
 
       <div className="panel">
         <div className="panel__head">
-          <h2>How this plan was checked</h2>
+          <h2>What is verified — and what is not</h2>
+          <span className="pill" style={{ marginLeft: 'auto' }}>
+            {proven ? 'minimum bar count proven' : 'best list found'}
+          </span>
         </div>
         <div className="panel__body">
+          <div className="checklist">
+            <div className="checklist__item">
+              <span className="checklist__mark">
+                <IconCheck />
+              </span>
+              <span>
+                <strong>Calculation — checked.</strong> Every bar was re-derived from its cut list: the
+                remainder equals stock − trim − cuts − kerf, and pieces + kerf + trim + offcut add up to
+                the bars bought, to the millimetre.
+              </span>
+              <span className="mono muted">checked</span>
+            </div>
+            <div className="checklist__item">
+              <span className="checklist__mark">
+                {proven ? <IconCheck /> : <IconClock />}
+              </span>
+              <span>
+                <strong>Optimisation — {proven ? 'proven.' : 'best found.'}</strong>{' '}
+                {proven
+                  ? 'Each diameter is at its certified minimum bar count, so no shorter cutting list exists for these pieces.'
+                  : 'The search stopped at the best list it found; the certified minimum was not reached for every diameter.'}
+              </span>
+              <span className="mono muted">{proven ? 'proven' : 'best found'}</span>
+            </div>
+            <div className="checklist__item is-todo">
+              <span className="checklist__mark checklist__mark--todo">
+                <IconAlert />
+              </span>
+              <span>
+                <strong>Engineering input — your check.</strong> The cut lengths are taken from your
+                schedule exactly as given. Bending allowances, bar shapes and the kerf/trim entered here
+                are not verified by this tool.
+              </span>
+              <span className="mono muted">your check</span>
+            </div>
+          </div>
           <p className="muted small-note">
-            The result was re-derived from the cutting list before it was stored: each bar&rsquo;s
-            remainder equals stock − trim − cuts − kerf, the waste budget balances to the millimetre,
-            every demanded length was cut and nothing else, and the optimality label matches the
-            certified lower bound. Fingerprint <code>{plan.fingerprint.slice(0, 12)}…</code>
+            Fingerprint <code>{plan.fingerprint.slice(0, 12)}…</code> — the same numbers, the same list,
+            every time you export.
           </p>
         </div>
       </div>

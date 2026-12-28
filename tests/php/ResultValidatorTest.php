@@ -45,6 +45,12 @@ return [
         Assert::true(abs($totals['utilisation_pct'] - 94.63) < 0.01);
         // 185.8 m of Ø12 ≈ 165.2 kg + 75.38 m of Ø16 ≈ 119.1 kg.
         Assert::true(abs($totals['weight_kg'] - 284.3) < 0.2, 'expected ≈ 284.3 kg, got ' . $totals['weight_kg']);
+        // What is bought is heavier than what is cut: 23 bars of 12 m ≈ 303.4 kg.
+        Assert::true(
+            abs($totals['stock_weight_kg'] - 303.4) < 0.2,
+            'expected ≈ 303.4 kg of bar bought, got ' . $totals['stock_weight_kg']
+        );
+        Assert::true($totals['stock_weight_kg'] > $totals['weight_kg'], 'the bars bought must weigh more than the pieces');
 
         $answer = $summary->answer();
         Assert::contains('104 pieces', $answer);
@@ -63,6 +69,23 @@ return [
                 + $group['reusable_offcut_mm'] + $group['scrap_mm'];
             Assert::same($group['bars_needed'] * 12000, $balanced);
         }
+    },
+
+    'bought mass is summed per diameter from the bars, not from the pieces' => static function (): void {
+        $plan = (new ResultValidator())->validate(fixture('job-12m.json'), real_plan())->toArray();
+
+        // Ø12: 16 bars × 12 m × 0.8889 = 170.7 kg; Ø16: 7 × 12 × 1.5802 = 132.7 kg.
+        $byDiameter = [];
+        foreach ($plan['groups'] as $group) {
+            $byDiameter[$group['diameter']] = [$group['weight_kg'], $group['stock_weight_kg']];
+        }
+        Assert::true(abs($byDiameter[12][1] - 170.7) < 0.2, 'Ø12 bought mass, got ' . $byDiameter[12][1]);
+        Assert::true(abs($byDiameter[16][1] - 132.7) < 0.2, 'Ø16 bought mass, got ' . $byDiameter[16][1]);
+
+        // And the difference is exactly the steel that is already accounted for
+        // as offcut and scrap, converted at the same nominal mass.
+        $leftover = $plan['totals']['stock_weight_kg'] - $plan['totals']['weight_kg'];
+        Assert::true(abs($leftover - 19.1) < 0.2, 'expected ≈ 19.1 kg left over, got ' . $leftover);
     },
 
     'a single missing cut is caught' => static function (): void {

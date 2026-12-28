@@ -41,6 +41,10 @@ final class Palette
     public const BRAND = '#2B4CFF';
     public const BRAND_INK = '#1B34C4';
 
+    /** Verification ledger: checked reads calm, "your check" reads as a warning. */
+    public const GOOD = '#0B7D6E';
+    public const ATTENTION = '#B45309';
+
     public static function piece(int $index): string
     {
         return self::PIECES[$index % count(self::PIECES)];

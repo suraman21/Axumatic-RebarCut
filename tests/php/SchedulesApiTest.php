@@ -205,6 +205,24 @@ return [
         Assert::same(64, strlen((string) $stored['fingerprint']));
     },
 
+    'a plan reports three verification levels and both masses' => static function (): void {
+        $api = api(test_store(), engine_runner());
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $plan = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000])['plan'];
+
+        // Arithmetic is checked, the minimum is proven, the drawing is not this
+        // tool's claim to make (ADR-0011).
+        Assert::same(
+            ['calculation' => 'checked', 'optimisation' => 'proven', 'engineering_input' => 'not_checked'],
+            $plan['verification']
+        );
+
+        // What is cut and what is bought are different numbers, and both travel.
+        Assert::true(abs($plan['weight_kg'] - 284.3) < 0.2, 'pieces mass, got ' . $plan['weight_kg']);
+        Assert::true(abs($plan['stock_weight_kg'] - 303.4) < 0.2, 'bought mass, got ' . $plan['stock_weight_kg']);
+    },
+
     'optimising an unknown schedule is a 404-style catalogue error' => static function (): void {
         $api = api(test_store(), engine_runner());
         $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => str_repeat('a', 32)]));

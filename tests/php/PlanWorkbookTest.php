@@ -62,7 +62,7 @@ return [
         $summary = $book['xl/worksheets/sheet1.xml'];
 
         // Section headings, each with a hairline rule under it.
-        foreach (['THE ORDER', 'BY DIAMETER', 'WHERE THE STEEL GOES', 'COLOUR KEY', 'CHECKED BEFORE IT WAS STORED'] as $heading) {
+        foreach (['THE ORDER', 'BY DIAMETER', 'WHERE THE STEEL GOES', 'COLOUR KEY'] as $heading) {
             Assert::contains('>' . $heading . '<', $summary);
         }
 
@@ -74,8 +74,36 @@ return [
         // The header band is a filled block, not a single bold cell.
         Assert::contains('rgb="FF0A1020"', $book['xl/styles.xml']);
 
-        // The verification block is three checkable lines.
-        Assert::same(3, substr_count($summary, '>✓<'));
+        // The verification ledger is three named levels, not one blanket claim.
+        Assert::contains('WHAT IS VERIFIED — AND WHAT IS NOT', $summary);
+        foreach (['Calculation', 'Optimisation', 'Engineering input'] as $level) {
+            Assert::contains('>' . $level . '<', $summary);
+        }
+        Assert::contains('>CHECKED<', $summary);
+        Assert::contains('>PROVEN<', $summary);
+        Assert::contains('>YOUR CHECK<', $summary);
+    },
+
+    'the summary shows the mass bought as well as the mass cut' => static function (): void {
+        $summary = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
+
+        // Card: what is ordered, not what comes off the saw.
+        Assert::contains('>Steel bought<', $summary);
+        Assert::contains('<v>303.4</v>', $summary);
+
+        // The reconciliation: per diameter, kg/m, pieces, bought, left over.
+        Assert::contains('MATERIAL MASS', $summary);
+        Assert::contains('>kg/m<', $summary);
+        Assert::contains('>Pieces (kg)<', $summary);
+        Assert::contains('>Bought (kg)<', $summary);
+        Assert::contains('>Left over (kg)<', $summary);
+        Assert::contains('<v>0.888889</v>', $summary);   // d²/162 for Ø12
+        Assert::contains('<v>1.580247</v>', $summary);   // d²/162 for Ø16
+        Assert::contains('<v>170.7</v>', $summary);      // bought Ø12
+        Assert::contains('<v>132.7</v>', $summary);      // bought Ø16
+        Assert::contains('<v>284.3</v>', $summary);      // cut, total
+        Assert::contains('<v>19.1</v>', $summary);       // the difference
+        Assert::contains('303.4 kg is bought and 284.3 kg is cut', $summary);
     },
 
     'only the first sheet claims the default tab, and each sheet prints landscape or portrait' => static function (): void {

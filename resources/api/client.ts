@@ -281,7 +281,10 @@ export type PlanGroup = {
   lower_bound_bars: number;
   optimality: string;
   gap_pct: number;
+  /** Mass of the pieces cut out of the bar. */
   weight_kg: number;
+  /** Mass of the bars bought — bigger, because the offcut is in it. */
+  stock_weight_kg: number;
 };
 
 export type PlanTotals = {
@@ -297,6 +300,7 @@ export type PlanTotals = {
   utilisation_pct: number;
   waste_pct: number;
   weight_kg: number;
+  stock_weight_kg: number;
 };
 
 export type PlanSummaryView = {
@@ -312,8 +316,19 @@ export type PlanSummaryView = {
   weight_kg: number;
   reusable_offcut_mm: number;
   scrap_mm: number;
+  /** Mass of the bars bought (what the order costs). */
+  stock_weight_kg: number;
   answer: string;
   optimality: string[];
+  /**
+   * Three levels, deliberately kept apart: arithmetic can be perfect while the
+   * drawing the lengths came from is wrong (docs/ADR/0011).
+   */
+  verification: {
+    calculation: 'checked';
+    optimisation: 'proven' | 'best_found';
+    engineering_input: 'not_checked';
+  };
 };
 
 export type PlanDetail = PlanSummaryView & {
