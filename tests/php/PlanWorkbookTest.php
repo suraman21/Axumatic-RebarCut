@@ -29,81 +29,68 @@ return [
         // Header band: brand kicker, title, then the context line.
         Assert::contains('AXUMATIC REBARCUT', $summary);
         Assert::contains('>Cutting plan<', $summary);
-        Assert::contains('12000 mm stock', $summary);
+        Assert::contains('12 000 mm stock', $summary);
 
         // The answer comes before any table does.
         $answer = '104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used';
         Assert::contains($answer, $summary);
         Assert::true(
-            strpos($summary, $answer) < strpos($summary, 'BY DIAMETER'),
+            strpos($summary, $answer) < strpos($summary, 'BARS BY DIAMETER'),
             'the answer must be above the tables'
         );
 
-        // The four KPI figures, right after the answer.
+        // The four figures, right after the answer.
         Assert::contains('Bars to buy', $summary);
         Assert::contains('Steel utilisation', $summary);
+        Assert::contains('Steel bought', $summary);
         Assert::contains('<v>23</v>', $summary);
         Assert::contains('<v>0.9463</v>', $summary);
-        Assert::contains('<v>10.9</v>', $summary);      // 10 900 mm reusable, in metres
-        Assert::contains('<v>284.3</v>', $summary);     // nominal mass, kg
-
-        // The waste table balances: 276 000 mm of bar bought for 261 180 mm cut.
-        Assert::contains('<v>276000</v>', $summary);
-        Assert::contains('<v>261180</v>', $summary);
-        Assert::contains('WHERE THE STEEL GOES', $summary);
+        Assert::contains('<v>10.9</v>', $summary);
+        Assert::contains('<v>303.4</v>', $summary);
 
         // Machine labels are translated for a reader: no PROVEN_OPTIMAL on the page.
-        Assert::contains('proven optimal', $summary);
         Assert::false(strpos($summary, 'PROVEN_OPTIMAL') !== false, 'raw optimisation labels must not reach the report');
     },
 
-    'the summary is a sectioned report rather than a grid of cells' => static function (): void {
-        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
-        $summary = $book['xl/worksheets/sheet1.xml'];
+    'the summary stays one screen: three blocks and three lines of small print' => static function (): void {
+        $summary = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
 
-        // Section headings, each with a hairline rule under it.
-        foreach (['THE ORDER', 'BY DIAMETER', 'WHERE THE STEEL GOES', 'COLOUR KEY'] as $heading) {
+        // Three blocks, named by their headings.
+        foreach (['BARS BY DIAMETER', 'COLOUR KEY'] as $heading) {
             Assert::contains('>' . $heading . '<', $summary);
         }
+        Assert::false(strpos($summary, 'THE ORDER') !== false, 'the fact block was folded into the small print');
+        Assert::false(strpos($summary, 'MATERIAL MASS') !== false, 'the mass table was folded into one line');
+        Assert::false(strpos($summary, 'WHERE THE STEEL GOES') !== false, 'the waste table was folded into the balance line');
 
-        // No filter arrows and no gridlines: those are what made the old sheet
-        // look like a spreadsheet rather than a report.
+        // The small print: balance, rules, and what has and has not been verified.
+        Assert::contains('Balance  276.00 m bought = 261.18 m cut', $summary);
+        Assert::contains('+ 2.94 m scrap + 0.52 m kerf + 0.46 m trim', $summary);
+        Assert::contains('Rules  20 mm end trim · 5 mm saw kerf', $summary);
+        Assert::contains('Verified  calculation checked', $summary);
+        Assert::contains('Optimisation proven', $summary);
+        Assert::contains('Your check', $summary);
+
+        // "Simple" is a property worth holding: the whole Summary fits on one
+        // screen. 25 rows is the current design; a table creeping back in
+        // pushes it over.
+        Assert::true(
+            preg_match('/<dimension ref="A1:[A-Z]+(\d+)"\/>/', $summary, $matches) === 1,
+            'the sheet must declare its used range'
+        );
+        Assert::true((int) $matches[1] <= 26, 'the Summary grew to ' . $matches[1] . ' rows; it must stay one screen');
+
+        // No filter arrows and no gridlines.
         Assert::false(strpos($summary, '<autoFilter') !== false, 'the summary must not carry an autofilter');
         Assert::contains('showGridLines="0"', $summary);
-
-        // The header band is a filled block, not a single bold cell.
-        Assert::contains('rgb="FF0A1020"', $book['xl/styles.xml']);
-
-        // The verification ledger is three named levels, not one blanket claim.
-        Assert::contains('WHAT IS VERIFIED — AND WHAT IS NOT', $summary);
-        foreach (['Calculation', 'Optimisation', 'Engineering input'] as $level) {
-            Assert::contains('>' . $level . '<', $summary);
-        }
-        Assert::contains('>CHECKED<', $summary);
-        Assert::contains('>PROVEN<', $summary);
-        Assert::contains('>YOUR CHECK<', $summary);
     },
 
     'the summary shows the mass bought as well as the mass cut' => static function (): void {
         $summary = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
 
         // Card: what is ordered, not what comes off the saw.
-        Assert::contains('>Steel bought<', $summary);
+        Assert::contains('303.4 kg bought · 284.3 kg of it cut into pieces', $summary);
         Assert::contains('<v>303.4</v>', $summary);
-
-        // The reconciliation: per diameter, kg/m, pieces, bought, left over.
-        Assert::contains('MATERIAL MASS', $summary);
-        Assert::contains('>kg/m<', $summary);
-        Assert::contains('>Pieces (kg)<', $summary);
-        Assert::contains('>Bought (kg)<', $summary);
-        Assert::contains('>Left over (kg)<', $summary);
-        Assert::contains('<v>0.888889</v>', $summary);   // d²/162 for Ø12
-        Assert::contains('<v>1.580247</v>', $summary);   // d²/162 for Ø16
-        Assert::contains('<v>170.7</v>', $summary);      // bought Ø12
-        Assert::contains('<v>132.7</v>', $summary);      // bought Ø16
-        Assert::contains('<v>284.3</v>', $summary);      // cut, total
-        Assert::contains('<v>19.1</v>', $summary);       // the difference
-        Assert::contains('303.4 kg is bought and 284.3 kg is cut', $summary);
     },
 
     'only the first sheet claims the default tab, and each sheet prints landscape or portrait' => static function (): void {

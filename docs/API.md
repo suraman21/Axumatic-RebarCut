@@ -361,7 +361,7 @@ There is no autofilter and no gridlines.
 
 | Sheet | What it is for |
 |---|---|
-| `Summary` | Banner, the answer, four KPI figures (bars to buy, utilisation, reusable offcut, **steel bought** in kg), then `THE ORDER` (facts and cutting rules), `BY DIAMETER`, `WHERE THE STEEL GOES` (the four-category waste breakdown with shares of the steel bought), `MATERIAL MASS` (pieces vs bought vs left over, per diameter, at d²/162 kg/m), `COLOUR KEY`, and `WHAT IS VERIFIED — AND WHAT IS NOT` (calculation / optimisation / engineering input) |
+| `Summary` | One screen (25 rows): banner, the answer, four figures (bars to buy, utilisation, reusable offcut, **steel bought** in kg), one line with the mass cut, `BARS BY DIAMETER`, `COLOUR KEY`, then three lines of small print — the material balance, the cutting rules, and what has and has not been verified |
 | `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen, with a white cut mark wherever one piece ends |
 | `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 

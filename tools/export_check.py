@@ -111,19 +111,26 @@ def main() -> int:
     if float(cards["Steel bought"]) <= 0:
         fail("the mass card must show the steel bought, not zero")
 
-    facts = {}
-    for row in summary.iter_rows(min_row=11, max_row=16, min_col=2, max_col=3, values_only=True):
-        if row[0]:
-            facts[str(row[0])] = row[1]
-    for label in ("Schedule file", "Plan id", "Cutting rules", "Optimality"):
-        if label not in facts:
-            fail(f"the summary is missing '{label}'")
+    # Mass on one line: what is bought and what comes off the saw.
+    if "kg bought" not in str(summary["A9"].value or ""):
+        fail(f"the mass line is missing: {summary['A9'].value!r}")
 
-    # A report, not a spreadsheet: no filter arrows, no gridlines, named sections.
+    # Three blocks, and nothing else: a cutting report, not a database dump.
     headings = {str(cell.value or "") for row in summary.iter_rows(min_row=1, max_row=summary.max_row, max_col=1) for cell in row}
-    for heading in ("THE ORDER", "BY DIAMETER", "WHERE THE STEEL GOES", "MATERIAL MASS", "COLOUR KEY", "WHAT IS VERIFIED"):
-        if not any(heading in heading_text for heading_text in headings):
-            fail(f"the summary is missing the '{heading}' section")
+    for heading in ("BARS BY DIAMETER", "COLOUR KEY"):
+        if heading not in headings:
+            fail(f"the summary is missing the '{heading}' block")
+    if summary.max_row > 26:
+        fail(f"the Summary grew to {summary.max_row} rows; it is meant to be one screen")
+
+    # The small print must still carry the balance, the rules and the honest
+    # three-level verification statement.
+    tail = " ".join(str(summary.cell(row=row, column=1).value or "") for row in range(summary.max_row - 3, summary.max_row + 1))
+    for needle in ("Balance", "bought =", "Rules", "Verified", "calculation checked", "Your check"):
+        if needle not in tail:
+            fail(f"the small print is missing '{needle}'")
+
+    # A report, not a spreadsheet: no filter arrows, no gridlines.
     for sheet in book:
         if sheet.auto_filter.ref:
             fail(f"{sheet.title} carries an autofilter, which is what made the old export unreadable")
@@ -146,28 +153,6 @@ def main() -> int:
     if strip_cells < bars * 10:
         fail("the drawn bar strips are missing or empty")
 
-    # Both masses, and the difference between them, must be on the sheet: the
-    # mass of the pieces is not the mass of the order.
-    mass_rows = {
-        str(row[0].value).strip(): row
-        for row in summary.iter_rows(min_row=1, max_row=summary.max_row, min_col=2, max_col=6)
-        if row[0].value
-    }
-    if "Total" not in mass_rows:
-        fail("the mass table has no total row")
-    figures = [cell.value for cell in mass_rows["Total"][1:] if isinstance(cell.value, (int, float))]
-    if len(figures) < 3:
-        fail(f"the mass total row is short: {figures}")
-    cut, bought, left = figures[-3], figures[-2], figures[-1]
-    if bought <= cut:
-        fail(f"bought mass {bought} must exceed cut mass {cut}")
-    if abs((bought - cut) - left) > 0.2:
-        fail(f"bought − cut = {bought - cut:.1f} does not match the {left} kg left over")
-    statuses = {str(cell.value) for row in summary.iter_rows(min_row=1, max_row=summary.max_row, min_col=3, max_col=3) for cell in row}
-    for status in ("CHECKED", "PROVEN", "YOUR CHECK"):
-        if status not in statuses:
-            fail(f"the verification ledger is missing the '{status}' line")
-
     offcuts = book["Offcuts"]
     if offcuts["A2"].value != "Offcuts and scrap":
         fail(f"the offcut sheet has lost its title (A2 = {offcuts['A2'].value!r})")
@@ -176,7 +161,8 @@ def main() -> int:
     print(f"ok    answer: {answer}")
     print(f"ok    bars to buy: {cards['Bars to buy']} · utilisation {cards['Steel utilisation']:.1%}")
     print(f"ok    reusable offcut: {cards['Reusable offcut']} m")
-    print(f"ok    mass: {cut} kg cut out of {bought} kg bought ({left} kg left over)")
+    print(f"ok    mass: {summary['A9'].value}")
+    print(f"ok    summary: {summary.max_row} rows, {sum(1 for _ in summary.merged_cells.ranges)} merges")
 
     if temporary is not None:
         Path(temporary.name).unlink(missing_ok=True)
