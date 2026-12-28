@@ -66,6 +66,20 @@ powershell -ExecutionPolicy Bypass -File scripts\test.ps1     # all suites
 powershell -ExecutionPolicy Bypass -File scripts\serve.ps1    # http://127.0.0.1:8080
 ```
 
+The whole product question — *how many 12 m bars does this schedule need?* — can
+be answered from the command line before any UI is touched:
+
+```powershell
+php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx
+# 104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used
+php tools\pipeline.php --file mysite-schedule.xlsx --stock 6000 --json
+```
+
+It reads the workbook with the same reader and optimiser the web endpoints use,
+verifies the plan bar by bar, and exits non-zero with an `E`-code if anything is
+wrong. Excel Bar Bending Schedules (`.xlsx`/`.xlsm`/`.csv`) are read as they come
+from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/m.
+
 Then open `http://127.0.0.1:8080/` for the product page and
 `http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`
 reports exactly what is missing instead of failing silently.
@@ -89,7 +103,8 @@ MySQL 8 · Composer 2.7+. No Docker.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --only-binary=:all: -r requirements.txt
-.venv/bin/python -m unittest discover -s tests -v          # 13 tests
+.venv/bin/python -m unittest discover -s tests -v          # 31 tests
+.venv/bin/python -m optimizer.bbs parse --file tests/fixtures/bbs/footing-schedule.xlsx
 .venv/bin/python tools/validate.py --trials 200 --seed 11  # vs exact MIPs
 .venv/bin/python tools/benchmark.py --instances M,L --repeat 1
 .venv/bin/python -m optimizer.cli --job examples/job-example.json --out result.json

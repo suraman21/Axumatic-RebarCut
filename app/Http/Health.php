@@ -53,6 +53,8 @@ final class Health
             'limits' => [
                 'max_upload_bytes' => $config->getInt('limits.max_upload_bytes', 10485760),
                 'max_rows' => $config->getInt('limits.max_rows', 20000),
+                'max_groups' => $config->getInt('limits.max_groups', 20),
+                'max_pieces' => $config->getInt('limits.max_pieces', 20000),
             ],
         ];
     }

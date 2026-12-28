@@ -73,6 +73,9 @@ try {
     Write-Host "==> Python solver tests" -ForegroundColor Cyan
     Invoke-Suite -Name 'python unittest (solver + probe)' -Exe $venvPython -Arguments @('-m', 'unittest', 'discover', '-s', 'tests') -Expect '13 tests'
 
+    Write-Host "==> Import pipeline end to end (reader -> job -> engine -> verified plan)" -ForegroundColor Cyan
+    Invoke-Suite -Name 'pipeline (tools/pipeline.php)' -Exe $php -Arguments @('tools\pipeline.php', '--file', 'tests\fixtures\bbs\footing-schedule.xlsx') -Expect '23 bars of 12 000 mm'
+
     Write-Host "==> Engine probe (what /api/health runs)" -ForegroundColor Cyan
     Invoke-Suite -Name 'engine probe (optimizer/health_probe.py)' -Exe $venvPython -Arguments @('optimizer\health_probe.py') -Expect '"ok":true'
 

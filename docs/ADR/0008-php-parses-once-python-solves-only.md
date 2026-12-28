@@ -1,6 +1,6 @@
 # ADR-0008: PHP parses the spreadsheet once; Python only solves
 
-**Status:** accepted
+**Status:** superseded by [ADR-0009](0009-python-reads-the-workbook.md) (the reader moved to Python; PHP still owns validation, grouping and storage)
 **Date:** 2026-12-28
 **Affects:** `app/Spreadsheet/`, `optimizer/cli.py`, deployment footprint
 

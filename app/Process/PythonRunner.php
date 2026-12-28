@@ -19,7 +19,7 @@ use App\Support\Config;
  * Everything except the actual spawn is a pure function and unit-tested; the
  * spawn itself needs proc_open, which the agent sandbox lacks.
  */
-final class PythonRunner
+final class PythonRunner implements ProcessRunner
 {
     public function __construct(
         private readonly string $bin,

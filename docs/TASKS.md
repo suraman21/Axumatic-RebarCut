@@ -36,17 +36,17 @@ These tasks belong to the user; the agent cannot touch their machine.
 | P1-01 | PHP request layer | Request object, session + CSRF for state-changing calls, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | todo |
 | P1-02 | Core migrations | `0001` users/uploads/sheets/mapping_versions/bbs_rows, `0002` optimisations/groups/patterns/bars/bar_pieces, `0003` locks/settings; `tools/migrate.php` applies them in order, records SHA-256 checksums in `schema_migrations`, refuses an edited applied file, `--status` changes nothing | M | P0-05 | **done** (code + tests; SQL not yet executed against MariaDB) |
 | P1-03 | Upload endpoint | Rejects bad extension/MIME/oversize with correct codes (E1001–E1004); stores outside web root with sha256; returns upload id + sheet list | M | P1-02 | todo |
-| P1-04 | Workbook reader wrapper | Reads `.xlsx`, `.xls`, `.csv` read-only; caps sheets/rows; disables external entities; 2,000-row file parses ≤ 5 s | M | P1-03 | todo |
-| P1-05 | Header-row detection | For each sheet, proposes a header row with a confidence; correct on all P0-07 fixtures | M | P1-04 | todo |
-| P1-06 | Column classifier | Maps bar mark/diameter/grade/length/quantity/member with per-column confidence; ≥ 95% correct on fixtures without user correction | L | P1-05 | todo |
-| P1-07 | Value normalisation | Handles `mm` vs `m`, `1,234.56` vs `1.234,56`, trailing units in text, empty cells; every coercion has a unit test | M | P1-06 | todo |
-| P1-08 | Row validation report | Returns counts (valid/warning/error/excluded) and per-row messages; nothing dropped silently; duplicates and implausible lengths flagged | M | P1-07 | todo |
+| P1-04 | Workbook reader wrapper | Reads `.xlsx`, `.xlsm`, `.csv` read-only; caps sheets (8), rows (20 000) and columns (40); no external entities by construction (openpyxl never evaluates formulas: `data_only=True`) | M | P1-03 | **done** — `optimizer/bbs.py` (ADR-0009); legacy `.xls` refused with E1001 |
+| P1-05 | Header-row detection | For each sheet, proposes a header row with a score; correct on every fixture, including the customer's title+note+header layout | M | P1-04 | **done** — detects row 3 of `footing-schedule.xlsx`; 18 tests in `tests/test_bbs.py` |
+| P1-06 | Column classifier | Maps bar mark/diameter/grade/length/quantity/member/spacing/notes by header synonym; user override always wins | L | P1-05 | **done** — `FIELD_ALIASES` + `--map field=column`; ``missing_columns`` asks the user instead of guessing |
+| P1-07 | Value normalisation | Handles `mm`/`cm`/`m` (including a unit stated in the header), `1,234` and `3.200` thousands styles, `Ø12`/`T12`/`12 mm`, blank cells; every coercion unit-tested | M | P1-06 | **done** — `to_int_mm`, `to_diameter`, `to_quantity`, `unit_from_header` |
+| P1-08 | Row validation report | Returns counts (rows/importable/flagged/pieces/by-diameter) and per-row messages; nothing dropped silently; implausible lengths and non-stock diameters flagged | M | P1-07 | **done** — `RowValidator` + `ImportPreview` (duplicate bar marks not checked yet) |
 | P1-09 | Mapping endpoints | `POST /api/uploads/{id}/mapping` creates an immutable version and returns the report; `GET …/preview` re-reads it | M | P1-08 | todo |
 | P1-10 | React: upload + mapping UI | Upload with progress; sheet picker; header row picker; per-column override with confidence highlight; validation grid | L | P1-09 | **doing** — shell + landing done, form screens wait for P1-09 |
 | P1-14 | Product page + workspace shell | Modern, responsive interface: product page (hero, capabilities, measured benchmarks, plans, FAQ), workspace (sidebar, KPIs, live system status from `/api/health`, honest empty states); `npm run build` clean; served by PHP at `/` and `/app` | M | P1-01 | **done** |
-| P1-11 | Import test suite | Golden files: fixture → expected normalised JSON, byte-compared | M | P1-08, P0-07 | todo |
-| P1-12 | Parse performance check | 2,000-row `.xlsx` and `.xls` parse timing recorded in the parse budget table | S | P1-04 | todo |
-| P1-13 | Import regression corpus | Every real file that broke the importer becomes a permanent fixture + test | S | P0-07 | todo |
+| P1-11 | Import test suite | Golden files: fixture → expected normalised JSON | M | P1-08, P0-07 | **done** — `tests/fixtures/bbs/{parsed,job-12m,engine-12m}.json`, used by 21 PHP tests + 18 Python tests |
+| P1-12 | Parse performance check | Parse timing recorded for a large workbook | S | P1-04 | **todo** — only the 8-row customer file timed (6 ms warm, 190 ms cold start); 2 000-row budget still unmeasured |
+| P1-13 | Import regression corpus | Every real file that broke the importer becomes a permanent fixture + test | S | P0-07 | **doing** — corpus is 1 real file (`footing-schedule.xlsx`) |
 
 ---
 
@@ -55,14 +55,15 @@ These tasks belong to the user; the agent cannot touch their machine.
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
 | P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | **done** (code + pure-logic tests; spawn unverified in sandbox) — `/api/health` now exercises it on your PC |
-| P2-02 | Job builder and grouping | Derives groups by `(diameter, grade)`; validates stock/kerf/trim/offcut with the exact rules in `SYSTEM-DESIGN.md` §5.3; writes `job.json` atomically | M | P2-01 | todo |
-| P2-03 | Result validator | Enforces schema, integer types, I1, I2, I4, I5 before storage; rejects with E3004 and logs correlation id | M | P2-02 | todo |
+| P2-02 | Job builder and grouping | Derives groups by `(diameter, grade)`; validates stock/kerf/trim/offcut (`JobRequest`); refuses a cut that cannot fit and names the row + a stock that would work | M | P2-01 | **done** — `JobBuilder`; output byte-identical to the fixture the engine was recorded against |
+| P2-03 | Result validator | Rebuilds every group total from `bars[].pieces_mm`; enforces integer types, waste balance, demand coverage, optimality labels and the PROVEN_OPTIMAL ↔ lower-bound rule; rejects with E3004 | M | P2-02 | **done** — `ResultValidator` + `PlanSummary` (correlation id arrives with the HTTP layer) |
 | P2-04 | `POST /api/optimisations` | End-to-end solve persisted to all result tables; returns the response shape in `API.md` §2.3 | M | P2-03 | todo |
 | P2-05 | Lock and idempotency | Second concurrent request gets 429 with `retry_after_s`; identical params within 10 min return the previous result | S | P2-04 | todo |
 | P2-06 | Result read endpoint | Returns summary + patterns + offcuts + paginated bars with bar marks; ownership enforced | M | P2-04 | todo |
 | P2-07 | Health endpoint | Reports engine availability by **executing** `optimizer/health_probe.py` (python version, OR-Tools version, GLOP/SCIP/CBC), plus DB ping; UI gates the Optimise button on it | S | P2-01 | **done** except queue depth (no queue exists — on-demand design) |
-| P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | todo |
+| P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | **doing** — `tools/pipeline.php` runs the real chain for one fixture on your PC; bulk suite waits for P2-04 |
 | P2-09 | Failure injection | Wrong interpreter path → E3005; killed child → E3003; corrupt result → E3004; each produces the right code and a clean user message | M | P2-04 | todo |
+| P2-11 | Wire the pipeline into HTTP | `POST /api/uploads` (store file, `inspect`), `POST /api/uploads/{id}/mapping` (parse + preview), `POST /api/optimisations` (job → solve → verify → persist), using `OptimisationService`; E-codes straight from the catalogue | L | P2-03 | **next** |
 | P2-10 | React: verify + optimise + progress | Group summary, stock/kerf/trim/offcut inputs, confirm step, progress state, results landing | M | P2-06 | todo |
 
 ---

@@ -22,15 +22,16 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 80 tests / 271 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 139 tests / 552 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 134 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 13 tests | solver invariants or the health-probe contract broke |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 31 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
-| Docs | `tools\check_docs.py` | 25 files | a broken link/heading/claim-tag slipped in |
+| Docs | `tools\check_docs.py` | 28 files | a broken link/heading/claim-tag slipped in |
+| Import pipeline (real) | `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on **your** machine — the one check the agent cannot run |
 
 Notes that matter when reading a failure:
 
@@ -43,6 +44,17 @@ Notes that matter when reading a failure:
 * The engine probe is tested on its **failing** path too (a Python without
   OR-Tools must print `"ok":false` and exit 1) — that is the exact symptom of
   `PYTHON_BIN` pointing at the wrong interpreter.
+* The import chain is tested twice, on purpose. `tests/test_bbs.py` proves the
+  reader against the customer's real workbook and generated messy ones;
+  `tests/php/*Import*,Job*,ResultValidator*,OptimisationService*` prove PHP's
+  half against **recorded** reader output and **recorded** engine output
+  (`tests/fixtures/bbs/`). Neither half runs `proc_open` in CI, so
+  `tools\pipeline.php` is the only check that crosses the real process boundary —
+  run it after any change to `app/Import/`, `app/Job/` or `optimizer/`.
+* A rejected plan is a passing test: `ResultValidatorTest` mutates the recorded
+  engine result nine ways (lost cut, wrong remainder, false reusable flag,
+  inflated bar count, unprovable optimality, missing group, wrong totals,
+  uncut demand, engine error) and asserts each one is refused with `E3004`.
 * The front end is type-checked, not screenshot-tested. Nothing in the pipeline
   can tell you a button looks wrong; that check is human and happens on `/` and
   `/app` before a release.
