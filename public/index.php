@@ -7,12 +7,22 @@
 
 declare(strict_types=1);
 
+use App\Http\ApiResponse;
 use App\Http\Health;
 use App\Http\Html;
 use App\Http\Json;
+use App\Http\Request;
 use App\Http\Router;
+use App\Http\SchedulesApi;
+use App\Import\PythonBbsReader;
+use App\Import\RowValidator;
+use App\Job\JobBuilder;
+use App\Job\OptimisationService;
+use App\Job\PlanCsv;
+use App\Job\ResultValidator;
 use App\Process\ProcessException;
 use App\Process\PythonRunner;
+use App\Storage\FileStore;
 use App\Support\Config;
 use App\Support\Database;
 use App\Support\Env;
@@ -98,11 +108,99 @@ $router->get('/api', static function (): array {
     return Json::raw([
         'status' => 'ok',
         'message' => 'Axumatic RebarCut API. The interface is at /.',
-        'endpoints' => ['/api/health', '/api/error-catalog'],
+        'endpoints' => [
+            '/api/health',
+            '/api/error-catalog',
+            '/api/uploads',
+            '/api/uploads/{id}/preview',
+            '/api/optimisations',
+            '/api/optimisations/{id}',
+        ],
     ]);
 });
 
+// The workspace API. One closure builds the request-scoped objects; every
+// handler is wrapped by ApiResponse so error codes are decided in one place.
+$schedulesApi = static function () use ($config): SchedulesApi {
+    $runner = PythonRunner::fromConfig($config);
+    $service = new OptimisationService(
+        new PythonBbsReader($runner, (float) $config->getInt('python.wall_deadline_s', 60)),
+        $runner,
+        RowValidator::fromConfig($config),
+        new JobBuilder($config->getInt('limits.max_groups', 20), $config->getInt('limits.max_pieces', 20000)),
+        new ResultValidator(),
+        $config->getString('paths.jobs', APP_BASE_PATH . '/storage/jobs'),
+        (float) $config->getInt('python.time_budget_s', 30),
+        (float) $config->getInt('python.wall_deadline_s', 60),
+        $config->getInt('defaults.kerf_mm', 5),
+        $config->getInt('defaults.trim_mm', 20),
+        $config->getInt('defaults.min_reusable_offcut_mm', 1000),
+    );
+
+    return new SchedulesApi(
+        new FileStore($config->getString('paths.storage', APP_BASE_PATH . '/storage')),
+        new PythonBbsReader($runner, (float) $config->getInt('python.wall_deadline_s', 60)),
+        $service,
+        RowValidator::fromConfig($config),
+        $config->getInt('limits.max_upload_bytes', 10_485_760),
+    );
+};
+
+$router->post('/api/uploads', static function () use ($schedulesApi): array {
+    if (!Request::sameOrigin($_SERVER['HTTP_ORIGIN'] ?? null, $_SERVER['HTTP_HOST'] ?? null)) {
+        return ApiResponse::refuse('E2008', 'Cross-site upload refused.');
+    }
+    return ApiResponse::guard(
+        static fn (): array => $schedulesApi()->upload($_FILES['file'] ?? null),
+        201
+    );
+});
+
+$router->get('/api/uploads', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static fn (): array => $schedulesApi()->uploads());
+});
+
+$router->post('/api/uploads/{id}/preview', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi, $params): array {
+        $body = Request::jsonBody();
+        return $schedulesApi()->preview((string) $params['id'], $body);
+    });
+});
+
+$router->post('/api/optimisations', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi): array {
+        $body = Request::jsonBody();
+        return $schedulesApi()->optimise($body);
+    }, 201);
+});
+
+$router->get('/api/optimisations', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi): array {
+        $uploadId = $_GET['upload_id'] ?? null;
+        return $schedulesApi()->plans(is_string($uploadId) && $uploadId !== '' ? $uploadId : null);
+    });
+});
+
+$router->get('/api/optimisations/{id}', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guard(static fn (): array => $schedulesApi()->plan((string) $params['id']));
+});
+
 $publicDir = APP_BASE_PATH . '/public';
+$router->get('/api/optimisations/{id}/export.csv', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
+        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
+        return [
+            'status' => 200,
+            'headers' => [
+                'content-type' => 'text/csv; charset=utf-8',
+                'content-disposition' => 'attachment; filename="cutting-plan-' . $plan['id'] . '.csv"',
+                'cache-control' => 'no-store',
+            ],
+            'body' => PlanCsv::render($plan),
+        ];
+    });
+});
+
 $router->get('/', static fn (): array => Html::spa($publicDir));
 $router->get('/app', static fn (): array => Html::spa($publicDir));
 $router->get('/app/{section}', static fn (): array => Html::spa($publicDir));

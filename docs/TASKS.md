@@ -33,16 +33,16 @@ These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P1-01 | PHP request layer | Request object, session + CSRF for state-changing calls, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | todo |
+| P1-01 | PHP request layer | Request object, session + CSRF for state-changing calls, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | **done** — `app/Http/{Request,RequestException,ApiResponse}.php`: JSON-only writes, 256 KiB body cap, same-origin check (`E2008`), storage errors → `E4001` + correlation id. Sessions/CSRF wait for accounts |
 | P1-02 | Core migrations | `0001` users/uploads/sheets/mapping_versions/bbs_rows, `0002` optimisations/groups/patterns/bars/bar_pieces, `0003` locks/settings; `tools/migrate.php` applies them in order, records SHA-256 checksums in `schema_migrations`, refuses an edited applied file, `--status` changes nothing | M | P0-05 | **done** (code + tests; SQL not yet executed against MariaDB) |
-| P1-03 | Upload endpoint | Rejects bad extension/MIME/oversize with correct codes (E1001–E1004); stores outside web root with sha256; returns upload id + sheet list | M | P1-02 | todo |
+| P1-03 | Upload endpoint | Rejects bad extension/MIME/oversize with correct codes (E1001–E1004); stores outside web root with sha256; returns upload id + sheet list | M | P1-02 | **done** — `POST /api/uploads` (`SchedulesApi::upload`), `app/Storage/FileStore::createUpload`; 9 tests in `SchedulesApiTest`. Real multipart remains unverified in the sandbox |
 | P1-04 | Workbook reader wrapper | Reads `.xlsx`, `.xlsm`, `.csv` read-only; caps sheets (8), rows (20 000) and columns (40); no external entities by construction (openpyxl never evaluates formulas: `data_only=True`) | M | P1-03 | **done** — `optimizer/bbs.py` (ADR-0009); legacy `.xls` refused with E1001 |
 | P1-05 | Header-row detection | For each sheet, proposes a header row with a score; correct on every fixture, including the customer's title+note+header layout | M | P1-04 | **done** — detects row 3 of `footing-schedule.xlsx`; 18 tests in `tests/test_bbs.py` |
 | P1-06 | Column classifier | Maps bar mark/diameter/grade/length/quantity/member/spacing/notes by header synonym; user override always wins | L | P1-05 | **done** — `FIELD_ALIASES` + `--map field=column`; ``missing_columns`` asks the user instead of guessing |
 | P1-07 | Value normalisation | Handles `mm`/`cm`/`m` (including a unit stated in the header), `1,234` and `3.200` thousands styles, `Ø12`/`T12`/`12 mm`, blank cells; every coercion unit-tested | M | P1-06 | **done** — `to_int_mm`, `to_diameter`, `to_quantity`, `unit_from_header` |
 | P1-08 | Row validation report | Returns counts (rows/importable/flagged/pieces/by-diameter) and per-row messages; nothing dropped silently; implausible lengths and non-stock diameters flagged | M | P1-07 | **done** — `RowValidator` + `ImportPreview` (duplicate bar marks not checked yet) |
-| P1-09 | Mapping endpoints | `POST /api/uploads/{id}/mapping` creates an immutable version and returns the report; `GET …/preview` re-reads it | M | P1-08 | todo |
-| P1-10 | React: upload + mapping UI | Upload with progress; sheet picker; header row picker; per-column override with confidence highlight; validation grid | L | P1-09 | **doing** — shell + landing done, form screens wait for P1-09 |
+| P1-09 | Mapping endpoints | `POST /api/uploads/{id}/mapping` creates an immutable version and returns the report; `GET …/preview` re-reads it | M | P1-08 | **done, simplified** — `POST /api/uploads/{id}/preview` takes `{sheet_index, mapping, default_grade, length_unit}` and re-reads the stored file; no separate mapping versions (ADR-0010) |
+| P1-10 | React: upload + mapping UI | Upload with progress; sheet picker; header row picker; per-column override with confidence highlight; validation grid | L | P1-09 | **done** — `components/{UploadCard,SchedulePreview,MappingForm}.tsx`, `pages/Schedules.tsx`; drag-drop upload, sheet picker, detected mapping chips, per-row problem tags, manual mapping form. Appearance unverified (no browser in sandbox) |
 | P1-14 | Product page + workspace shell | Modern, responsive interface: product page (hero, capabilities, measured benchmarks, plans, FAQ), workspace (sidebar, KPIs, live system status from `/api/health`, honest empty states); `npm run build` clean; served by PHP at `/` and `/app` | M | P1-01 | **done** |
 | P1-11 | Import test suite | Golden files: fixture → expected normalised JSON | M | P1-08, P0-07 | **done** — `tests/fixtures/bbs/{parsed,job-12m,engine-12m}.json`, used by 21 PHP tests + 18 Python tests |
 | P1-12 | Parse performance check | Parse timing recorded for a large workbook | S | P1-04 | **todo** — only the 8-row customer file timed (6 ms warm, 190 ms cold start); 2 000-row budget still unmeasured |
@@ -57,14 +57,14 @@ These tasks belong to the user; the agent cannot touch their machine.
 | P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | **done** (code + pure-logic tests; spawn unverified in sandbox) — `/api/health` now exercises it on your PC |
 | P2-02 | Job builder and grouping | Derives groups by `(diameter, grade)`; validates stock/kerf/trim/offcut (`JobRequest`); refuses a cut that cannot fit and names the row + a stock that would work | M | P2-01 | **done** — `JobBuilder`; output byte-identical to the fixture the engine was recorded against |
 | P2-03 | Result validator | Rebuilds every group total from `bars[].pieces_mm`; enforces integer types, waste balance, demand coverage, optimality labels and the PROVEN_OPTIMAL ↔ lower-bound rule; rejects with E3004 | M | P2-02 | **done** — `ResultValidator` + `PlanSummary` (correlation id arrives with the HTTP layer) |
-| P2-04 | `POST /api/optimisations` | End-to-end solve persisted to all result tables; returns the response shape in `API.md` §2.3 | M | P2-03 | todo |
+| P2-04 | `POST /api/optimisations` | End-to-end solve persisted to all result tables; returns the response shape in `API.md` §2.4 | M | P2-03 | **done, file-backed** — solves, validates and writes `storage/plans/{id}.json`; the 12 MariaDB result tables are not written yet (P3-04) |
 | P2-05 | Lock and idempotency | Second concurrent request gets 429 with `retry_after_s`; identical params within 10 min return the previous result | S | P2-04 | todo |
-| P2-06 | Result read endpoint | Returns summary + patterns + offcuts + paginated bars with bar marks; ownership enforced | M | P2-04 | todo |
+| P2-06 | Result read endpoint | Returns summary + patterns + offcuts + paginated bars with bar marks; ownership enforced | M | P2-04 | **done** — `GET /api/optimisations` (summaries) and `/api/optimisations/{id}` (full, with `groups[].bars[]`); no pagination needed at the current bar counts |
 | P2-07 | Health endpoint | Reports engine availability by **executing** `optimizer/health_probe.py` (python version, OR-Tools version, GLOP/SCIP/CBC), plus DB ping; UI gates the Optimise button on it | S | P2-01 | **done** except queue depth (no queue exists — on-demand design) |
 | P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | **doing** — `tools/pipeline.php` runs the real chain for one fixture on your PC; bulk suite waits for P2-04 |
 | P2-09 | Failure injection | Wrong interpreter path → E3005; killed child → E3003; corrupt result → E3004; each produces the right code and a clean user message | M | P2-04 | todo |
-| P2-11 | Wire the pipeline into HTTP | `POST /api/uploads` (store file, `inspect`), `POST /api/uploads/{id}/mapping` (parse + preview), `POST /api/optimisations` (job → solve → verify → persist), using `OptimisationService`; E-codes straight from the catalogue | L | P2-03 | **next** |
-| P2-10 | React: verify + optimise + progress | Group summary, stock/kerf/trim/offcut inputs, confirm step, progress state, results landing | M | P2-06 | todo |
+| P2-11 | Wire the pipeline into HTTP | `POST /api/uploads` (store file, `inspect`), `POST /api/uploads/{id}/preview` (parse + preview), `POST /api/optimisations` (job → solve → verify → persist), using `OptimisationService`; E-codes straight from the catalogue | L | P2-03 | **done** — five routes in `public/index.php`; `SchedulesApi` + `ApiResponse`; 161-test suite includes the whole HTTP path |
+| P2-10 | React: verify + optimise + progress | Group summary, stock/kerf/trim/offcut inputs, confirm step, progress state, results landing | M | P2-06 | **done** — `components/{RunForm,PlanView}.tsx`, `pages/{Optimisations,Plans}.tsx`; 6/9/12/15 m shortcuts, answer headline, per-diameter cutting lists, plan history, print stylesheet |
 
 ---
 
@@ -72,12 +72,13 @@ These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P3-01 | Results screen | Per-group cards: bars, patterns, offcut register, four-category waste breakdown, optimality label and gap in plain language | L | P2-06 | todo |
+| P3-01 | Results screen | Per-group cards: bars, patterns, offcut register, four-category waste breakdown, optimality label and gap in plain language | L | P2-06 | **done, minus patterns** — `components/PlanView.tsx`: answer headline, totals, per-diameter cards, cutting list per bar, verification note; pattern/offcut-register detail still to come |
 | P3-02 | Pattern diagram | SVG per bar with pieces, kerf and remainder drawn to scale; readable at print size; no canvas/jQuery | M | P3-01 | todo |
+| P3-07 | CSV cutting-list export | `GET /api/optimisations/{id}/export.csv` returns one row per stock bar plus the plan header; Excel opens it with `Ø` intact; formula-injection guard; tested in `PlanCsvTest` | S | P2-06 | **done** — `app/Job/PlanCsv.php`, 5 tests |
 | P3-03 | Excel export | Four sheets (Summary, Cutting Plan, Offcuts, Patterns) with bar marks preserved; opens in Excel and LibreOffice without warnings | M | P3-01 | todo |
 | P3-04 | PDF export | Dompdf schedule honouring the P0-08 layout decision; 2,000-bar job renders under the memory budget | L | P3-01, P0-08 | todo |
 | P3-05 | Export reproducibility test | Same optimisation exported twice (and after a process restart) produces identical content | S | P3-03, P3-04 | todo |
-| P3-06 | kg/weight display | Per approved decision, weight shown alongside length using `d²/162`, clearly labelled as nominal | S | P0-08 | todo |
+| P3-06 | kg/weight display | Per approved decision, weight shown alongside length using `d²/162`, clearly labelled as nominal | S | P0-08 | **done** — nominal mass on the plan KPI and per group; label says it is nominal |
 
 ---
 

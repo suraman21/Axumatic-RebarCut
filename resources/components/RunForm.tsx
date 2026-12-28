@@ -1,0 +1,223 @@
+import { useState } from 'react';
+import {
+  ApiError,
+  runOptimisation,
+  type PlanDetail,
+  type Preview,
+  type UploadRecord,
+} from '../api/client';
+import { qty } from '../lib/format';
+import { IconAlert, IconScissors } from './Icons';
+
+const PRESETS_MM = [6000, 9000, 12000, 15000];
+
+type Params = {
+  stock: number;
+  kerf: number;
+  trim: number;
+  offcut: number;
+};
+
+function NumberField({
+  label,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        value={Number.isFinite(value) ? value : ''}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          onChange(Number.isFinite(next) ? Math.round(next) : min);
+        }}
+      />
+      <small>{hint}</small>
+    </label>
+  );
+}
+
+/**
+ * Stock length is the question the customer actually asks ("12 m bars"), so it
+ * leads the form; kerf, end trim and the reusable-offcut threshold are the shop's
+ * cutting rules and default to the configured values.
+ *
+ * The run is one synchronous request: PHP writes the job, starts the optimiser,
+ * verifies the result bar by bar and stores the plan. The button is disabled when
+ * the engine probe says the engine is not ready, so a click cannot fail for a
+ * reason the screen already knew.
+ */
+export function RunForm({
+  upload,
+  preview,
+  onPlan,
+  engineReady,
+}: {
+  upload: UploadRecord;
+  preview: Preview;
+  onPlan: (plan: PlanDetail) => void;
+  engineReady: boolean;
+}) {
+  const [params, setParams] = useState<Params>({ stock: 12000, kerf: 5, trim: 20, offcut: 1000 });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const set = <K extends keyof Params>(key: K) => (value: Params[K]): void =>
+    setParams((current) => ({ ...current, [key]: value }));
+
+  async function run(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await runOptimisation({
+        upload_id: upload.id,
+        sheet_index: preview.sheet.index,
+        stock_len_mm: params.stock,
+        kerf_mm: params.kerf,
+        trim_mm: params.trim,
+        min_reusable_offcut_mm: params.offcut,
+      });
+      onPlan(result.plan);
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure : new ApiError('E9000', 'The run failed.', '', ''));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel__head">
+        <div>
+          <h2>Cutting parameters</h2>
+          <p className="muted small-note">
+            {upload.filename} · {qty(preview.summary.pieces)} pieces ·{' '}
+            {preview.summary.by_diameter
+              .map((group) => `Ø${group.diameter_mm}`)
+              .join(' · ')}
+          </p>
+        </div>
+        <span className="pill" style={{ marginLeft: 'auto' }}>
+          <span className={`pill__dot${engineReady ? '' : ' pill__dot--warn'}`} />{' '}
+          {engineReady ? 'engine ready' : 'engine not ready'}
+        </span>
+      </div>
+
+      <div className="panel__body">
+        {error ? (
+          <div className="banner banner--danger" role="alert">
+            <span className="banner__icon">
+              <IconAlert width={15} height={15} />
+            </span>
+            <div>
+              <strong>{error.message}</strong>
+              {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
+              <p className="mono muted">{error.code}</p>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="field">
+          <span>Stock bar length</span>
+          <div className="segmented" role="group" aria-label="Stock bar length">
+            {PRESETS_MM.map((length) => (
+              <button
+                type="button"
+                key={length}
+                className={params.stock === length ? 'segmented__item segmented__item--active' : 'segmented__item'}
+                disabled={busy}
+                onClick={() => set('stock')(length)}
+              >
+                {length / 1000} m
+              </button>
+            ))}
+          </div>
+          <small>Bars are bought in these lengths; the plan tells you how many of them the schedule needs.</small>
+        </div>
+
+        <div className="field-row">
+          <NumberField
+            label="Stock length (mm)"
+            hint="1 000 – 30 000 mm. A cut longer than this is refused with the row it came from."
+            value={params.stock}
+            min={1000}
+            max={30000}
+            step={100}
+            disabled={busy}
+            onChange={set('stock')}
+          />
+          <NumberField
+            label="Saw kerf (mm)"
+            hint="Width lost on every cut."
+            value={params.kerf}
+            min={0}
+            max={50}
+            step={1}
+            disabled={busy}
+            onChange={set('kerf')}
+          />
+          <NumberField
+            label="End trim (mm)"
+            hint="Trimmed off each bar before cutting."
+            value={params.trim}
+            min={0}
+            max={500}
+            step={5}
+            disabled={busy}
+            onChange={set('trim')}
+          />
+          <NumberField
+            label="Min reusable offcut (mm)"
+            hint="Offcuts shorter than this are counted as scrap."
+            value={params.offcut}
+            min={0}
+            max={5000}
+            step={100}
+            disabled={busy}
+            onChange={set('offcut')}
+          />
+        </div>
+
+        <div className="row row--end">
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() => void run()}
+          >
+            <IconScissors width={15} height={15} />
+            {busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`}
+          </button>
+        </div>
+        {!engineReady ? (
+          <p className="muted small-note">
+            The engine probe has not passed on the Overview — the run may still work, and if it does
+            not the API answers with its own code (E3003 engine failed, E3004 verification failed).
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -54,7 +54,7 @@ final class FakeRunner implements ProcessRunner
 
 final class FakeBbsReader implements BbsReader
 {
-    /** @var list<array{method:string,path:string,sheet:int}> */
+    /** @var list<array{method:string,path:string,sheet:int,mapping:array<string,int>,grade:string,unit:string}> */
     public array $calls = [];
 
     /**
@@ -65,12 +65,13 @@ final class FakeBbsReader implements BbsReader
         private array $inspectPayload = [],
         private array $parsePayload = [],
         private ?ImportException $failWith = null,
+        private ?ImportException $failParseWith = null,
     ) {
     }
 
     public function inspect(string $path): array
     {
-        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1];
+        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1, 'mapping' => [], 'grade' => '', 'unit' => 'mm'];
         if ($this->failWith !== null) {
             throw $this->failWith;
         }
@@ -84,7 +85,17 @@ final class FakeBbsReader implements BbsReader
         string $defaultGrade = '',
         string $lengthUnit = 'mm',
     ): array {
-        $this->calls[] = ['method' => 'parse', 'path' => $path, 'sheet' => $sheetIndex];
+        if ($this->failParseWith !== null) {
+            throw $this->failParseWith;
+        }
+        $this->calls[] = [
+            'method' => 'parse',
+            'path' => $path,
+            'sheet' => $sheetIndex,
+            'mapping' => $mapping,
+            'grade' => $defaultGrade,
+            'unit' => $lengthUnit,
+        ];
         if ($this->failWith !== null) {
             throw $this->failWith;
         }

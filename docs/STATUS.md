@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** `scripts\setup.ps1` → `scripts\test.ps1` → open `/api/health` and paste the JSON
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** run `scripts\test.ps1`, then open `/app/uploads` in the browser and import your workbook — the upload → 12 m → plan path is now implemented end to end
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -16,9 +16,9 @@ deferred verification task before deployment.
 | Phase | State | Gate to leave it |
 |---|---|---|
 | 0 — local environment | **in progress**: code and scripts written; user must run them on Windows | `scripts\doctor.ps1` and `scripts\test.ps1` pass on the user's PC |
-| 1 — spreadsheet ingestion | not started | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget |
-| 2 — optimiser integration | not started | 20 schedules end-to-end locally, zero failed jobs, labels verified |
-| 3 — results and exports | not started | export reproducible from stored results |
+| 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → preview → mapping form` implemented; only your file has been read) |
+| 2 — optimiser integration | **built, awaiting your run** | 20 schedules end-to-end locally, zero failed jobs, labels verified (`POST /api/optimisations` implemented; real `proc_open` still unverified here) |
+| 3 — results and exports | **in progress** | results screen, cutting list, printing and CSV export built; XLSX/PDF exports not |
 | 4 — hardening and release candidate | not started | security pass + deployment runbook written |
 | 5 — hosting acquisition and deployment | **deferred by decision** | probe gates G1–G10 pass on the acquired server |
 
@@ -69,6 +69,8 @@ are separate risks and both are documented.
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
 | **HTML delivery**: `/`, `/app`, `/app/{section}` serve the bundle; unbuilt bundle ⇒ readable instruction page, not a blank screen; `no-store` HTML + immutable hashed assets | `app/Http/Html.php`, `public/index.php`, `public/.htaccess` |
+| **Upload → optimise → plan over HTTP**: 5 routes, JSON envelope `{data}`/`{error}`, file-per-record store (`storage/schedules/{id}/`, `storage/plans/{id}.json`), JSON-only writes with a 256 KiB cap, same-origin check, storage errors as `E4001` + correlation id | `app/Http/{SchedulesApi,Request,RequestException,ApiResponse}.php`, `app/Storage/FileStore.php`, `public/index.php` |
+| **Workspace screens that do the work**: drag-drop upload, detected column mapping as chips, per-row problem tags, manual mapping form, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, CSV export | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
 
 Commits: `711bea9` (engine), `8654393` (documentation system), plus the
 local-development commit.
@@ -84,18 +86,21 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 139 tests / 552 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, CSV export) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 166 tests / 693 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 18 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
+| Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 17 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008` |
+| The same path through **real HTTP + multipart** | **No** | wasm PHP has no `$_FILES`/`move_uploaded_file` | your PC: import the workbook at `/app/uploads` |
+| CSV cutting-list export | **Yes** | `PlanCsvTest` against the recorded 12 m result | 5 tests: header, one row per bar, quoting, formula-injection guard, empty plan |
 | The same chain through a real child process | **No** | wasm PHP has no `proc_open` | your PC: `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` |
 | Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
 | `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
-| PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 57 files | |
+| PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 66 files | |
 | PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | not on the import path any more (ADR-0009); only reports will need it |
 | Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
 | Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
-| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 183 kB JS / 58 kB gzip | `npm run build` in `scripts\test.ps1` |
-| How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/` and `/app`, report layout issues |
+| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 215 kB JS / 65 kB gzip + 32 kB CSS | `npm run build` in `scripts\test.ps1` |
+| How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/`, `/app/uploads`, `/app/optimisations`, `/app/plans`; report layout issues |
 | Composer / PHPUnit | **No** | Composer not installed in sandbox | your PC: `setup.ps1` |
 | PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
 | Everything hosting-related | **No** | no server | Phase 5 |
@@ -118,8 +123,9 @@ it. When you do, this table is updated with the date and the command output.
 | P0-05 | Report any failures; agent fixes and adds a regression test | both |
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
-| P1-03 | Upload endpoint + storage + validation | agent |
-| P2-11 | Wire the tested pipeline (`OptimisationService`) behind `/api/uploads` and `/api/optimisations` | agent |
+| P0-04d | Import your workbook at `/app/uploads`, run 12 m, then open the plan and print it — report what is wrong (numbers *and* layout) | user |
+| P3-08 | XLSX + PDF exports (P3-03, P3-04) and the pattern diagram (P3-02) | agent |
+| P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
 ---
@@ -144,8 +150,8 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 80 tests, 271 assertions, ~190 ms (wasm) | < 2 s | 30 s |
-| Front-end bundle | 183 kB JS (58 kB gzip) + 24 kB CSS | < 250 kB JS | 500 kB |
+| PHP unit suite | 166 tests, 693 assertions, ~0.7 s (wasm) | < 2 s | 30 s |
+| Front-end bundle | 215 kB JS (65 kB gzip) + 32 kB CSS | < 250 kB JS | 500 kB |
 | Python unit suite | 13 tests, 0.19 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
@@ -168,6 +174,30 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — the app now does the work: upload → optimise → plan
+- Did: the HTTP path behind the screens. `app/Storage/FileStore.php` (one
+  directory per schedule, one JSON file per plan, atomic writes, 32-hex ids,
+  millisecond ordering), `app/Http/SchedulesApi.php` (upload, list, preview,
+  optimise, plans, plan — projections never leak filesystem paths),
+  `app/Http/{Request,RequestException,ApiResponse}.php` (JSON-only writes,
+  256 KiB cap, same-origin check, storage errors → `E4001` + correlation id),
+  five routes in `public/index.php`. Front end: `pages/{Schedules,Optimisations,
+  Plans}.tsx` and `components/{UploadCard,SchedulePreview,MappingForm,RunForm,
+  PlanView}.tsx`, `api/client.ts` (typed, `ApiError`), `lib/format.ts`; the
+  `InBuildView` placeholders are gone. `app/Job/PlanCsv.php` +
+  `GET /api/optimisations/{id}/export.csv` and a print stylesheet give the
+  cutting list a way out of the browser.
+- Verified: PHP **166 tests / 693 assertions / 0 failures** (wasm 8.3.11), all
+  66 PHP files parse; `tsc --noEmit` clean; `vite build` 215 kB JS (65 kB gzip)
+  + 32 kB CSS; `check_frontend.py` 0 problems; `check_docs.py` 0 problems.
+  Real answer unchanged: **104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7),
+  94.63 % used, 10.90 m reusable, 2.94 m scrap, nominal 284.3 kg**.
+- Not verified: real multipart upload and the real `proc_open` solve (sandbox has
+  neither), Persian/other-language header synonyms beyond the fixtures, how any
+  of it looks in a browser, XLSX/PDF exports (not built).
+- Next: you import the workbook at `/app/uploads` and report; then XLSX/PDF
+  exports and writing plans into the MariaDB result tables.
 
 ### 2026-12-28 — agent — Excel Bar Bending Schedule in, bar count out
 - Did: read the user's real workbook (Google Drive `1JY7pu…`, 7 849 B) and used it

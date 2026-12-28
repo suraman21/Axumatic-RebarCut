@@ -1622,6 +1622,607 @@ svg {
   font-size: 0.82rem;
 }
 
+/* 13b. Workspace: import, run and plan surfaces --------------------------- */
+.page-head__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.small-note {
+  font-size: 0.78rem;
+  margin: 0;
+  color: var(--muted-2);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.row--end {
+  justify-content: flex-end;
+}
+
+/* Form fields -------------------------------------------------------------- */
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > span {
+  font-size: 0.75rem;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: var(--muted-2);
+}
+
+.field small {
+  font-size: 0.73rem;
+  line-height: 1.45;
+  color: var(--muted-2);
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.87rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--ring);
+}
+
+.field input:disabled,
+.field select:disabled {
+  background: var(--canvas);
+  color: var(--muted-2);
+}
+
+.field--inline {
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+}
+
+.field--inline > span {
+  white-space: nowrap;
+}
+
+.field--inline select {
+  width: auto;
+  min-width: 220px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 12px;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  width: fit-content;
+}
+
+.segmented__item {
+  padding: 7px 15px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.83rem;
+  font-weight: 620;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.segmented__item:hover:not([disabled]) {
+  color: var(--ink-2);
+}
+
+.segmented__item--active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Drop zone ---------------------------------------------------------------- */
+.dropzone {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: clamp(22px, 4vw, 38px) 20px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--canvas) 100%);
+  text-align: center;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.dropzone--over {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.dropzone__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.dropzone h3 {
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+}
+
+.dropzone p {
+  max-width: 48ch;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Mapping chips ------------------------------------------------------------ */
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chip strong {
+  font-weight: 620;
+  color: var(--ink-2);
+}
+
+.chip__muted {
+  color: var(--muted-2);
+}
+
+.chip--static {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 560;
+}
+
+/* Manual mapping ----------------------------------------------------------- */
+.mapping {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--brand-line);
+  background: var(--brand-soft);
+}
+
+.mapping__head {
+  display: grid;
+  gap: 3px;
+}
+
+.mapping__head h3 {
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
+}
+
+.mapping-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Data tables -------------------------------------------------------------- */
+.data-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 10px;
+  text-align: left;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 0.7rem;
+  font-weight: 660;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted-2);
+}
+
+.data-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table tbody tr:hover td {
+  background: var(--canvas);
+}
+
+.data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table .row--flagged td,
+.data-table tr.row--flagged td {
+  background: var(--warn-soft);
+}
+
+.data-table button {
+  margin-top: 4px;
+}
+
+.cuts {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+/* Tags --------------------------------------------------------------------- */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.72rem;
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.tag--ok {
+  color: #0b7d6e;
+  background: var(--success-soft);
+  border-color: #c6ebe3;
+}
+
+.tag--warn {
+  color: #8d5209;
+  background: var(--warn-soft);
+  border-color: #f0dcbb;
+}
+
+.tag--muted {
+  color: var(--muted);
+  background: var(--canvas-2);
+  border-color: var(--line);
+}
+
+/* Totals ------------------------------------------------------------------- */
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+  gap: 10px;
+}
+
+.total {
+  display: grid;
+  gap: 2px;
+  padding: 11px 13px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.total--accent {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+}
+
+.total__label {
+  font-size: 0.71rem;
+  font-weight: 640;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-2);
+}
+
+.total__value {
+  font-size: 1.02rem;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.total__hint {
+  font-size: 0.73rem;
+  color: var(--muted-2);
+}
+
+/* Banners: danger variant + detail lines ---------------------------------- */
+.banner--danger {
+  border-color: #f2c8c8;
+  background: var(--danger-soft);
+}
+
+.banner--warn .banner__icon {
+  color: var(--warn);
+}
+
+.banner--danger .banner__icon {
+  color: var(--danger);
+}
+
+.banner .mono {
+  font-size: 0.73rem;
+  color: var(--muted-2);
+}
+
+.banner > div > p + p {
+  margin-top: 2px;
+}
+
+/* The answer -------------------------------------------------------------- */
+.result-hero {
+  display: grid;
+  gap: 8px;
+  padding: clamp(18px, 3vw, 26px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--brand-line);
+  background:
+    radial-gradient(120% 140% at 0% 0%, #ffffff 0%, var(--brand-soft) 58%, #e6ebff 100%);
+  box-shadow: var(--shadow-sm);
+}
+
+.result-hero__eyebrow {
+  font-size: 0.69rem;
+  font-weight: 720;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--brand-ink);
+}
+
+.result-hero__answer {
+  margin: 0;
+  font-size: clamp(1.1rem, 1rem + 0.8vw, 1.5rem);
+  font-weight: 660;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.result-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.plan-actions {
+  align-items: center;
+}
+
+.plan-actions .btn {
+  text-decoration: none;
+}
+
+/* Group cards ------------------------------------------------------------- */
+.group-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.group-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.group-card__head strong {
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+}
+
+.group-card__stats {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.group-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mini-stat {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  font-size: 0.82rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-stat small {
+  font-size: 0.67rem;
+  font-weight: 640;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-2);
+}
+
+/* Cutting list toggle ----------------------------------------------------- */
+.bars {
+  border-top: 1px dashed var(--line-strong);
+  padding-top: 8px;
+}
+
+.bars__toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 0.81rem;
+  font-weight: 620;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bars__toggle:hover {
+  text-decoration: underline;
+}
+
+.bars__body {
+  display: none;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.bars--open .bars__body {
+  display: block;
+}
+
+/* List rows --------------------------------------------------------------- */
+.list {
+  display: grid;
+}
+
+.list__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.list__row:last-child {
+  border-bottom: 0;
+}
+
+.list__row:hover:not([disabled]) {
+  background: var(--canvas);
+}
+
+.list__row[disabled] {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.list__icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.list__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.list__main strong {
+  font-weight: 620;
+  font-size: 0.87rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list__main small,
+.list__meta {
+  font-size: 0.76rem;
+  color: var(--muted-2);
+}
+
+.list__meta {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 14. Responsive ---------------------------------------------------------- */
 @media (max-width: 1080px) {
   .hero__inner {
@@ -1776,11 +2377,60 @@ svg {
   .site-footer,
   .cta,
   .sidebar,
-  .topbar {
+  .topbar,
+  .page-head__actions,
+  .segmented,
+  .dropzone,
+  .bars__toggle {
     display: none !important;
   }
 
   body {
     background: #fff;
+  }
+
+  .content {
+    padding: 0;
+  }
+
+  /* The cutting list is the deliverable: print it even when it is folded away
+     on screen, and keep each bar row on one page. */
+  .bars {
+    border-top: 1px solid #ddd;
+  }
+
+  .bars__body {
+    display: block !important;
+    border-color: #ddd;
+  }
+
+  .data-table {
+    min-width: 0;
+    font-size: 0.75rem;
+  }
+
+  .data-table th {
+    background: #f4f4f4;
+    position: static;
+  }
+
+  .panel,
+  .group-card,
+  .result-hero {
+    box-shadow: none;
+    border-color: #ddd;
+    break-inside: avoid;
+  }
+
+  .result-hero {
+    background: #fff;
+  }
+
+  .data-table tr {
+    break-inside: avoid;
+  }
+
+  a[href]::after {
+    content: '';
   }
 }

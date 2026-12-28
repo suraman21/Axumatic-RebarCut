@@ -1,0 +1,361 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+use App\Import\BbsReader;
+use App\Import\ImportException;
+use App\Import\ImportPreview;
+use App\Import\RowValidator;
+use App\Job\OptimisationService;
+use App\Storage\FileStore;
+use App\Support\Text;
+
+/**
+ * The four things the workspace can do, in one place:
+ *
+ *   upload   → store the workbook, read it, return sheets + a preview
+ *   preview  → re-read one sheet with the operator's column mapping
+ *   optimise → job → solve → verify → a plan with its bar count, stored
+ *   history  → list the stored schedules and plans
+ *
+ * Deliberately free of superglobals: `$file`, `$body` and the "was this really
+ * an upload" check are passed in, so every path — including the failures — is
+ * testable without a web server. `public/index.php` is the only place that
+ * touches `$_FILES`, `php://input` and headers.
+ */
+final class SchedulesApi
+{
+    /**
+     * @param \Closure(string):bool|null $isUploadedFile defaults to is_uploaded_file();
+     *        injected by tests, which run outside a request
+     */
+    public function __construct(
+        private readonly FileStore $store,
+        private readonly BbsReader $reader,
+        private readonly OptimisationService $service,
+        private readonly RowValidator $rowValidator = new RowValidator(),
+        private readonly int $maxUploadBytes = 10_485_760,
+        private readonly ?\Closure $isUploadedFile = null,
+    ) {
+    }
+
+    /**
+     * @param array{name?:string,tmp_name?:string,size?:int,error?:int}|null $file one entry of $_FILES
+     * @return array<string,mixed> payload for the browser
+     */
+    public function upload(?array $file, string $defaultGrade = ''): array
+    {
+        if ($file === null || !isset($file['tmp_name'])) {
+            throw new ImportException('E1001', 'No file was uploaded. Choose a .xlsx, .xlsm or .csv schedule.');
+        }
+
+        $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($error !== UPLOAD_ERR_OK) {
+            throw new ImportException(
+                in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 'E1002' : 'E1001',
+                self::uploadErrorMessage($error)
+            );
+        }
+
+        $filename = self::safeFilename((string) ($file['name'] ?? 'schedule.xlsx'));
+        if (FileStore::extensionOf($filename) === '') {
+            throw new ImportException('E1001', 'Only .xlsx, .xlsm and .csv files are supported.');
+        }
+
+        $size = (int) ($file['size'] ?? 0);
+        if ($size > $this->maxUploadBytes) {
+            throw new ImportException('E1002', sprintf(
+                'This file is %s MB; the limit is %s MB.',
+                number_format($size / 1_048_576, 1),
+                number_format($this->maxUploadBytes / 1_048_576, 1)
+            ));
+        }
+
+        $tmpPath = (string) $file['tmp_name'];
+        $isUpload = $this->isUploadedFile ?? static fn (string $path): bool => is_uploaded_file($path);
+        if (!$isUpload($tmpPath) || !is_file($tmpPath)) {
+            throw new ImportException('E1001', 'The upload did not arrive complete. Try again.');
+        }
+
+        $sha256 = (string) @hash_file('sha256', $tmpPath);
+        $record = $this->store->createUpload($tmpPath, $filename, $sha256);
+        $source = $this->store->sourcePath($record);
+        if ($source === null) {
+            throw new ImportException('E1005', 'The file was stored but cannot be read back. Upload it again.');
+        }
+
+        $inspect = $this->reader->inspect($source);
+
+        // A sheet whose header cannot be found is not a failed upload: the file
+        // is stored, the sheets are listed, and the operator maps the columns by
+        // hand through the preview endpoint. Only a file we cannot open fails here.
+        $preview = null;
+        $previewError = null;
+        try {
+            $preview = $this->readPreview($source, 0, [], $defaultGrade, 'mm');
+            $record = $this->store->patchUpload((string) $record['id'], [
+                'sheet' => $preview->sheet,
+                'stats' => $preview->summary(),
+            ]) ?? $record;
+        } catch (ImportException $error) {
+            $previewError = ['code' => $error->errorCode, 'detail' => $error->detail];
+        }
+
+        return [
+            'upload' => self::uploadView($record),
+            'format' => (string) ($inspect['format'] ?? ''),
+            'sheets' => is_array($inspect['sheets'] ?? null) ? $inspect['sheets'] : [],
+            'preview' => $preview?->toArray(),
+            'preview_error' => $previewError,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $body sheet_index, mapping, default_grade, length_unit
+     * @return array<string,mixed>
+     */
+    public function preview(string $uploadId, array $body): array
+    {
+        $record = $this->requireUpload($uploadId);
+        $source = $this->store->sourcePath($record);
+        if ($source === null) {
+            throw new ImportException('E1005', 'The stored workbook is missing. Upload it again.');
+        }
+
+        $preview = $this->readPreview(
+            $source,
+            self::intOr($body['sheet_index'] ?? 0, 0),
+            self::mapping($body['mapping'] ?? []),
+            self::stringOr($body['default_grade'] ?? ''),
+            self::unitOr($body['length_unit'] ?? 'mm'),
+        );
+
+        return ['preview' => $preview->toArray(), 'upload' => self::uploadView($record)];
+    }
+
+    /**
+     * @param array<string,mixed> $body
+     * @return array<string,mixed>
+     */
+    public function optimise(array $body): array
+    {
+        $record = $this->requireUpload(self::stringOr($body['upload_id'] ?? ''));
+        $source = $this->store->sourcePath($record);
+        if ($source === null) {
+            throw new ImportException('E1005', 'The stored workbook is missing. Upload it again.');
+        }
+
+        $options = [
+            'sheet_index' => self::intOr($body['sheet_index'] ?? 0, 0),
+            'mapping' => self::mapping($body['mapping'] ?? []),
+            'default_grade' => self::stringOr($body['default_grade'] ?? ''),
+            'length_unit' => self::unitOr($body['length_unit'] ?? 'mm'),
+        ];
+        foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
+            if (isset($body[$key]) && (is_int($body[$key]) || is_string($body[$key]))) {
+                $options[$key] = $body[$key];
+            }
+        }
+        if (is_array($body['accept_source_rows'] ?? null)) {
+            $options['accept_source_rows'] = array_values(array_filter(
+                $body['accept_source_rows'],
+                static fn ($row): bool => is_int($row)
+            ));
+        }
+
+        $run = $this->service->plan($source, $options);
+
+        $plan = $this->store->savePlan([
+            'upload_id' => (string) $record['id'],
+            'filename' => (string) $record['filename'],
+            'fingerprint' => (string) $run['job_fingerprint'],
+            'params' => [
+                'stock_len_mm' => (int) $run['job']['stock_len_mm'],
+                'kerf_mm' => (int) $run['job']['kerf_mm'],
+                'trim_mm' => (int) $run['job']['trim_mm'],
+                'min_reusable_offcut_mm' => (int) $run['job']['min_reusable_offcut_mm'],
+                'sheet' => $run['preview']['sheet'] ?? [],
+            ],
+            'preview' => $run['preview']['summary'] ?? [],
+            'summary' => $run['summary'],
+        ]);
+
+        return ['plan' => self::planView($plan, true)];
+    }
+
+    /** @return array<string,mixed> */
+    public function uploads(): array
+    {
+        $uploads = [];
+        foreach ($this->store->listUploads() as $record) {
+            $plans = $this->store->listPlans((string) $record['id'], 1);
+            $uploads[] = self::uploadView($record) + [
+                'bars_needed' => isset($plans[0]['summary']['bars_needed']) ? (int) $plans[0]['summary']['bars_needed'] : null,
+            ];
+        }
+        return ['uploads' => $uploads];
+    }
+
+    /** @return array<string,mixed> */
+    public function plans(?string $uploadId = null): array
+    {
+        $plans = [];
+        foreach ($this->store->listPlans($uploadId) as $record) {
+            $plans[] = self::planView($record, false);
+        }
+        return ['plans' => $plans];
+    }
+
+    /** @return array<string,mixed> */
+    public function plan(string $id): array
+    {
+        $record = $this->store->findPlan($id);
+        if ($record === null) {
+            throw new ImportException('E1006', 'That plan does not exist. Import the schedule again.');
+        }
+        return ['plan' => self::planView($record, true)];
+    }
+
+    /** @return array<string,mixed> */
+    private function requireUpload(string $id): array
+    {
+        $record = $this->store->findUpload($id);
+        if ($record === null) {
+            throw new ImportException('E1005', 'That schedule is not in the workspace any more. Upload it again.');
+        }
+        return $record;
+    }
+
+    /**
+     * @param array<string,int> $mapping
+     */
+    private function readPreview(
+        string $path,
+        int $sheetIndex,
+        array $mapping,
+        string $defaultGrade,
+        string $lengthUnit,
+    ): ImportPreview {
+        return $this->rowValidator->review(
+            $this->reader->parse($path, $sheetIndex, $mapping, $defaultGrade, $lengthUnit)
+        );
+    }
+
+    /**
+     * What the UI is allowed to see about an upload. No filesystem paths.
+     *
+     * @param array<string,mixed> $record
+     * @return array<string,mixed>
+     */
+    private static function uploadView(array $record): array
+    {
+        $preview = is_array($record['preview'] ?? null) ? $record['preview'] : [];
+        return [
+            'id' => (string) ($record['id'] ?? ''),
+            'filename' => (string) ($record['filename'] ?? ''),
+            'bytes' => (int) ($record['bytes'] ?? 0),
+            'uploaded_at' => (string) ($record['uploaded_at'] ?? ''),
+            'sheet' => is_array($record['sheet'] ?? null) ? $record['sheet'] : null,
+            'stats' => is_array($record['stats'] ?? null) ? $record['stats'] : null,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $record
+     * @return array<string,mixed>
+     */
+    private static function planView(array $record, bool $full): array
+    {
+        $summary = is_array($record['summary'] ?? null) ? $record['summary'] : [];
+        $totals = is_array($summary['totals'] ?? null) ? $summary['totals'] : [];
+        $groups = is_array($summary['groups'] ?? null) ? $summary['groups'] : [];
+
+        $view = [
+            'id' => (string) ($record['id'] ?? ''),
+            'upload_id' => (string) ($record['upload_id'] ?? ''),
+            'filename' => (string) ($record['filename'] ?? ''),
+            'created_at' => (string) ($record['created_at'] ?? ''),
+            'stock_len_mm' => (int) ($summary['stock_len_mm'] ?? 0),
+            'bars_needed' => (int) ($summary['bars_needed'] ?? 0),
+            'pieces' => (int) ($totals['pieces'] ?? 0),
+            'utilisation_pct' => (float) ($totals['utilisation_pct'] ?? 0),
+            'waste_pct' => (float) ($totals['waste_pct'] ?? 0),
+            'weight_kg' => (float) ($totals['weight_kg'] ?? 0),
+            'reusable_offcut_mm' => (int) ($totals['reusable_offcut_mm'] ?? 0),
+            'scrap_mm' => (int) ($totals['scrap_mm'] ?? 0),
+            'answer' => (string) ($summary['answer'] ?? ''),
+            'optimality' => array_values(array_unique(array_map(
+                static fn ($group): string => (string) ($group['optimality'] ?? ''),
+                $groups
+            ))),
+        ];
+
+        if (!$full) {
+            return $view;
+        }
+
+        $view['params'] = is_array($record['params'] ?? null) ? $record['params'] : [];
+        $view['preview'] = is_array($record['preview'] ?? null) ? $record['preview'] : [];
+        $view['groups'] = $groups;          // includes the bar-by-bar cutting list
+        $view['totals'] = $totals;
+        $view['fingerprint'] = (string) ($record['fingerprint'] ?? '');
+
+        return $view;
+    }
+
+    private static function safeFilename(string $name): string
+    {
+        $base = basename(str_replace('\\', '/', $name));
+        $base = preg_replace('/[^A-Za-z0-9._ ()-]/', '_', $base) ?? 'schedule';
+        return Text::cut(trim($base), 120) ?: 'schedule';
+    }
+
+    private static function uploadErrorMessage(int $error): string
+    {
+        return match ($error) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'The file is larger than the server allows. Raise upload_max_filesize or split the schedule.',
+            UPLOAD_ERR_PARTIAL => 'The upload stopped before it finished. Try again on a stable connection.',
+            UPLOAD_ERR_NO_FILE => 'No file was uploaded.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'The server could not write the upload to disk.',
+            default => 'The upload failed before it reached the application.',
+        };
+    }
+
+    /** @return array<string,int> */
+    private static function mapping(mixed $value): array
+    {
+        $mapping = [];
+        if (!is_array($value)) {
+            return $mapping;
+        }
+        foreach ($value as $field => $column) {
+            if (is_string($field) && (is_int($column) || (is_string($column) && ctype_digit($column)))) {
+                $mapping[$field] = (int) $column;
+            }
+        }
+        return $mapping;
+    }
+
+    private static function intOr(mixed $value, int $default): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('/^-?\d+$/', $value) === 1) {
+            return (int) $value;
+        }
+        return $default;
+    }
+
+    private static function stringOr(mixed $value): string
+    {
+        return is_string($value) ? trim($value) : '';
+    }
+
+    private static function unitOr(mixed $value): string
+    {
+        return is_string($value) && in_array($value, ['mm', 'cm', 'm'], true) ? $value : 'mm';
+    }
+}

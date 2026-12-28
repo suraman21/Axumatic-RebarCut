@@ -2,7 +2,8 @@
 
 Three contracts live here:
 
-1. **Browser ↔ PHP** — JSON over HTTPS, session-authenticated.
+1. **Browser ↔ PHP** — JSON over HTTPS. Writes are same-origin and
+   `content-type: application/json`; accounts and sessions are not built yet.
 2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
    normalised rows (§6). Implemented and tested against the customer's own file.
 3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
@@ -16,16 +17,16 @@ Three contracts live here:
 |---|---|
 | Base path | `/api` |
 | Media type | `application/json; charset=utf-8` (uploads: `multipart/form-data`) |
-| IDs | UUIDv4 strings in payloads, `BINARY(16)` in the DB |
+| IDs | 32 hex characters (file store `storage/`, plan ids), opaque to the client |
 | Timestamps | ISO-8601 UTC, `2026-12-28T09:15:00Z` |
 | Lengths | integers, millimetres, field names end in `_mm` |
 | Counts | integers, field names are plural (`bars`, `pieces`) |
 | Percentages | numbers with 2 decimals (`98.48`) |
-| Auth | session cookie; `X-CSRF-Token` required on POST/PUT/DELETE |
+| Auth | none yet: single operator, local install. Writes are refused cross-origin (`E2008`) until accounts ship |
 | Error shape | `{"error":{"code":"E2003","message":"…","details":{…},"correlation_id":"…"}}` |
-| Success shape | resource object or `{"data":…}` for collections |
+| Success shape | `{"data":…}` always, success or not; failures are `{"error":…}` |
 | Versioning | additive changes only; breaking changes require `/api/v2` |
-| Rate limits | per session; optimisation is serialised by a lock (429 with `retry_after_s`) |
+| Request size | JSON bodies ≤ 256 KiB; the optimisation request carries a schedule id, never the sheet itself |
 
 Every error code in §7 of `SYSTEM-DESIGN.md` is returned verbatim in `code`.
 `message` is user-facing and translatable; `details` is machine-readable and
@@ -35,194 +36,315 @@ never contains paths or stack traces.
 
 ## 2. Endpoints
 
-> **Status:** the shapes below are the target contract. Implemented today:
-> `/api`, `/api/health`, `/api/error-catalog` and the HTML routes. The import
-> pipeline that will sit behind `/api/uploads` and `/api/optimisations` exists
-> and is tested (`app/Import/`, `app/Job/`, §6); the HTTP layer and persistence
-> for it are the next step.
+> **Status:** the import → optimise → plan path is implemented
+> (`app/Http/SchedulesApi.php`, `public/index.php`) and covered by
+> `tests/php/SchedulesApiTest.php` + `tests/php/ApiRequestTest.php`. Exports and
+> settings are not built yet; they stay in §5. Everything below is the shape the
+> code returns today — the envelope is `{"data":…}` on success and
+> `{"error":{…}}` on failure, never both.
 
-| Method | Path | Purpose | Auth |
+| Method | Path | Purpose | Status |
 |---|---|---|---|
-| `POST` | `/api/uploads` | upload a workbook, parse once, return sheets + detected mapping | session |
-| `GET` | `/api/uploads/{id}` | upload metadata and parse summary | owner |
-| `POST` | `/api/uploads/{id}/mapping` | save a mapping version and get the validation report | owner |
-| `GET` | `/api/uploads/{id}/preview` | re-read the validation report for a mapping version | owner |
-| `POST` | `/api/optimisations` | run one optimisation with one stock length | owner |
-| `GET` | `/api/optimisations/{id}` | fetch the stored result snapshot | owner |
-| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel cutting schedule | owner |
-| `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | owner |
-| `GET` | `/api/settings` · `PUT` | account defaults (kerf, trim, offcut, stock lengths, allowlists) | owner |
-| `GET` | `/api/health` | engine status: interpreter, OR-Tools version, last probe, queue depth | owner |
+| `POST` | `/api/uploads` | upload a workbook, store it, parse it once, return sheets + preview | built |
+| `GET` | `/api/uploads` | stored schedules, newest first, with `bars_needed` when a plan exists | built |
+| `POST` | `/api/uploads/{id}/preview` | re-read a stored schedule (other sheet, manual mapping) | built |
+| `POST` | `/api/optimisations` | run one optimisation with one stock length | built |
+| `GET` | `/api/optimisations` | stored plans, newest first, optional `?upload_id=` | built |
+| `GET` | `/api/optimisations/{id}` | one stored plan, including the bar-by-bar cutting list | built |
+| `GET` | `/api/optimisations/{id}/export.csv` | cutting list as CSV (Excel/phone friendly) | built, §2.6 |
+| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel cutting schedule | planned, §2.6 |
+| `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
+| `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
+| `GET` | `/api/error-catalog` | every error code with its user-facing message | built |
 
----
+Writes (`POST`) are refused with `E2008` when the body is not JSON with
+`content-type: application/json`, when the body exceeds 256 KiB, or when a
+cross-origin page posts to the API (`Origin` host/port ≠ `Host`). Reads are
+plain `GET`s.
+
+Errors used on this path:
+
+| Code | HTTP | When |
+|---|---|---|
+| `E1001` | 400 | no file, wrong extension, or not an upload the server accepted |
+| `E1002` | 400 | larger than `limits.max_upload_bytes` |
+| `E1005` | 404 | the schedule id is not in the workspace any more |
+| `E1006` | 404 | the plan id does not exist |
+| `E2005` | 422 | a requested length fits no stock bar, or the row has no length |
+| `E3003` | 500 | the engine failed, timed out or wrote nothing usable |
+| `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
+| `E4001` | 507 | the workspace could not be written; the envelope carries a `correlation_id` |
+| `E2008` | 400 | malformed request: bad JSON, wrong type, out-of-range parameter |
 
 ### 2.1 `POST /api/uploads`
 
-`multipart/form-data` with `file`. Server-side checks: extension
-(`.xlsx|.xls|.csv`), detected MIME, size ≤ `limits.max_upload_bytes`, zip
-structure sanity for OOXML, sheet/row caps.
+`multipart/form-data` with one field, `file` (`.xlsx`, `.xlsm`, `.csv`, or an
+`.xls` that carries an OOXML/CSV payload). Server-side checks: extension, size ≤
+`limits.max_upload_bytes` (10 MiB), and that PHP really received an upload.
+
+The file is written to `storage/schedules/{id}/source.xlsx` and read once, so a
+retry does not need the browser to upload again. Response `201`:
 
 ```json
 {
-  "upload_id": "6f1c…",
-  "original_name": "Block-B-BBS.xlsx",
-  "size_bytes": 184320,
-  "sha256": "9d2f…",
-  "parse_ms": 1180,
-  "sheets": [
-    {"sheet_id": "a1…", "name": "Ground Floor", "index": 0,
-     "header_row": 4, "row_count": 812, "selected": true},
-    {"sheet_id": "b2…", "name": "Notes", "index": 1,
-     "header_row": null, "row_count": 6, "selected": false}
-  ],
-  "mapping": {
-    "columns": {"bar_mark": 1, "diameter": 2, "grade": null,
-                "length": 3, "quantity": 4, "member_ref": 5},
-    "confidence": {"bar_mark": 0.98, "diameter": 0.94, "length": 0.91,
-                   "quantity": 0.97, "grade": 0.0},
-    "units": {"length": "mm", "quantity": "count"}
-  },
-  "sample_rows": [
-    {"source_row": 5, "bar_mark": "B12-01", "diameter_mm": 12,
-     "length_mm": 4200, "quantity": 8, "member_ref": "B1"}
-  ]
+  "data": {
+    "upload": {
+      "id": "2f7c9a41b0e34d6f8a1c5d0e7b9a2c33",
+      "filename": "axumatic-footing-reinforcement-schedule.xlsx",
+      "bytes": 6124,
+      "uploaded_at": "2026-12-28T09:15:00Z",
+      "sheet": { "index": 0, "name": "Reinforcement Schedule" },
+      "stats": { "rows": 8, "importable_rows": 8, "flagged_rows": 0,
+                 "pieces": 104, "total_length_mm": 261180, "by_diameter": [ … ] }
+    },
+    "format": "xlsx",
+    "sheets": [
+      { "index": 0, "name": "Reinforcement Schedule", "detected_rows": 8,
+        "header": { "row_index": 2, "score": 15.0,
+                    "columns": { "member_ref": 0, "diameter_mm": 3, "spacing_mm": 4,
+                                 "quantity": 5, "length_mm": 6, "notes": 2 },
+                    "headers": ["Footing ID","Mat","Direction","Dia (mm)","Spacing (mm)",
+                                "No. of Bars","Cutting Length (mm)","Total Length (m)","Weight (kg)"],
+                    "missing": [], "reasons": ["3/3 required columns, 6 recognised"] },
+        "sample_rows": [ ["F1","Bottom","X","12","150","16","2350","",""] ] }
+    ],
+    "preview": { "sheet": {…}, "header": {…}, "units": {"length":"mm"},
+                 "rows": [ … §2.3 … ], "summary": {…} },
+    "preview_error": null
+  }
 }
 ```
 
-`confidence` is per column, 0–1, and drives the UI highlight. Nothing is hidden:
-a low-confidence column is shown for confirmation, not silently guessed.
+An upload **succeeds even when the header row cannot be detected**: the file is
+stored, `sheets[]` still lists every sheet, `preview` is `null` and
+`preview_error` explains what was looked for:
 
-### 2.2 `POST /api/uploads/{id}/mapping`
+```json
+{ "preview_error": { "code": "E1003",
+                     "detail": "No header row among the first 40 rows of sheet 'Notes': expected diameter, length and quantity columns." } }
+```
+
+The UI shows that as a form where the operator picks the sheet and the columns,
+then posts §2.3. A schedule that is stored but not understood is never silently
+dropped.
+
+### 2.2 `GET /api/uploads`
 
 ```json
 {
-  "sheet_ids": ["a1…"],
-  "header_row": 4,
-  "columns": {"bar_mark": 1, "diameter": 2, "length": 3, "quantity": 4, "grade": null},
-  "units": {"length": "mm"}
+  "data": {
+    "uploads": [
+      { "id": "2f7c…", "filename": "…xlsx", "bytes": 6124,
+        "uploaded_at": "2026-12-28T09:15:00Z",
+        "sheet": { "index": 0, "name": "Reinforcement Schedule" },
+        "stats": { "rows": 8, "pieces": 104, "total_length_mm": 261180, … },
+        "bars_needed": 23 }
+    ]
+  }
 }
 ```
 
-Response is the validation report — always complete, never truncated silently:
+`bars_needed` is `null` until a plan exists for that schedule (it is read from
+the newest stored plan, not recomputed). Ordering is newest first, by whole
+milliseconds, so two uploads in the same second still come back in the order
+they happened.
+
+### 2.3 `POST /api/uploads/{id}/preview`
+
+Used to switch sheets or to supply a mapping by hand after `preview_error`.
+Body (`content-type: application/json`):
 
 ```json
 {
-  "mapping_version": 2,
-  "totals": {"rows_read": 812, "valid": 806, "warnings": 4, "errors": 2,
-             "excluded": 0, "pieces": 4310},
-  "groups": [
-    {"diameter_mm": 12, "grade": "B500BWR", "distinct_lengths": 9,
-     "pieces": 1840, "min_length_mm": 450, "max_length_mm": 5400}
-  ],
-  "warnings": [
-    {"source_row": 44, "code": "W_DUPLICATE_MARK", "bar_mark": "B12-07",
-     "message": "Bar mark B12-07 appears twice."}
-  ],
-  "errors": [
-    {"source_row": 91, "column": "length", "code": "E2003",
-     "message": "Not a number: '4,200 mm ('"}
-  ]
+  "sheet_index": 0,
+  "mapping": { "diameter_mm": 3, "length_mm": 6, "quantity": 5 },
+  "default_grade": "B500BWR",
+  "length_unit": "mm"
 }
 ```
 
-### 2.3 `POST /api/optimisations`
+* `mapping` is optional. When present it **replaces** the detected mapping for
+  the fields it names; the rest stay as detected.
+* `default_grade` fills rows whose grade cell is empty.
+* `length_unit` is `mm` (default), `cm` or `m`.
+
+Response `200` — the preview plus the updated upload record:
 
 ```json
 {
-  "upload_id": "6f1c…",
-  "mapping_version": 2,
+  "data": {
+    "upload": { … },
+    "preview": {
+      "sheet": { "index": 0, "name": "Reinforcement Schedule" },
+      "header": { … },
+      "units": { "length": "mm" },
+      "rows": [
+        { "source_row": 4, "bar_mark": "", "member_ref": "F1",
+          "diameter_mm": 12, "length_mm": 2350, "quantity": 16,
+          "grade": "B500BWR", "spacing_mm": 150, "notes": "X",
+          "total_length_mm": 37600, "status": "ok", "problems": [],
+          "raw": { "Footing ID": "F1", "Dia (mm)": "12", … } }
+      ],
+      "summary": {
+        "rows": 8, "importable_rows": 8, "flagged_rows": 0,
+        "pieces": 104, "total_length_mm": 261180,
+        "by_diameter": [
+          { "diameter_mm": 12, "grade": "B500BWR", "rows": 6, "pieces": 76, "total_length_mm": 185800 },
+          { "diameter_mm": 16, "grade": "B500BWR", "rows": 2, "pieces": 28, "total_length_mm": 75380 }
+        ]
+      }
+    }
+  }
+}
+```
+
+`source_row` is the 1-based spreadsheet row, so the operator can look at the
+cell the app is complaining about. A flagged row keeps its `problems[]` and is
+excluded from `summary` and from the optimisation; nothing is deleted from the
+table the operator sees.
+
+### 2.4 `POST /api/optimisations`
+
+One request, one plan: PHP builds the job file, starts `python -m optimizer.cli`
+through `proc_open`, verifies the result and stores it under `storage/plans/`.
+There is no queue and no worker (ADR-0002).
+
+```json
+{
+  "upload_id": "2f7c…",
+  "sheet_index": 0,
+  "mapping": { "diameter_mm": 3, "length_mm": 6, "quantity": 5 },
+  "default_grade": "B500BWR",
+  "length_unit": "mm",
   "stock_len_mm": 12000,
   "kerf_mm": 5,
   "trim_mm": 20,
   "min_reusable_offcut_mm": 1000,
-  "include_groups": null
+  "accept_source_rows": [4, 5, 6, 7, 8, 9, 10, 11]
 }
 ```
 
-`include_groups` (optional) restricts the run to specific
-`{"diameter_mm":12,"grade":"B500BWR"}` pairs; default is all groups.
+`mapping`, `default_grade`, `length_unit` and `accept_source_rows` are optional;
+omitting them means "as detected" / "every valid row". `accept_source_rows` lets
+a screen re-run with a subset — the API re-reads the workbook, so a wrong mapping
+can never leak into a plan.
 
-Response `201`:
+Response `201` (this is the real output for the customer's workbook at 12 m):
 
 ```json
 {
-  "optimisation_id": "c9ab…",
-  "status": "succeeded",
-  "params": {"stock_len_mm": 12000, "kerf_mm": 5, "trim_mm": 20,
-             "min_reusable_offcut_mm": 1000},
-  "timings": {"parse_ms": 1180, "solve_ms": 214, "total_ms": 1430},
-  "engine": "column-generation (ortools 9.15.6755)",
-  "groups": [
-    {"diameter_mm": 16, "grade": "B500BWR",
-     "bars_used": 25, "total_pieces": 105,
-     "useful_mm": 264000, "kerf_loss_mm": 525, "trim_loss_mm": 500,
-     "reusable_offcut_mm": 34975, "scrap_mm": 0,
-     "total_consumption_mm": 300000,
-     "utilisation_pct": 88.0, "waste_pct": 0.34,
-     "lower_bound_bars": 25, "lp_bound": 24.4444,
-     "optimality": "PROVEN_OPTIMAL", "gap_pct": 0.0,
-     "runtime_ms": 26, "patterns_count": 24, "cg_iterations": 3}
-  ],
-  "totals": {"bars_used": 40, "pieces": 268,
-             "useful_mm": 430500, "kerf_loss_mm": 1150, "trim_loss_mm": 800,
-             "reusable_offcut_mm": 45120, "scrap_mm": 2430,
-             "total_consumption_mm": 480000,
-             "utilisation_pct": 89.69, "waste_pct": 0.91},
-  "optimality_summary": {"PROVEN_OPTIMAL": 2, "BEST_FOUND": 0, "FEASIBLE": 0}
+  "data": {
+    "plan": {
+      "id": "9c1e7d0b4a5f4c2e9b8d6a1f3c7e5d24",
+      "upload_id": "2f7c…",
+      "filename": "axumatic-footing-reinforcement-schedule.xlsx",
+      "created_at": "2026-12-28T09:15:04Z",
+      "stock_len_mm": 12000,
+      "bars_needed": 23,
+      "pieces": 104,
+      "utilisation_pct": 94.63,
+      "waste_pct": 1.12,
+      "weight_kg": 284.3,
+      "reusable_offcut_mm": 10900,
+      "scrap_mm": 2940,
+      "answer": "104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used",
+      "optimality": ["PROVEN_OPTIMAL"],
+      "params": { "stock_len_mm": 12000, "kerf_mm": 5, "trim_mm": 20,
+                  "min_reusable_offcut_mm": 1000, "sheet_index": 0,
+                  "default_grade": "B500BWR", "length_unit": "mm" },
+      "preview": { "rows": 8, "importable_rows": 8, "flagged_rows": 0,
+                   "pieces": 104, "total_length_mm": 261180, "by_diameter": [ … ] },
+      "groups": [
+        { "diameter": 12, "grade": "B500BWR",
+          "bars_needed": 16, "bars": [
+            { "pieces_mm": [2350, 2350, 2350, 2350], "remainder_mm": 2560,
+              "reusable": true, "utilisation_pct": 78.33 }
+          ],
+          "pieces": 76, "useful_mm": 185800,
+          "kerf_loss_mm": 380, "trim_loss_mm": 320,
+          "reusable_offcut_mm": 2560, "reusable_offcuts": 1,
+          "scrap_mm": 2940, "total_consumption_mm": 192000,
+          "utilisation_pct": 96.77, "waste_pct": 1.9,
+          "lower_bound_bars": 16, "optimality": "PROVEN_OPTIMAL", "gap_pct": 0.0,
+          "weight_kg": 165.1 }
+      ],
+      "totals": { "bars_needed": 23, "pieces": 104, "useful_mm": 261180,
+                  "kerf_loss_mm": 520, "trim_loss_mm": 460,
+                  "reusable_offcut_mm": 10900, "reusable_offcuts": 5,
+                  "scrap_mm": 2940, "total_consumption_mm": 276000,
+                  "utilisation_pct": 94.63, "waste_pct": 1.12, "weight_kg": 284.3 },
+      "fingerprint": "sha256:…"
+    }
+  }
 }
 ```
 
-Rules the API enforces before returning `201`:
+Every number above is recomputed from the cutting list before the plan is
+stored, and the API refuses the plan (`E3004`) when any invariant fails:
 
-* every length/count is an integer ≥ 0 (no floats, no strings)
-* `Σ bar_pieces per bbs_row == quantity` (I2)
-* `useful + kerf + trim + reusable + scrap == bars × stock_len` per group (I1)
-* `optimality == "PROVEN_OPTIMAL"` ⇒ `bars_used == lower_bound_bars` (I4)
-* `gap_pct` recomputed as `(bars − lower_bound) / bars × 100` (I5)
+* `Σ pieces_mm + remainder_mm + trim_mm + kerf × cuts == stock_len_mm` per bar
+* every demanded length is cut exactly as often as the schedule asks, and
+  nothing else is cut
+* `optimality == "PROVEN_OPTIMAL"` ⇒ `bars_needed == lower_bound_bars`
+* `gap_pct == (bars_needed − lower_bound_bars) / bars_needed × 100`
 
-### 2.4 `GET /api/optimisations/{id}`
+`fingerprint` is the job fingerprint (`sha256` of the canonical job JSON), so the
+same request twice is visibly the same job.
 
-Returns the stored snapshot plus detail needed by the results screen:
+### 2.5 `GET /api/optimisations` and `GET /api/optimisations/{id}`
 
-```json
-{
-  "optimisation_id": "c9ab…",
-  "created_at": "2026-12-28T09:15:00Z",
-  "params": {…},
-  "groups": [
-    {"diameter_mm": 16, "grade": "B500BWR", "summary": {…as above…},
-     "patterns": [
-       {"signature": "4800×2", "multiplicity": 6, "useful_mm": 9600,
-        "remainder_mm": 2370, "remainder_class": "reusable",
-        "pieces": {"4800": 2}}
-     ],
-     "offcuts": [
-       {"length_mm": 2370, "count": 6, "reusable": true}
-     ],
-     "bars": [
-       {"bar_index": 1, "pieces": [{"length_mm": 4800, "bar_mark": "B16-03"},
-                                    {"length_mm": 4800, "bar_mark": "B16-04"}],
-        "useful_mm": 9600, "kerf_mm": 10, "trim_mm": 20,
-        "remainder_mm": 2370, "remainder_class": "reusable"}
-     ]}
-  ]
-}
+The list returns `{"data":{"plans":[ … ]}}` with the summary fields only — no
+`groups`, so a history screen does not download every cutting list. `?upload_id=`
+filters to one schedule.
+
+`GET /api/optimisations/{id}` returns the same object as the `201` above,
+including `groups[].bars[]`. Unknown id → `E1006`.
+
+### 2.6 Exports
+
+**CSV — built.** `GET /api/optimisations/{id}/export.csv` →
+`text/csv; charset=utf-8`, `content-disposition: attachment`. Rendered from the
+stored plan only (`App\Job\PlanCsv`), so it cannot disagree with the screen:
+
+```text
+Axumatic RebarCut — cutting plan
+Schedule,axumatic-footing-reinforcement-schedule.xlsx
+Planned,2026-12-28T09:15:04Z
+Plan id,9c1e7d0b4a5f4c2e9b8d6a1f3c7e5d24
+Stock bar length (mm),12000
+Stock bars required,23
+Pieces,104
+Steel utilisation (%),94.63
+Reusable offcut (mm),10900
+Scrap (mm),2940
+Optimality,PROVEN_OPTIMAL
+
+Diameter (mm),Grade,Bar,Cuts (mm),Pieces,Bar total (mm),Remainder (mm),Offcut
+12,B500BWR,1,2350 + 2350 + 2350 + 2350,4,9400,2560,reusable
+16,B500BWR,1,2435 + 2435 + 2435 + 2435,4,9740,2220,reusable
 ```
 
-Large jobs: `bars` may be paginated (`?bars_page=1&bars_per_page=500`) — the
-summary and patterns are always returned in full.
+Details that matter on a shop floor: CRLF line endings, a UTF-8 BOM so Excel
+renders `Ø` correctly, one line per **stock bar** in the order the optimiser
+produced, and a guard against CSV formula injection (a cell that starts with
+`=`, `+`, `-` or `@` gets a leading apostrophe, so a hostile filename cannot
+execute). Unknown id → `E1006` as a JSON error envelope, not a broken download.
 
-### 2.5 Exports
+**XLSX and PDF — planned (P3-03, P3-04).**
+`/export.xlsx` → `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
+`/export.pdf` → `application/pdf`. Both will be rendered from stored rows only:
+summary per group, cutting list per bar (bar index, pieces, kerf, trim, remainder
+and its class), offcut register, the four-category waste breakdown, and the
+optimality statement. Sheets: `Summary`, `Cutting Plan`, `Offcuts`, `Patterns`.
+They need PhpSpreadsheet/Dompdf, which are not installed here, so they are not
+claimed.
 
-`GET /api/optimisations/{id}/export.xlsx` → `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-`GET /api/optimisations/{id}/export.pdf` → `application/pdf`
+**Printing — built.** The plan screen has a print stylesheet: the sidebar,
+topbar, toolbar and toggles disappear, every folded cutting list is forced open,
+and each bar row is kept on one page.
 
-Both are rendered from stored rows only. Content: summary per group, cutting
-list per bar (bar index, pieces, kerf, trim, remainder and its class), offcut
-register, waste breakdown in four categories, and an optimality statement
-matching the label. Sheets: `Summary`, `Cutting Plan`, `Offcuts`, `Patterns`.
-
-### 2.6 `GET /api/health`
+### 2.7 `GET /api/health`
 
 200 when everything answers, 503 when anything is degraded. The payload is the
 UI's only source of truth about the runtime, so it names what failed instead of
@@ -266,7 +388,7 @@ Reading it correctly:
 The UI calls this on load and on demand — never on a timer, because each call
 spawns a process.
 
-### 2.7 HTML routes
+### 2.8 HTML routes
 
 The front controller also serves the interface, so one entry point handles both
 a browser and a fetch:
@@ -285,22 +407,28 @@ bundle files are immutable and cached for a year.
 
 ---
 
-## 3. Status state machine
+## 3. Run states
+
+There is no stored status column and no queue: a plan either exists (validated
+and written to `storage/plans/{id}.json`) or the request failed with an error
+envelope. The states below describe one request, not a database row.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> queued
-  queued --> running : lock acquired
-  queued --> failed : E3002 lock busy (returned, not stored)
-  running --> succeeded : result validated
-  running --> failed : E3003 deadline / E3004 invalid / E3005 engine
-  succeeded --> [*]
+  [*] --> reading : upload / preview
+  reading --> failed : E1003 header or column not found
+  reading --> solving : rows validated
+  solving --> failed : E3003 engine failed or timed out
+  solving --> verifying : result JSON parsed
+  verifying --> failed : E3004 invariant broken
+  verifying --> stored : plan written, 201
+  stored --> [*]
   failed --> [*]
 ```
 
-MVP runs the solve synchronously inside the request, so `queued`/`running` are
-transient. The states exist now because a future queue (only if the hosting test
-forces it) must not require an API change.
+If a future hosting test forces a queue, the request returns `202` with the plan
+id and the same `GET /api/optimisations/{id}` poll; nothing in the shapes above
+has to change.
 
 ---
 
@@ -392,7 +520,7 @@ stored results are never re-read through new code.
 
 | Endpoint | When | Why it is listed now |
 |---|---|---|
-| `GET /api/optimisations` (history list) | MVP polish | users will re-print last week's plan |
+| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per account |
 | `POST /api/optimisations/{id}/compare` | V1 | stock-length comparison |
 | `DELETE /api/uploads/{id}` | MVP polish | storage hygiene |
 | `POST /api/offcuts` (inventory) | V2 | offcut reuse across jobs |

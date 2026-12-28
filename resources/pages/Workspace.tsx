@@ -1,15 +1,25 @@
-import { useMemo } from 'react';
-import type { HealthResponse, HealthState } from '../api/client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  listPlans,
+  listUploads,
+  type HealthResponse,
+  type HealthState,
+  type PlanDetail,
+  type PlanSummaryView,
+  type UploadRecord,
+} from '../api/client';
 import { engineVerdict, useHealth } from '../lib/useHealth';
+import { isProven, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
+import { Optimisations } from './Optimisations';
+import { Plans } from './Plans';
+import { Schedules, type ImportState } from './Schedules';
 import {
   IconAlert,
   IconBars,
-  IconChart,
   IconCheck,
   IconClock,
-  IconDoc,
   IconGrid,
   IconPlus,
   IconScissors,
@@ -166,18 +176,27 @@ function StatusRows({ state }: { state: HealthState }) {
 function Overview({
   state,
   refresh,
+  uploads,
+  plans,
+  onNew,
+  onOpenPlan,
 }: {
   state: HealthState;
   refresh: () => void;
+  uploads: UploadRecord[];
+  plans: PlanSummaryView[];
+  onNew: () => void;
+  onOpenPlan: (id: string) => void;
 }) {
   const verdict = engineVerdict(state);
   const data = state.kind === 'ready' ? state.data : undefined;
+  const latest = plans[0];
 
   const checklist = [
     { done: Boolean(data?.engine?.ok), label: 'Python engine starts and OR-Tools loads' },
     { done: Boolean(data?.database?.ok), label: 'MariaDB is reachable and the schema is applied' },
-    { done: false, label: 'Import a Bar Bending Schedule (in build)' },
-    { done: false, label: 'Run the first optimisation (needs a schedule)' },
+    { done: uploads.length > 0, label: 'Import a Bar Bending Schedule' },
+    { done: plans.length > 0, label: 'Run the first optimisation' },
   ];
 
   return (
@@ -191,7 +210,7 @@ function Overview({
           <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}>
             Re-run engine probe
           </button>
-          <button type="button" className="btn btn--primary btn--sm" disabled title="Import ships next">
+          <button type="button" className="btn btn--primary btn--sm" onClick={onNew}>
             <IconPlus width={15} height={15} />
             New optimisation
           </button>
@@ -214,9 +233,25 @@ function Overview({
       ) : null}
 
       <div className="kpis">
-        <Kpi label="Schedules" value="0" hint="No Bar Bending Schedule imported yet" />
-        <Kpi label="Optimisations" value="0" hint="Runs are stored per schedule" />
-        <Kpi label="Steel utilisation" value="—" hint="Reported once a plan exists" />
+        <Kpi
+          label="Schedules"
+          value={qty(uploads.length)}
+          hint={
+            uploads[0]
+              ? `Latest: ${uploads[0].filename} · ${timestamp(uploads[0].uploaded_at)}`
+              : 'No Bar Bending Schedule imported yet'
+          }
+        />
+        <Kpi
+          label="Optimisations"
+          value={qty(plans.length)}
+          hint={latest ? `Latest used ${qty(latest.stock_len_mm)} mm stock` : 'Runs are stored per schedule'}
+        />
+        <Kpi
+          label="Steel utilisation"
+          value={latest ? pct(latest.utilisation_pct) : '—'}
+          hint={latest ? `${qty(latest.bars_needed)} bars · ${qty(latest.weight_kg)} kg` : 'Reported once a plan exists'}
+        />
         <Kpi
           label="Engine"
           value={data?.engine?.ok ? 'Ready' : state.kind === 'loading' ? '…' : 'Degraded'}
@@ -231,22 +266,46 @@ function Overview({
           <div className="panel__head">
             <h2>Recent optimisation runs</h2>
             <span className="pill" style={{ marginLeft: 'auto' }}>
-              <span className="pill__dot pill__dot--idle" /> 0 total
+              <span className={`pill__dot${plans.length === 0 ? ' pill__dot--idle' : ''}`} /> {qty(plans.length)} total
             </span>
           </div>
-          <div className="empty">
-            <span className="empty__icon">
-              <IconScissors width={18} height={18} />
-            </span>
-            <h3>No optimisation has run yet</h3>
-            <p>
-              A run needs a schedule: import a BBS, confirm the column mapping, then choose stock
-              length, kerf and the reusable-offcut threshold.
-            </p>
-            <button type="button" className="btn btn--ghost btn--sm" disabled>
-              Import a schedule — in build
-            </button>
-          </div>
+          {plans.length === 0 ? (
+            <div className="empty">
+              <span className="empty__icon">
+                <IconScissors width={18} height={18} />
+              </span>
+              <h3>No optimisation has run yet</h3>
+              <p>
+                A run needs a schedule: import a BBS, check the column mapping, then choose stock
+                length, kerf and the reusable-offcut threshold.
+              </p>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={onNew}>
+                Import a schedule
+              </button>
+            </div>
+          ) : (
+            <div className="panel__body">
+              <div className="list">
+                {plans.slice(0, 5).map((plan) => (
+                  <button type="button" className="list__row" key={plan.id} onClick={() => onOpenPlan(plan.id)}>
+                    <span className="list__icon">
+                      {isProven(plan.optimality) ? <IconCheck width={15} height={15} /> : <IconScissors width={15} height={15} />}
+                    </span>
+                    <span className="list__main">
+                      <strong>{plan.filename}</strong>
+                      <small>
+                        {qty(plan.stock_len_mm)} mm · {qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used
+                      </small>
+                    </span>
+                    <span className="list__meta">
+                      {timestamp(plan.created_at)}
+                      <small>open</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="panel">
@@ -325,45 +384,6 @@ function Overview({
   );
 }
 
-function InBuildView({
-  title,
-  description,
-  icon: Icon,
-  actionLabel,
-}: {
-  title: string;
-  description: string;
-  icon: typeof IconDoc;
-  actionLabel: string;
-}) {
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>{title}</h1>
-          <p>{description}</p>
-        </div>
-      </div>
-      <div className="panel">
-        <div className="empty">
-          <span className="empty__icon">
-            <Icon width={18} height={18} />
-          </span>
-          <h3>{title} lands with the BBS import</h3>
-          <p>
-            The engine and result model are ready and tested; the spreadsheet import that feeds them
-            is the next thing being built. Nothing here is mocked — when there is no data, this
-            screen says so.
-          </p>
-          <button type="button" className="btn btn--ghost btn--sm" disabled>
-            {actionLabel}
-          </button>
-        </div>
-      </div>
-    </>
-  );
-}
-
 function Settings({ state }: { state: HealthState }) {
   const data = state.kind === 'ready' ? state.data : undefined;
   const rows: Array<[string, string]> = [
@@ -432,6 +452,39 @@ export function Workspace({ path }: { path: string }) {
   const active = useMemo(() => (TITLES[path] ? path : '/app'), [path]);
   const title = TITLES[active] ?? 'Overview';
 
+  const [imported, setImported] = useState<ImportState | null>(null);
+  const [plan, setPlan] = useState<PlanDetail | null>(null);
+  const [uploads, setUploads] = useState<UploadRecord[]>([]);
+  const [plans, setPlans] = useState<PlanSummaryView[]>([]);
+  const [focusPlanId, setFocusPlanId] = useState<string | null>(null);
+
+  const engineReady = engineVerdict(state).tone === 'ok';
+
+  const loadHistory = useCallback(async (): Promise<void> => {
+    try {
+      const [uploadList, planList] = await Promise.all([listUploads(), listPlans()]);
+      setUploads(uploadList.uploads);
+      setPlans(planList.plans);
+    } catch {
+      // History is a convenience: a failed list must never block the workspace.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  function startOver(): void {
+    setPlan(null);
+    setImported(null);
+    go('/app/uploads');
+  }
+
+  function openPlan(id: string): void {
+    setFocusPlanId(id);
+    go('/app/plans');
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
@@ -484,31 +537,54 @@ export function Workspace({ path }: { path: string }) {
         </div>
 
         <main className="content">
-          {active === '/app' ? <Overview state={state} refresh={refresh} /> : null}
+          {active === '/app' ? (
+            <Overview
+              state={state}
+              refresh={refresh}
+              uploads={uploads}
+              plans={plans}
+              onNew={startOver}
+              onOpenPlan={openPlan}
+            />
+          ) : null}
+
           {active === '/app/uploads' ? (
-            <InBuildView
-              title="Schedules"
-              description="Bar Bending Schedule workbooks and their confirmed column mappings."
-              icon={IconUpload}
-              actionLabel="Upload a workbook — in build"
+            <Schedules
+              imported={imported}
+              uploads={uploads}
+              onImported={(next) => {
+                setImported(next);
+                setPlan(null);
+                void loadHistory();
+              }}
+              onContinue={() => go('/app/optimisations')}
             />
           ) : null}
+
           {active === '/app/optimisations' ? (
-            <InBuildView
-              title="Optimisations"
-              description="Every solve, its parameters, its label and the bars it used."
-              icon={IconChart}
-              actionLabel="Start an optimisation — in build"
+            <Optimisations
+              imported={imported}
+              plan={plan}
+              engineReady={engineReady}
+              onPlan={(result) => {
+                setPlan(result);
+                void loadHistory();
+                openPlan(result.id);
+              }}
+              onGoSchedules={() => go('/app/uploads')}
+              onRestart={() => setPlan(null)}
             />
           ) : null}
+
           {active === '/app/plans' ? (
-            <InBuildView
-              title="Cutting plans"
-              description="Printable bar-by-bar plans, traced back to the schedule rows they came from."
-              icon={IconBars}
-              actionLabel="Export a plan — in build"
+            <Plans
+              plans={plans}
+              focusId={focusPlanId}
+              onLoaded={() => void loadHistory()}
+              onGoSchedules={() => go('/app/uploads')}
             />
           ) : null}
+
           {active === '/app/settings' ? <Settings state={state} /> : null}
         </main>
       </div>
