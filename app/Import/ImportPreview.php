@@ -35,6 +35,7 @@ final class ImportPreview
         public readonly array $skipped = [],
         public readonly array $tablesIncomplete = [],
         public readonly array $answers = [],
+        public readonly array $totals = [],
     ) {
     }
 
@@ -62,6 +63,7 @@ final class ImportPreview
         array $skipped = [],
         array $tablesIncomplete = [],
         array $answers = [],
+        array $totals = [],
     ): self {
         return new self(
             $sheet,
@@ -88,7 +90,50 @@ final class ImportPreview
             array_values($skipped),
             array_values($tablesIncomplete),
             $answers,
+            $totals,
         );
+    }
+
+    /**
+     * Did the rows add up to what the sheet says they add up to?
+     *
+     * `null` is "nothing to compare" — a sheet that prints no totals, or one whose
+     * numbers were weights and areas. Only `false` is a warning, and it is the one
+     * warning a per-row check can never produce: the row that was never read.
+     */
+    public function totalsAgree(): ?bool
+    {
+        $agree = $this->totals['agree'] ?? null;
+        return is_bool($agree) ? $agree : null;
+    }
+
+    /**
+     * The number the sheet claims, and the number that was read — the pair the
+     * warning is written from ("the sheet says 104, this import holds 28").
+     *
+     * @return array<string,mixed>|null
+     */
+    public function totalsClaim(): ?array
+    {
+        $mismatches = is_array($this->totals['mismatches'] ?? null) ? $this->totals['mismatches'] : [];
+        $worst = null;
+        foreach ($mismatches as $figure) {
+            if (!is_array($figure)) {
+                continue;
+            }
+            if ($worst === null || (float) $figure['value'] > (float) $worst['value']) {
+                $worst = $figure;
+            }
+        }
+        if ($worst === null) {
+            return null;
+        }
+        return [
+            'label' => (string) ($worst['label'] ?? ''),
+            'value' => (float) ($worst['value'] ?? 0),
+            'read' => (float) ($worst['read'] ?? 0),
+            'source_row' => (int) ($worst['source_row'] ?? 0),
+        ];
     }
 
     /** The question that has to be answered before the plan is built, if any. */
@@ -183,6 +228,10 @@ final class ImportPreview
             // plan says so, because "optimal" over half a schedule is not optimal.
             'blocks_unread' => count($this->tablesIncomplete),
             'skipped' => count($this->skipped),
+            // The sheet's own total, when it printed one: a number the plan can be
+            // held against. `null` means there was nothing to check.
+            'totals_agree' => $this->totalsAgree(),
+            'totals_expected' => $this->totalsClaim(),
             'sheets' => is_array($this->sheet['sheets'] ?? null) ? count($this->sheet['sheets']) : 1,
             'needs_attention' => $this->needsAttention(),
             'open_question' => $this->openQuestion(),
@@ -213,6 +262,9 @@ final class ImportPreview
             'duplicates' => $this->duplicates,
             'tables' => $this->tables,
             'tables_incomplete' => $this->tablesIncomplete,
+            // Every figure the sheet printed under the schedule, and what the
+            // import read in its place: the evidence behind `summary.totals_agree`.
+            'totals' => $this->totals,
             'skipped' => $this->skipped,
             'rows' => array_map(static fn (ScheduleRow $row): array => $row->toArray(), $this->rows),
             'summary' => $this->summary(),

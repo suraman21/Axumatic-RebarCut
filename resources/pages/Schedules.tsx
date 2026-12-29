@@ -29,9 +29,12 @@ function stateFromResponse(response: UploadResponse): ImportState {
 }
 
 /**
- * Schedules: import a workbook, check what was read, keep the ones already
- * imported. Everything here talks to `/api/uploads`; the file itself lives in
- * `storage/schedules/{id}/source.xlsx` on this machine.
+ * Step 1 and 2 of the one flow: choose a workbook, then check what was read.
+ *
+ * This is a step, not a page — it has no title of its own, because the screen
+ * already says where the operator is (steps 1-4) and what to do next (one button
+ * at the end of the check). Everything here talks to `/api/uploads`; the file
+ * itself lives in `storage/schedules/{id}/source.xlsx` on this machine.
  */
 export function Schedules({
   imported,
@@ -77,13 +80,6 @@ export function Schedules({
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Schedules</h1>
-          <p>Bar Bending Schedule workbooks and the column mapping the reader detected.</p>
-        </div>
-      </div>
-
       {error ? (
         <div className="banner banner--danger" role="alert">
           <span className="banner__icon">
@@ -93,6 +89,19 @@ export function Schedules({
             <strong>{error.message}</strong>
             {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
             <p className="mono muted">{error.code}</p>
+          </div>
+        </div>
+      ) : null}
+
+      {!imported ? (
+        <div className="flow-head">
+          <div>
+            <h1>Where is your schedule?</h1>
+            <p className="muted">
+              The Bar Bending Schedule the steel was designed from — Excel or CSV. We find the
+              columns, read the quantities and check the sheet's own totals; a question is asked
+              here, on this screen, before any bar is cut.
+            </p>
           </div>
         </div>
       ) : null}
@@ -113,13 +122,12 @@ export function Schedules({
       )}
 
       {uploads.length > 0 ? (
-        <div className="panel">
-          <div className="panel__head">
-            <h2>Imported schedules</h2>
-            <span className="pill" style={{ marginLeft: 'auto' }}>
-              {qty(uploads.length)} stored
-            </span>
-          </div>
+        <details className="panel panel--quiet">
+          <summary className="panel__summary">
+            <IconUpload width={15} height={15} />
+            Past schedules
+            <span className="pill">{qty(uploads.length)}</span>
+          </summary>
           <div className="panel__body">
             <div className="list">
               {uploads.map((record) => (
@@ -152,7 +160,7 @@ export function Schedules({
               ))}
             </div>
           </div>
-        </div>
+        </details>
       ) : null}
     </>
   );

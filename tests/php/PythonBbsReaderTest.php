@@ -521,6 +521,91 @@ return [
         Assert::same('not_a_number', $row['problems'][0]['code']);
     },
 
+    'a misspelt heading survives the pass-through as fuzzy, not as a guess' => static function (): void {
+        // "Daimeter" is a heading with one letter out of place. The reader reads
+        // it; a whitelist that does not know the word turns a heading the sheet
+        // stated into a column the reader had to guess at, which is a different
+        // claim about the operator's own file.
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'columns' => [
+                    'diameter_mm' => ['column' => 1, 'header' => 'Daimeter', 'match' => 'fuzzy', 'confidence' => 'high'],
+                    'quantity' => ['column' => 3, 'header' => 'Quanity', 'match' => 'fuzzy', 'confidence' => 'high'],
+                ],
+                'rows' => [],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same('fuzzy', $payload['columns']['diameter_mm']['match']);
+        Assert::same('fuzzy', $payload['columns']['quantity']['match']);
+        Assert::same('Daimeter', $payload['columns']['diameter_mm']['header']);
+    },
+
+    'a match word nobody defined is not shown as a match' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'columns' => ['quantity' => ['column' => 3, 'header' => 'Qty', 'match' => 'psychic']],
+                'rows' => [],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same('assumed', $payload['columns']['quantity']['match']);
+    },
+
+    'the sheet\'s own totals travel with the payload, three states and all' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'rows' => [],
+                'totals' => [
+                    'agree' => false,
+                    'checked' => 3,
+                    'figures' => [
+                        ['source_row' => 15, 'label' => 'SUB TOTAL', 'value' => 76, 'diameter_mm' => 12,
+                         'state' => 'agree', 'unit' => 'pcs', 'read' => 76.0, 'expected_pieces' => 76],
+                        ['source_row' => 18, 'label' => 'GRAND TOTAL', 'value' => 104, 'diameter_mm' => null,
+                         'state' => 'disagree', 'unit' => 'pcs', 'read' => 28.0, 'expected_pieces' => 28],
+                        ['source_row' => 19, 'label' => 'TOTAL WEIGHT', 'value' => 284.3, 'diameter_mm' => null,
+                         'state' => 'learn'],
+                    ],
+                    'mismatches' => [],
+                ],
+                'stats' => ['totals_agree' => false, 'totals_checked' => 3],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same(false, $payload['totals']['agree']);
+        Assert::same(3, $payload['totals']['checked']);
+        Assert::same('disagree', $payload['totals']['figures'][1]['state']);
+        Assert::same(104.0, $payload['totals']['figures'][1]['value']);
+        Assert::same(28.0, $payload['totals']['figures'][1]['read']);
+        // An unknown state is not a warning: it becomes "unchecked".
+        Assert::same('unchecked', $payload['totals']['figures'][2]['state']);
+        Assert::same(false, $payload['stats']['totals_agree']);
+        Assert::same(3, $payload['stats']['totals_checked']);
+        Assert::same(1, count($payload['totals']['mismatches']));
+    },
+
+    'a payload with no totals reports nothing checked rather than agreeing' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(['ok' => true, 'rows' => []], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same(null, $payload['totals']['agree']);
+        Assert::same(0, $payload['totals']['checked']);
+        Assert::same(null, $payload['stats']['totals_agree']);
+    },
+
     'sheet index and unit are passed through only when asked for' => static function (): void {
         $empty = static fn (): ProcessResult => new ProcessResult(
             0,

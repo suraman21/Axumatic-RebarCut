@@ -378,6 +378,13 @@ final class SchedulesApi
             'blocks_unread' => (int) ($summary['blocks_unread'] ?? 0),
             'tables' => (int) ($summary['tables'] ?? 0),
             'pieces' => (int) ($summary['pieces'] ?? 0),
+            // Did the rows add up to the total the sheet prints? `null` is
+            // "nothing to compare", `false` is the one warning a per-row check
+            // cannot give: a row that never became a row.
+            'totals_agree' => is_bool($summary['totals_agree'] ?? null) ? $summary['totals_agree'] : null,
+            'totals_expected' => is_array($summary['totals_expected'] ?? null)
+                ? $summary['totals_expected']
+                : null,
         ];
     }
 
@@ -435,7 +442,8 @@ final class SchedulesApi
             // part of the workbook and every screen and export says so.
             'coverage' => is_array($record['coverage'] ?? null)
                 ? $record['coverage']
-                : ['rows' => 0, 'flagged_rows' => 0, 'blocks_unread' => 0, 'tables' => 0, 'pieces' => 0],
+                : ['rows' => 0, 'flagged_rows' => 0, 'blocks_unread' => 0, 'tables' => 0, 'pieces' => 0,
+                   'totals_agree' => null, 'totals_expected' => null],
             'optimality' => array_values(array_unique(array_map(
                 static fn ($group): string => (string) ($group['optimality'] ?? ''),
                 $groups

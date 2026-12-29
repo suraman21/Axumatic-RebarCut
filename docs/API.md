@@ -72,6 +72,7 @@ Errors used on this path:
 | `E1002` | 400 | larger than `limits.max_upload_bytes` |
 | `E1005` | 404 | the schedule id is not in the workspace any more |
 | `E1006` | 404 | the plan id does not exist |
+| `E1010` | 422 | the file is a cutting plan this app exported, not a schedule |
 | `E2005` | 422 | a requested length fits no stock bar, or the row has no length |
 | `E3003` | 500 | the engine failed, timed out or wrote nothing usable |
 | `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
@@ -132,7 +133,8 @@ Response `201`:
   column titles ("Bar | Cutting" over "Mark | Dia | Length").
 * `header.match` says how each field was recognised: `exact` (the heading *is*
   a known name), `prefix` (it starts with one), `contains` (the name is in the
-  heading with words in front of it), or absent.
+  heading with words in front of it), `fuzzy` (the heading is a letter or two
+  from the name — "Quanity", "Daimeter"), or absent.
 
 An upload **succeeds even when nothing can be read**: the file is stored,
 `sheets[]` still lists every sheet, `preview` is `null` and `preview_error`
@@ -323,6 +325,8 @@ Response `200` — the preview plus the updated upload record:
   `duplicate_across_sheets`, `repeats_kept`, `duplicate_rows`,
   `rows_need_attention` (warn), `several_tables`, `columns_interpreted`,
   `columns_borrowed`, `summary_rows_skipped`, `note_rows_skipped`,
+  `totals_agree` (ok) and `totals_disagree` (warn — the sheet's own total does
+  not add up to the rows that were read),
   `table_incomplete` (check until answered, then warn). `open_question` is the first `check` note — the one
   question the screen is waiting for.
 * **A question is answerable from the payload.** `notes[].options[]` carries the
@@ -337,13 +341,17 @@ Response `200` — the preview plus the updated upload record:
 * `columns[field].match` is `exact` (the heading *is* the field's name),
   **`contains`** (the name appears in the heading with words around it, as in
   "Required Qty" or "Rebar Dia." — [ADR-0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md)),
-  `prefix` (the heading starts with the name), `assumed`, **`inferred`** — the
-  heading did not say what the column is and the **values** did
-  ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)) — or
-  **`confirmed`**, which means a person answered the question. The preview prints
-  the heading it came from, not just the field. `exact`, `prefix` and `contains`
-  are *stated*: the sheet named the column, so its own values only have to not
-  contradict it.
+  `prefix` (the heading starts with the name), **`fuzzy`** (the heading is the
+  name misspelt by a letter or two — "Quanity", "Daimeter", "Lenght" —
+  [ADR-0024](ADR/0024-a-misspelt-heading-is-still-a-heading.md)), `assumed`,
+  **`inferred`** — the heading did not say what the column is and the **values**
+  did ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)) —
+  or **`confirmed`**, which means a person answered the question. The preview
+  prints the heading it came from, not just the field. `exact`, `prefix`,
+  `contains` and `fuzzy` are *stated*: the sheet named the column, so its own
+  values only have to not contradict it. A fuzzy match is allowed only when no
+  second field fits the heading nearly as well — two fields guessed at equally
+  leave the column unmapped, which makes it a question instead of a guess.
 * `columns[field].confidence` is `high`, `medium` or `low`
   ([ADR-0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md)).
   **Only `high` is silent**: anything below it appears as a `check` note, so a
@@ -374,7 +382,8 @@ Response `200` — the preview plus the updated upload record:
   a bar read from another worksheet (`reason: "repeat"`). They are **not** rows
   and **not** errors; they are listed with their label, their sheet row, their
   sheet and the value they state, so the operator can check the import against
-  them. A note line is recognised by being a sentence with no measurement in it,
+  them. The figures those rows state are then **checked against the rows that were
+  read** (`totals`, below). A note line is recognised by being a sentence with no measurement in it,
   so it is neither a bar with three empty fields nor a question about a mistake
   the sheet did not make.
 * `fields[]` is the same information per schedule field, in reading order —
@@ -386,6 +395,21 @@ Response `200` — the preview plus the updated upload record:
   carried its own suffix), `magnitude` (inferred from the numbers — the
   `ambiguous` case), `answer` or `default`. `samples[]` carries the readings the
   question offers, e.g. `{"raw": "2.45", "readings": {"mm": 2, "cm": 24, "m": 2450}}`.
+* `totals` is the sheet's own arithmetic held against the import:
+  `{pieces, length_mm, checked, agree, figures[], mismatches[]}`. Each figure is
+  a total the sheet printed (`SUB TOTAL Ø12 76 pcs`) with `label`, `source_row`,
+  `value`, the `diameter_mm` it belongs to, `read` (what this import counted) and
+  a `state` of `agree`, `disagree` or `unchecked`. `agree` is `true` only when
+  every checkable figure agreed, `false` when one did not, and **`null` when
+  nothing was checkable** — a sheet with no totals, or with totals in kilograms
+  and square metres, which are never treated as a wrong count. A disagreement is
+  the one defect per-row validation cannot see: a block that was never read leaves
+  no bad row, only a missing one. `summary.totals_agree` repeats it for screens
+  that only read the summary; a plan built over a file that disagreed says so in
+  its own words (`coverage.totals_agree`, `coverage.totals_expected`). When the
+  same bar is read from two worksheets the check is suppressed (`agree: null`,
+  with a `note`), because a de-duplicated import legitimately holds fewer pieces
+  than the sheets add up to.
 * `duplicates` is a report, not a filter: rows that repeat **every cell** stay in
   `rows[]`, stay in the totals, and are listed here. Rows that differ in a column
   the import ignores (a layer, a mat, a remark) are separate lines, not repeats.
@@ -464,7 +488,8 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
       "scrap_mm": 2940,
       "answer": "104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used",
       "coverage": { "rows": 8, "flagged_rows": 0, "blocks_unread": 0,
-                    "tables": 1, "pieces": 104 },
+                    "tables": 1, "pieces": 104,
+                    "totals_agree": true, "totals_expected": null },
       "optimality": ["PROVEN_OPTIMAL"],
       "verification": { "calculation": "checked", "optimisation": "proven",
                         "engineering_input": "not_checked" },
@@ -506,6 +531,14 @@ plan the rest anyway ([ADR-0022](ADR/0022-a-plan-says-what-it-covers.md)):
 `optimality` still says `PROVEN_OPTIMAL`, because it is proven *for the pieces in
 the plan*, and `PlanText::coverageNote()` prints the sentence that stops anyone
 reading it as a plan for the whole schedule.
+
+`coverage.totals_agree` is the second half of the same promise, for a file whose
+totals did not add up: `false` means the sheet printed a total the imported rows
+do not account for (typically a block that was not read), and `totals_expected`
+carries that figure — `{label, value, read, source_row}`. `PlanText::coverageNote()`
+then prints *"the sheet says 104 pieces, and 28 could be read from it"* on the
+screen, the PDF, the workbook and the CSV. `true` and `null` are not complaints:
+`null` means the sheet printed nothing that could be checked.
 
 Every number above is recomputed from the cutting list before the plan is
 stored, and the API refuses the plan (`E3004`) when any invariant fails:
@@ -999,6 +1032,12 @@ Rules the reader follows, and why:
 | A row needs one required field recognised **by a heading** before it can be a header | a title row also has data beneath it, and is still a title |
 | Tables side by side on one heading row are split at the repeated required heading | the right-hand block was being read into the left-hand rows |
 | A caption inside a table's rows is skipped unless a heading follows it | "FOOTING F2" starts a block; "Lap lengths to BS 8666" does not |
+| A heading a letter or two from a known name is that name (`fuzzy`) | "Quanity", "Daimeter", "Lenght" are how schedules are typed |
+| The typo test never runs on cells that carry numbers | "Ø12 · 6 nos" is a bar, not a heading |
+| Two fields fitting one heading about equally well → no match, one question | a guess between two columns is a wrong plan |
+| The sheet's own totals are checked against the rows that were read | a missing block leaves no bad row to flag |
+| A total in kilograms or money is `unchecked`, never `disagree` | a weight is not a wrong count |
+| Our own exported cutting plan is refused by name (`E1010`) | it lands in the same download folder as the schedules |
 | Subtotal rows are skipped and listed, never flagged | they are the sheet's own arithmetic, and the plan is recalculated from rows |
 | A unit in the header beats everything; a unit on the cell beats the header default | the engineer already said what the column is in |
 | Bare numbers under 1 000 are reported as ambiguous, not guessed | 235 mm and 235 cm are both plausible, and the plan differs |
@@ -1011,7 +1050,8 @@ Problem codes (machine-readable; the wording is PHP's, via `ErrorCatalog`):
 `empty`, `not_a_number`, `not_positive`, `too_large`, `not_a_whole_number`.
 File-level codes: `unreadable_workbook` → `E1003`, `unsupported_format` → `E1001`,
 `no_header` → `E2001`, `missing_columns`/`bad_mapping` → `E2002` (with the columns
-that *were* found in `error.detail.found`).
+that *were* found in `error.detail.found`), `not_a_schedule` → `E1010` (the file is
+a cutting plan this app wrote; `error.detail.sheets` names its worksheets).
 
 ### 6.4 From rows to a bar count
 

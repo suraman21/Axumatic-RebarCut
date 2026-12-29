@@ -44,6 +44,11 @@ return [
         Assert::same(null, $preview->openQuestion());
         Assert::same(0, $preview->summary()['blocks_unread']);
         Assert::same('Workshop Register', $preview->sheet['name'] ?? null);
+        // The sheet's own arithmetic came with it: three totals (Ø12 76, Ø16 28,
+        // 104 all diameters) and every one of them agrees with the rows read.
+        Assert::same(true, $preview->summary()['totals_agree']);
+        Assert::same(null, $preview->summary()['totals_expected']);
+        Assert::same(3, count($preview->toArray()['totals']['figures']));
 
         $byDiameter = $preview->byDiameter();
         Assert::same([12, 76, 185800], [$byDiameter[0]['diameter_mm'], $byDiameter[0]['pieces'], $byDiameter[0]['total_length_mm']]);

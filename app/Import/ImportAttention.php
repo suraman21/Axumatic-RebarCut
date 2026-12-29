@@ -177,6 +177,8 @@ final class ImportAttention
             'column_conflict' => self::columnNote($item),
             'note_rows_skipped' => self::noteRowsNote($item),
             'columns_borrowed' => self::borrowedNote($item),
+            'totals_agree' => self::totalsNote($item),
+            'totals_disagree' => self::totalsNote($item),
             'duplicate_across_sheets' => self::sheetRepeatNote($item),
             'repeats_kept' => self::sheetRepeatNote($item),
             default => null,
@@ -285,6 +287,7 @@ final class ImportAttention
             is_array($item['inferred'] ?? null) ? $item['inferred'] : []
         );
         $bits = [];
+        $misspelt = [];
         foreach (is_array($item['fields'] ?? null) ? $item['fields'] : [] as $field) {
             $field = (string) $field;
             $label = strtolower(self::FIELD_LABELS[$field] ?? $field);
@@ -293,19 +296,30 @@ final class ImportAttention
                 continue;
             }
             $header = (string) ($column['header'] ?? '');
-            $bits[] = in_array($field, $inferred, true)
-                ? 'the ' . $label . ' came from the column headed “' . $header
-                    . '”, because its values are ' . (self::VALUE_NOUNS[$field] ?? $label)
-                : '“' . $header . '” → ' . $label;
+            $match = (string) ($column['match'] ?? 'inferred');
+            if (in_array($field, $inferred, true)) {
+                $bits[] = 'the ' . $label . ' came from the column headed “' . $header
+                    . '”, because its values are ' . (self::VALUE_NOUNS[$field] ?? $label);
+            } elseif ($match === 'fuzzy') {
+                // The reader understood a misspelt heading. Saying so is better
+                // than silently correcting the operator's own sheet.
+                $bits[] = '“' . $header . '” was read as the ' . $label
+                    . ', because it is a letter or two from the name and its values agree';
+                $misspelt[] = $field;
+            } else {
+                $bits[] = '“' . $header . '” → ' . $label;
+            }
         }
 
         return [
             'code' => 'columns_interpreted',
             'kind' => 'columns',
             'state' => 'ok',
-            'title' => $inferred === []
-                ? 'Columns understood from their headings'
-                : 'Columns read from the values',
+            'title' => $misspelt !== []
+                ? 'Misspelt headings understood'
+                : ($inferred === []
+                    ? 'Columns understood from their headings'
+                    : 'Columns read from the values'),
             'detail' => $bits === []
                 ? 'Some headings were not spelled the usual way.'
                 : ($inferred === []
@@ -314,7 +328,103 @@ final class ImportAttention
                     : 'The heading did not say what the column is, so the values were read instead: ')
                     . implode('; ', $bits) . '.',
             'inferred' => $inferred,
+            'misspelt' => $misspelt,
         ];
+    }
+
+    /**
+     * The sheet's own total, checked against the rows that were read.
+     *
+     * This is the one check a row-by-row review can never make: a block that was
+     * never read produces no bad row, only a missing one. When the arithmetic
+     * agrees the operator is told once, quietly; when it does not, the numbers on
+     * both sides are put in front of them, because that is the whole warning.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function totalsNote(array $item): array
+    {
+        $figures = is_array($item['figures'] ?? null) ? $item['figures'] : [];
+        $disagree = ($item['code'] ?? '') === 'totals_disagree';
+
+        if (!$disagree) {
+            $checked = (int) ($item['checked'] ?? count($figures));
+            return [
+                'code' => 'totals_agree',
+                'kind' => 'totals',
+                'state' => 'ok',
+                'title' => self::plural($checked, 'total checked', 'totals checked')
+                    . ' against the sheet',
+                'detail' => 'The rows in this import add up to the '
+                    . ($checked === 1 ? 'total' : 'totals') . ' the sheet prints'
+                    . self::figures($figures) . '. Nothing was dropped on the way in.',
+                'figures' => $figures,
+            ];
+        }
+
+        $bits = [];
+        foreach (array_slice($figures, 0, 4) as $figure) {
+            if (!is_array($figure)) {
+                continue;
+            }
+            $label = trim((string) ($figure['label'] ?? 'TOTAL'));
+            $claimed = (float) ($figure['value'] ?? 0);
+            $read = (float) ($figure['read'] ?? 0);
+            $row = (int) ($figure['source_row'] ?? 0);
+            $bits[] = ($label === '' ? 'The sheet' : $label . ($row > 0 ? ' (row ' . $row . ')' : ''))
+                . ' says ' . self::tally($claimed) . ', this import holds ' . self::tally($read);
+        }
+
+        return [
+            'code' => 'totals_disagree',
+            // A warning, never a question: there is nothing to answer here — the
+            // rows that were read are the rows there are. Blocking the plan on a
+            // total nobody can change would leave the operator with no next step,
+            // which is worse than a plan that says what it covers.
+            'kind' => 'totals',
+            'state' => 'warn',
+            'title' => 'The sheet\'s own total does not match this import',
+            'detail' => ($bits === [] ? 'The totals on the sheet do not add up to the rows that were read.' : implode('; ', $bits) . '.')
+                . ' A block of the schedule was probably not read: the plan and the purchase list '
+                . 'cover only the rows here, so check the workbook before ordering steel.',
+            'figures' => $figures,
+        ];
+    }
+
+    /**
+     * "76 pieces", "261 m" — the reading on the right-hand side of a comparison.
+     *
+     * @param array<int,array<string,mixed>> $figures
+     */
+    private static function figures(array $figures): string
+    {
+        $bits = [];
+        foreach (array_slice($figures, 0, 3) as $figure) {
+            if (!is_array($figure)) {
+                continue;
+            }
+            $value = (float) ($figure['value'] ?? 0);
+            if ($value <= 0) {
+                continue;
+            }
+            $bits[] = self::tally($value) . ((string) ($figure['diameter_mm'] ?? '') !== ''
+                ? ' of Ø' . (int) $figure['diameter_mm']
+                : '');
+        }
+
+        return $bits === [] ? '' : ': ' . implode(', ', $bits);
+    }
+
+    private static function tally(float $value): string
+    {
+        $rounded = round($value, 2);
+        $whole = (int) round($rounded);
+        if (abs($rounded - $whole) < 0.005) {
+            return self::plural($whole, 'piece', 'pieces');
+        }
+
+        return rtrim(rtrim(number_format($rounded, 2, '.', ''), '0'), '.');
     }
 
     /**
@@ -475,7 +585,7 @@ final class ImportAttention
         // A heading the reader recognised is a heading that says what the column
         // is: blaming it for a doubt the values caused would be a false statement
         // about the operator's own sheet.
-        $named = in_array($match, ['exact', 'prefix', 'contains', 'confirmed'], true) || $known;
+        $named = in_array($match, ['exact', 'prefix', 'contains', 'fuzzy', 'confirmed'], true) || $known;
         $rivalLabels = array_map(
             static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
             $rivals
@@ -488,6 +598,20 @@ final class ImportAttention
                 $detail .= ' The same numbers could also be a ' . implode(' or a ', $rivalLabels) . '.';
             } elseif ($conflict) {
                 $detail .= ' Another column in the same table would serve as well.';
+            }
+        } elseif ($match === 'fuzzy') {
+            // A heading a letter or two from the name: the reader understood it,
+            // and says which way it read it rather than pretending it was exact.
+            $detail = 'The heading “' . $header . '” is a letter or two from the ' . $label
+                . ', and its values (' . self::values($samples) . ') ';
+            if ($rivals !== []) {
+                $detail .= 'could also be a ' . implode(' or a ', $rivalLabels)
+                    . ', so the numbers alone do not settle it.';
+            } elseif ($conflict) {
+                $detail .= 'agree with it, but another column in the same table would serve as '
+                    . 'well, so which one holds the ' . $label . ' is not settled.';
+            } else {
+                $detail .= 'agree with it.';
             }
         } elseif ($named) {
             $detail = 'The heading “' . $header . '” says this is the ' . $label . ', and ';
