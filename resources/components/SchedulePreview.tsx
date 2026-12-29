@@ -241,23 +241,51 @@ function AskQuestion({
   );
 }
 
+/**
+ * What the reader checked, and what it did to the sheet.
+ *
+ * These used to be one tall green card each — six of them, filling the screen
+ * with confirmations of things that went right, and pushing the two things that
+ * matter (the rows, and the button) below the fold. A statement that needs no
+ * decision is a list item, not a panel: the ones that need attention keep their
+ * card, the rest are one line each behind a click.
+ */
 function Notes({ notes, preview }: { notes: ImportNote[]; preview: Preview }) {
   // The open question is rendered as a question above; everything else is a
   // statement about the file.
   const rest = notes.filter(
     (note) => note.kind !== 'unit' && note.state !== 'check',
   );
+  const quiet = rest.filter((note) => note.state === 'ok');
+  const loud = rest.filter((note) => note.state !== 'ok');
   const duplicates = preview.duplicates;
   return (
     <>
-      {rest.map((note) => (
-        <div
-          key={note.code}
-          className={`banner ${note.state === 'ok' ? 'banner--ok' : 'banner--warn'}`}
-          role="status"
-        >
+      {quiet.length > 0 ? (
+        <details className="details details--quiet">
+          <summary>
+            {quiet.length === 1
+              ? 'What the reader checked (1) — show it'
+              : `What the reader checked (${qty(quiet.length)}) — show them`}
+          </summary>
+          <ul className="plain-list">
+            {quiet.map((note) => (
+              <li key={note.code}>
+                <span className="tag tag--ok">
+                  <IconCheck width={11} height={11} />
+                </span>{' '}
+                <strong>{note.title}</strong>{' '}
+                <span className="muted">{note.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {loud.map((note) => (
+        <div key={note.code} className="banner banner--warn" role="status">
           <span className="banner__icon">
-            {note.state === 'ok' ? <IconCheck width={15} height={15} /> : <IconAlert width={15} height={15} />}
+            <IconAlert width={15} height={15} />
           </span>
           <div>
             <strong>{note.title}</strong>
@@ -301,14 +329,12 @@ export function SchedulePreview({
   sheets,
   previewError,
   onChange,
-  onContinue,
 }: {
   upload: UploadRecord;
   preview: Preview | null;
   sheets: SheetInfo[];
   previewError: { code: string; detail: string; context?: { missing?: string[] } } | null;
   onChange: (preview: Preview, upload: UploadRecord) => void;
-  onContinue: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -403,6 +429,17 @@ export function SchedulePreview({
   const missingColumns = previewError?.context?.missing ?? [];
   const showAdvanced = advancedOpen || previewError !== null;
   const tables = preview?.tables ?? [];
+  // Opening "Advanced" starts from the columns the reader recognised, not from
+  // eight empty dropdowns: the reader already read this sheet, and asking the
+  // operator to do it again is asking them to check work that has been checked.
+  const detectedMapping: Record<string, number> = {
+    ...Object.fromEntries(
+      Object.entries(preview?.columns ?? {})
+        .filter(([, column]) => column.match !== 'assumed')
+        .map(([field, column]) => [field, column.column]),
+    ),
+    ...(preview?.answers?.mapping ?? {}),
+  };
   const detected =
     summary === undefined
       ? ''
@@ -440,36 +477,48 @@ export function SchedulePreview({
 
         {preview ? (
           <>
-            <div className="banner banner--ok" role="status">
-              <span className="banner__icon">
-                {question ? <IconAlert width={15} height={15} /> : <IconCheck width={15} height={15} />}
+            {/* Four numbers and one verdict, in the space one card used to take:
+                how much was read is a fact you glance at, not a paragraph you
+                read. */}
+            <div className={`readout${question ? ' readout--warn' : ''}`}>
+              <span className="readout__verdict">
+                {question ? <IconAlert width={14} height={14} /> : <IconCheck width={14} height={14} />}
+                {question
+                  ? 'One question before the plan'
+                  : attention === 0
+                    ? 'Everything was read'
+                    : `${qty(attention)} item${attention === 1 ? '' : 's'} to look at`}
               </span>
-              <div>
-                <strong>
-                  {attention === 0
-                    ? 'Import preview — everything was read'
-                    : attention === 1
-                      ? 'Import preview — 1 item needs attention'
-                      : `Import preview — ${qty(attention)} items need attention`}
-                </strong>
-                <p>
-                  {preview.sheet.sheets_scanned && preview.sheet.sheets_scanned > 1
-                    ? `${qty(preview.sheet.sheets_scanned)} worksheets scanned · `
-                    : ''}
-                  {tables.length > 1
-                    ? `${qty(tables.length)} ${
-                        tables.some((table) => table.segment) ? 'tables side by side' : 'tables'
-                      } · `
-                    : ''}
-                  {(summary?.skipped ?? 0) > 0 ? `${qty(summary?.skipped ?? 0)} summary rows skipped · ` : ''}
-                  {qty(summary?.pieces ?? 0)} detected items
-                  {preview.units.source === 'header' && preview.units.header
-                    ? ` · lengths in ${preview.units.unit} (the heading says “${preview.units.header}”)`
-                    : preview.units.source === 'cell'
-                      ? ' · units read from each cell'
-                      : ''}
-                </p>
-              </div>
+              <span className="readout__stat">
+                <strong>{qty(summary?.rows ?? 0)}</strong> rows
+              </span>
+              <span className="readout__stat">
+                <strong>{qty(summary?.pieces ?? 0)}</strong> pieces
+              </span>
+              <span className="readout__stat">
+                <strong>{metres(summary?.total_length_mm ?? 0)}</strong> m of bar
+              </span>
+              <span className="readout__stat">
+                <strong>{qty(tables.length)}</strong> {tables.length === 1 ? 'table' : 'tables'}
+              </span>
+              {preview.totals && preview.totals.checked > 0 ? (
+                <span
+                  className={
+                    preview.totals.agree === false ? 'readout__stat readout__stat--bad' : 'readout__stat readout__stat--good'
+                  }
+                  title="The sheet's own subtotals, checked against the rows that were imported"
+                >
+                  <strong>{qty(preview.totals.checked)}</strong> totals{' '}
+                  {preview.totals.agree === false ? 'do not add up' : 'add up'}
+                </span>
+              ) : null}
+              <span className="readout__unit muted">
+                {preview.units.source === 'header' && preview.units.header
+                  ? `lengths in ${preview.units.unit} (“${preview.units.header}”)`
+                  : preview.units.source === 'cell'
+                    ? 'units read from each cell'
+                    : `lengths in ${preview.units.unit}`}
+              </span>
             </div>
 
             {question && question.kind === 'unit' ? (
@@ -518,23 +567,11 @@ export function SchedulePreview({
 
             <SkippedRows rows={preview.skipped ?? []} incomplete={preview.tables_incomplete ?? []} />
 
-            <div className="row row--end">
-              {question ? (
-                <p className="muted small-note" style={{ marginRight: 'auto' }}>
-                  Answer “{question.question ?? question.title}” first — nothing is planned from a
-                  guess.
-                </p>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={!canContinue}
-                onClick={onContinue}
-                title={question ? 'Answer the question above first' : undefined}
-              >
-                Confirm and optimise
-              </button>
-            </div>
+            {question ? (
+              <p className="muted small-note">
+                Answer “{question.question ?? question.title}” first — nothing is planned from a guess.
+              </p>
+            ) : null}
           </>
         ) : null}
 
@@ -605,6 +642,7 @@ export function SchedulePreview({
             sheetIndex={sheetIndex}
             headers={preview?.header.headers ?? []}
             initialUnit={preview?.units.unit ?? 'mm'}
+            initialMapping={detectedMapping}
             onPreviewed={(nextPreview, nextUpload) => {
               setAdvancedOpen(false);
               onChange(nextPreview, nextUpload);

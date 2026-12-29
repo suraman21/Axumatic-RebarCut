@@ -69,6 +69,8 @@ creating it.
 | [0025](ADR/0025-the-sheets-own-total-is-a-checksum.md) | The sheet's own total is a checksum: counts and lengths are reconciled against the rows read (±0.5 % or ±0.51); weights and prices are `unchecked`, never `disagree`; a mismatch is a warning, not a question, and every export says what the plan covers |
 | [0026](ADR/0026-the-app-recognises-its-own-plan.md) | The app recognises its own plan: a workbook with our `Summary`/`Cutting plan`/`Offcuts` sheets is refused by name (`E1010`) instead of being read as a schedule |
 | [0027](ADR/0027-one-job-one-screen.md) | One job, one screen: five sidebar sections become one flow of four steps with a progress line and one action per state; the dead placeholder pages are deleted; system status moves off the path of the job |
+| [0028](ADR/0028-a-step-replaces-the-step-before-it.md) | A step replaces the step before it: one step on screen, a rail that shows the route, one sticky action bar; the check screen is a readout, not six green cards; advanced mapping starts from what was read; step 4 is *Cutting list* and prints nothing twice |
+| [0029](ADR/0029-the-workbook-is-a-dashboard.md) | The workbook is a dashboard: the verdict in the banner, tiles for sections, ink header bands, a stacked *where the steel goes* bar and a bar beside every percentage — drawn with fills and block characters, never with chart parts |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

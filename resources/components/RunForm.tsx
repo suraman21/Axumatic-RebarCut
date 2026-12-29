@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ApiError,
   runOptimisation,
@@ -68,16 +68,27 @@ function NumberField({
  * the engine probe says the engine is not ready, so a click cannot fail for a
  * reason the screen already knew.
  */
+export type RunAction = { label: string; disabled: boolean; hint: string; run: () => void };
+
 export function RunForm({
   upload,
   preview,
   onPlan,
   engineReady,
+  inlineAction = true,
+  onAction,
 }: {
   upload: UploadRecord;
   preview: Preview;
   onPlan: (plan: PlanDetail) => void;
   engineReady: boolean;
+  /**
+   * Whether the form draws its own button. The workspace keeps the action in the
+   * bar that is always on screen, and registers it through `onAction`, so the one
+   * button that starts the plan never needs to be scrolled for.
+   */
+  inlineAction?: boolean;
+  onAction?: (action: RunAction) => void;
 }) {
   const [params, setParams] = useState<Params>({ stock: 12000, kerf: 5, trim: 20, offcut: 1000 });
   const [busy, setBusy] = useState(false);
@@ -85,6 +96,22 @@ export function RunForm({
 
   const set = <K extends keyof Params>(key: K) => (value: Params[K]): void =>
     setParams((current) => ({ ...current, [key]: value }));
+
+  // The workspace keeps the primary action in a bar that is always on screen. It
+  // needs the action as data: its label (which stock length it will buy), whether
+  // it can be pressed, and the words that explain when it cannot.
+  useEffect(() => {
+    onAction?.({
+      label: busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`,
+      disabled: busy,
+      hint: engineReady
+        ? `${params.stock / 1000} m stock · ${params.kerf} mm kerf · ${params.trim} mm end trim`
+        : 'The engine probe has not passed — the run may still work, and the API will say if it does not.',
+      run: () => void run(),
+    });
+    // `run` closes over the same params the effect depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, params.stock, params.kerf, params.trim, engineReady, onAction]);
 
   async function run(): Promise<void> {
     if (busy) return;
@@ -211,17 +238,19 @@ export function RunForm({
           />
         </div>
 
-        <div className="row row--end">
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={busy}
-            onClick={() => void run()}
-          >
-            <IconScissors width={15} height={15} />
-            {busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`}
-          </button>
-        </div>
+        {inlineAction ? (
+          <div className="row row--end">
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy}
+              onClick={() => void run()}
+            >
+              <IconScissors width={15} height={15} />
+              {busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`}
+            </button>
+          </div>
+        ) : null}
         {!engineReady ? (
           <p className="muted small-note">
             The engine probe has not passed on the Overview — the run may still work, and if it does

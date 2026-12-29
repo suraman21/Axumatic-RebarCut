@@ -27,6 +27,7 @@ export function MappingForm({
   sheetIndex,
   headers,
   initialUnit = 'mm',
+  initialMapping = {},
   onPreviewed,
   onCancel,
 }: {
@@ -35,10 +36,17 @@ export function MappingForm({
   headers: string[];
   /** The unit the preview settled on, so applying a mapping cannot change it by accident. */
   initialUnit?: 'mm' | 'cm' | 'm';
+  /**
+   * The columns the reader already recognised. Opening this form must never throw
+   * that away: a person who wants to change one column should not have to re-map
+   * the six that were already right — and the sheet is the same file either way.
+   */
+  initialMapping?: Record<string, number>;
   onPreviewed: (preview: Preview, upload: UploadRecord) => void;
   onCancel: () => void;
 }) {
-  const [mapping, setMapping] = useState<Record<string, number>>({});
+  const [mapping, setMapping] = useState<Record<string, number>>(initialMapping);
+  const preset = Object.keys(initialMapping).length;
   const [grade, setGrade] = useState('');
   const [unit, setUnit] = useState<'mm' | 'cm' | 'm'>(initialUnit);
   const [busy, setBusy] = useState(false);
@@ -71,8 +79,9 @@ export function MappingForm({
       <div className="mapping__head">
         <h3>Map the columns by hand</h3>
         <p className="muted small-note">
-          Pick the column that holds each value on sheet {sheetIndex + 1}. Anything left as
-          &ldquo;not in this sheet&rdquo; is simply not read.
+          {preset > 0
+            ? `The reader recognised ${preset} of these ${FIELDS.length} columns; they are set below. Change only what is wrong.`
+            : `Pick the column that holds each value on sheet ${sheetIndex + 1}. Anything left as “not in this sheet” is simply not read.`}
         </p>
       </div>
 
@@ -86,6 +95,7 @@ export function MappingForm({
             <select
               value={mapping[field.key] ?? -1}
               disabled={busy}
+              className={initialMapping[field.key] !== undefined ? 'field--preset' : undefined}
               onChange={(event) => {
                 const value = Number(event.target.value);
                 setMapping((current) => {

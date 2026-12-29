@@ -550,7 +550,7 @@ final class PythonBbsReader implements BbsReader
             if (isset($item['suggested']) && (is_string($item['suggested']) || is_int($item['suggested']))) {
                 $clean['suggested'] = self::text((string) $item['suggested'], 8);
             }
-            foreach (['rows', 'pieces', 'column', 'table_row'] as $key) {
+            foreach (['rows', 'pieces', 'column', 'table_row', 'checked'] as $key) {
                 if (isset($item[$key]) && is_numeric($item[$key])) {
                     $clean[$key] = (int) $item[$key];
                 }
@@ -590,6 +590,12 @@ final class PythonBbsReader implements BbsReader
             if (is_array($item['borrowed'] ?? null)) {
                 $clean['borrowed'] = self::borrowedHeadings($item['borrowed']);
             }
+            if (is_array($item['figures'] ?? null)) {
+                // The totals check travels with the note that reports it: "3 totals
+                // checked" is only true if the figures survived the pass-through, and
+                // a count of zero is what a dropped list looks like on screen.
+                $clean['figures'] = self::totalsFigures($item['figures']);
+            }
             if (is_array($item['details'] ?? null)) {
                 $clean['details'] = in_array($code, ['summary_rows_skipped', 'note_rows_skipped'], true)
                     ? self::skippedRows($item['details'])
@@ -598,6 +604,36 @@ final class PythonBbsReader implements BbsReader
             $items[] = $clean;
         }
         return $items;
+    }
+
+    /**
+     * The figures a totals note is about: each one a number the sheet printed, the
+     * number read in its place, and which sum it was.
+     *
+     * @param array<mixed> $value
+     * @return list<array<string,mixed>>
+     */
+    private static function totalsFigures(array $value): array
+    {
+        $figures = [];
+        foreach (array_slice(array_values($value), 0, 12) as $figure) {
+            if (!is_array($figure)) {
+                continue;
+            }
+            $state = in_array($figure['state'] ?? '', ['agree', 'disagree', 'unchecked'], true)
+                ? (string) $figure['state']
+                : 'unchecked';
+            $figures[] = [
+                'source_row' => (int) ($figure['source_row'] ?? 0),
+                'label' => self::text($figure['label'] ?? '', 60),
+                'value' => is_numeric($figure['value'] ?? null) ? (float) $figure['value'] : null,
+                'read' => is_numeric($figure['read'] ?? null) ? (float) $figure['read'] : null,
+                'diameter_mm' => self::intOrNull($figure['diameter_mm'] ?? null),
+                'state' => $state,
+                'unit' => self::text($figure['unit'] ?? '', 12),
+            ];
+        }
+        return $figures;
     }
 
     /**

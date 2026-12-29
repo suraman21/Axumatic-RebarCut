@@ -255,6 +255,20 @@ return [
         );
     },
 
+    'a totals note with no count claims nothing' => static function (): void {
+        // What the screen showed when the figures were dropped: "0 totals checked
+        // against the sheet — the rows add up". A note may only claim what it can
+        // show, so with nothing checked it says exactly that and nothing more.
+        $notes = ImportAttention::notes([
+            ['kind' => 'totals', 'code' => 'totals_agree', 'severity' => 'info', 'checked' => 0, 'figures' => []],
+        ], [], []);
+
+        Assert::same('No total on this sheet could be checked', $notes[0]['title']);
+        Assert::same('ok', $notes[0]['state']);
+        Assert::contains('nothing was verified beyond the rows themselves', $notes[0]['detail']);
+        Assert::false(str_contains($notes[0]['detail'], 'add up to'));
+    },
+
     'a total that does not add up puts both numbers in front of the operator' => static function (): void {
         // The one defect a row-by-row review cannot see: no row is wrong, a row is
         // missing. The note carries both sides of the comparison, because "the

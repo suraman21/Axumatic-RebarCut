@@ -66,7 +66,17 @@ final class CuttingPlanWorkbook
     /** @return array<string,mixed> a section heading with a rule under it */
     private static function sectionStyle(): array
     {
-        return ['bold' => true, 'size' => 9, 'color' => Palette::BRAND_INK, 'border' => 'bottom'];
+        // A filled tile with white caps: the reference's section panels, done with
+        // the one primitive an .xlsx always has — a fill.
+        return [
+            'bold' => true,
+            'size' => 9,
+            'color' => '#FFFFFF',
+            'fill' => Palette::BRAND,
+            'align' => 'left',
+            'valign' => 'center',
+            'indent' => 1,
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -78,7 +88,17 @@ final class CuttingPlanWorkbook
     /** @return array<string,mixed> */
     private static function headerStyle(): array
     {
-        return ['bold' => true, 'size' => 9, 'color' => Palette::MUTED, 'fill' => Palette::HEADER, 'border' => 'bottom', 'wrap' => true, 'valign' => 'bottom'];
+        // White on the ink band, like the section tiles: one header language
+        // across the four sheets, so a table is recognisable before it is read.
+        return [
+            'bold' => true,
+            'size' => 9,
+            'color' => '#FFFFFF',
+            'fill' => Palette::INK,
+            'wrap' => true,
+            'valign' => 'bottom',
+            'indent' => 1,
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -124,7 +144,8 @@ final class CuttingPlanWorkbook
                 (string) ($plan['filename'] ?? ''),
                 self::thousands($stock),
                 self::when((string) ($plan['created_at'] ?? ''))
-            )
+            ),
+            number_format((float) ($totals['utilisation_pct'] ?? 0), 1) . '% used'
         );
 
         // The answer, in the largest type on the sheet.
@@ -133,20 +154,12 @@ final class CuttingPlanWorkbook
 
         self::kpiCards($sheet, $plan, $totals, 6);
 
-        // One muted line carries both masses: what is ordered and what is cut.
-        self::line(
-            $sheet,
-            9,
-            sprintf(
-                '%s kg bought · %s kg of it cut into pieces',
-                self::kg(self::stockWeightKg($plan, $totals)),
-                self::kg((float) ($totals['weight_kg'] ?? 0))
-            ),
-            ['size' => 9, 'color' => Palette::MUTED],
-            18
-        );
-
-        $row = self::diameterTable($sheet, $plan, $totals, 11);
+        // The picture the numbers are: where the steel that was bought ends up,
+        // as one stacked bar, with the two masses underneath. A dashboard is a
+        // table you can read at a glance, and one bar does what a paragraph of
+        // percentages does not.
+        $row = self::utilisationStrip($sheet, $plan, $totals, 10);
+        $row = self::diameterTable($sheet, $plan, $totals, $row + 1);
 
         // A plan built from part of a workbook says so in the workbook too.
         $coverageNote = PlanText::coverageNote($plan);
@@ -163,7 +176,9 @@ final class CuttingPlanWorkbook
             $row++;
         }
         $row = self::colourKey($sheet, $plan, $row + 1);
-        self::footnotes($sheet, $plan, $totals, $row + 1);
+        // No blank line between the key and the small print: the Summary is one
+        // screen by contract, and a spacer is a row that says nothing.
+        self::footnotes($sheet, $plan, $totals, $row);
     }
 
     /** One full-width line: merge, style, height. The sheet is built from these. */
@@ -180,9 +195,10 @@ final class CuttingPlanWorkbook
      * A full-width banner: small brand kicker, big title, quiet subtitle, all on
      * the brand ink so the sheet opens with a header rather than with a cell.
      */
-    private static function banner(Sheet $sheet, int $row, int $lastColumn, string $title, string $subtitle): void
+    private static function banner(Sheet $sheet, int $row, int $lastColumn, string $title, string $subtitle, string $gauge = ''): void
     {
         $ink = ['fill' => Palette::INK];
+        $split = $gauge === '' ? $lastColumn : 6;
         $rows = [
             [$row, 'AXUMATIC REBARCUT', ['bold' => true, 'size' => 8, 'color' => '#8FA3E8'], 15],
             [$row + 1, $title, ['bold' => true, 'size' => 20, 'color' => '#FFFFFF'], 34],
@@ -191,10 +207,29 @@ final class CuttingPlanWorkbook
 
         foreach ($rows as [$line, $text, $style, $height]) {
             $sheet->cell($line, 1, $text, $style + $ink);
-            for ($column = 2; $column <= $lastColumn; $column++) {
+            for ($column = 2; $column <= $split; $column++) {
                 $sheet->cell($line, $column, '', $style + $ink);
             }
-            $sheet->merge($line, 1, $line, $lastColumn)->height($line, $height);
+            $sheet->merge($line, 1, $line, $split)->height($line, $height);
+
+            if ($gauge === '') {
+                continue;
+            }
+
+            // The one number the whole document is about, in the corner of the
+            // band where a report puts its stamp: readable from arm's length,
+            // before a single cell of the table is read.
+            for ($column = $split + 1; $column <= $lastColumn; $column++) {
+                $sheet->cell($line, $column, '', $style + $ink);
+            }
+            $sheet->cell($line, $split + 1, $line === $row + 1 ? $gauge : '', [
+                'bold' => true,
+                'size' => $line === $row + 1 ? 22 : 9,
+                'color' => $line === $row + 1 ? '#FFFFFF' : '#8FA3E8',
+                'align' => 'right',
+                'valign' => 'center',
+            ] + $ink);
+            $sheet->merge($line, $split + 1, $line, $lastColumn);
         }
     }
 
@@ -205,7 +240,7 @@ final class CuttingPlanWorkbook
         for ($column = 2; $column <= 9; $column++) {
             $sheet->cell($row, $column, '', self::sectionStyle());
         }
-        $sheet->height($row, 22);
+        $sheet->height($row, 20);
 
         return $row + 1;
     }
@@ -265,6 +300,115 @@ final class CuttingPlanWorkbook
     }
 
     /**
+     * Where the steel goes: one stacked bar, cut against reusable offcut against
+     * scrap against the kerf and trim that turn into sawdust.
+     *
+     * It is drawn with cell fills rather than an embedded chart on purpose: a
+     * chart in an .xlsx is a second document (drawings, relationships, a chart
+     * part) that has to survive being opened in Excel, LibreOffice and Google
+     * Sheets, and this writer is deliberately a zip of strings with no
+     * dependencies (ADR-0016's sibling rule). Nine cells, filled by proportion,
+     * say the same thing and cannot break.
+     *
+     * @param array<string,mixed> $plan
+     * @param array<string,mixed> $totals
+     */
+    private static function utilisationStrip(Sheet $sheet, array $plan, array $totals, int $row): int
+    {
+        $used = (float) ($totals['useful_mm'] ?? 0);
+        $reusable = (float) ($totals['reusable_offcut_mm'] ?? 0);
+        $scrap = (float) ($totals['scrap_mm'] ?? 0);
+        $lost = (float) ($totals['kerf_loss_mm'] ?? 0) + (float) ($totals['trim_loss_mm'] ?? 0);
+        $whole = max(1.0, $used + $reusable + $scrap + $lost);
+
+        $segments = [
+            ['label' => 'cut into pieces', 'mm' => $used, 'colour' => Palette::BRAND],
+            ['label' => 'reusable offcut', 'mm' => $reusable, 'colour' => Palette::REUSABLE],
+            ['label' => 'scrap', 'mm' => $scrap, 'colour' => Palette::SCRAP],
+            ['label' => 'kerf and trim', 'mm' => $lost, 'colour' => Palette::TRIM],
+        ];
+
+        // Nine cells, shared out by proportion with the largest remainder. A
+        // segment that exists always gets at least one cell: 1 % of scrap that
+        // cannot be seen on the bar is a number the picture is supposed to be
+        // showing, not hiding.
+        $cells = 9;
+        $shares = [];
+        foreach ($segments as $index => $segment) {
+            $shares[$index] = ['exact' => $segment['mm'] / $whole * $cells, 'colour' => $segment['colour'], 'mm' => $segment['mm']];
+        }
+
+        $allocated = [];
+        $left = $cells;
+        foreach ($shares as $index => $share) {
+            $floor = (int) floor($share['exact']);
+            $allocated[$index] = $share['mm'] > 0 ? max(1, $floor) : 0;
+            $left -= $allocated[$index];
+        }
+        // Hand out (or take back) what the minimums left over, largest segment
+        // first: the order of the bar never changes, only where it is cut.
+        while ($left !== 0) {
+            $order = array_keys($shares);
+            usort($order, static fn (int $a, int $b): int => $shares[$b]['exact'] <=> $shares[$a]['exact']);
+            foreach ($order as $index) {
+                if ($left === 0) {
+                    break;
+                }
+                if ($left > 0) {
+                    $allocated[$index]++;
+                    $left--;
+                } elseif ($allocated[$index] > ($shares[$index]['mm'] > 0 ? 1 : 0)) {
+                    $allocated[$index]--;
+                    $left++;
+                }
+            }
+            if ($left > 0) {
+                // More cells than segments with mass: the rest goes to the first.
+                $allocated[0] += $left;
+                $left = 0;
+            }
+        }
+
+        $cell = 1;
+        foreach ($allocated as $index => $count) {
+            for ($i = 0; $i < $count && $cell <= $cells; $i++, $cell++) {
+                $sheet->cell($row, $cell, '', ['fill' => $shares[$index]['colour'], 'border' => 'bottom']);
+            }
+        }
+        for (; $cell <= $cells; $cell++) {
+            $sheet->cell($row, $cell, '', ['fill' => Palette::TRIM, 'border' => 'bottom']);
+        }
+        $sheet->height($row, 22);
+
+        $legend = [];
+        foreach ($segments as $segment) {
+            if ($segment['mm'] <= 0) {
+                continue;
+            }
+            $legend[] = sprintf(
+                '%s %s%%',
+                $segment['label'],
+                number_format($segment['mm'] / $whole * 100, 1)
+            );
+        }
+
+        self::line(
+            $sheet,
+            $row + 1,
+            sprintf(
+                'Where the steel goes  %s  ·  %s kg bought · %s kg of it cut into pieces',
+                implode(' · ', $legend),
+                self::kg(self::stockWeightKg($plan, $totals)),
+                self::kg((float) ($totals['weight_kg'] ?? 0))
+            ),
+            ['size' => 9, 'color' => Palette::MUTED],
+            18
+        );
+
+        return $row + 2;
+    }
+
+    /**
      * Bars per diameter, and nothing else: the per-diameter scrap, reusable and
      * minimum columns were four more numbers doing no work — the balance line
      * and the Offcuts sheet already say it.
@@ -276,7 +420,7 @@ final class CuttingPlanWorkbook
     {
         $row = self::section($sheet, $row, 'BARS BY DIAMETER');
 
-        $headers = ['Diameter', 'Bars', 'Pieces', 'Cut (m)', 'Used'];
+        $headers = ['Diameter', 'Bars', 'Pieces', 'Cut (m)', 'Used', ''];
         foreach ($headers as $index => $text) {
             $sheet->cell($row, 2 + $index, $text, self::headerStyle() + ['align' => $index === 0 ? 'left' : 'right']);
         }
@@ -290,6 +434,13 @@ final class CuttingPlanWorkbook
             $sheet->cell($row, 4, (int) ($group['pieces'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
             $sheet->cell($row, 5, ((int) ($group['useful_mm'] ?? 0)) / 1000, $style + ['align' => 'right', 'numFmt' => '#,##0.00']);
             $sheet->cell($row, 6, ((float) ($group['utilisation_pct'] ?? 0)) / 100, $style + ['align' => 'right', 'numFmt' => '0.0%']);
+            // The same number as a bar: a column of percentages is read, this is
+            // seen. Block characters, not a chart part — see utilisationStrip().
+            $sheet->cell($row, 7, self::usageBar((float) ($group['utilisation_pct'] ?? 0)), [
+                'size' => 10,
+                'color' => Palette::BRAND,
+            ] + $style);
+            $sheet->merge($row, 7, $row, 9);
             $sheet->height($row, 18);
             $row++;
         }
@@ -300,6 +451,11 @@ final class CuttingPlanWorkbook
         $sheet->cell($row, 4, (int) ($totals['pieces'] ?? 0), $total + ['align' => 'right', 'numFmt' => '#,##0']);
         $sheet->cell($row, 5, ((int) ($totals['useful_mm'] ?? 0)) / 1000, $total + ['align' => 'right', 'numFmt' => '#,##0.00']);
         $sheet->cell($row, 6, ((float) ($totals['utilisation_pct'] ?? 0)) / 100, $total + ['align' => 'right', 'numFmt' => '0.0%']);
+        $sheet->cell($row, 7, self::usageBar((float) ($totals['utilisation_pct'] ?? 0)), [
+            'size' => 10,
+            'color' => Palette::BRAND,
+        ] + $total);
+        $sheet->merge($row, 7, $row, 9);
         $sheet->height($row, 20);
 
         return $row + 1;
@@ -972,6 +1128,19 @@ final class CuttingPlanWorkbook
         }
 
         return $labels !== [] && !array_diff($labels, ['PROVEN_OPTIMAL']);
+    }
+
+    /**
+     * `█████████░ 94.6 %` — twenty cells of block characters, the filled part in
+     * proportion. Deterministic, printable, and readable in a monospaced cell.
+     */
+    private static function usageBar(float $percent): string
+    {
+        $width = 20;
+        $filled = (int) round(max(0.0, min(100.0, $percent)) / 100 * $width);
+
+        return str_repeat('█', $filled) . str_repeat('░', $width - $filled)
+            . '  ' . number_format($percent, 1) . '%';
     }
 
     private static function kg(float $value): string

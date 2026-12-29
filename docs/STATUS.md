@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and restart the local app, then send the **real** `Axumatic-RebarCut-Messy-Import-Test.xlsx` through the automatic import — on this build it reads 104 pieces / 261 180 mm from both blocks with nothing to answer and plans 23 bars, and the same file is committed as a regression fixture. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main`, restart the local app and walk the new flow once — *New job* → check → *Plan 12 m bars* → *Cutting list* — then open the exported workbook and say what still looks wrong on paper. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -56,7 +56,7 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 271 tests / 1 906 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 273 tests / 1 916 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
@@ -94,7 +94,7 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 271 tests / 1 906 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 273 tests / 1 916 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
 | Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 111 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
@@ -153,6 +153,7 @@ it. When you do, this table is updated with the date and the command output.
 | P4-11 | Plan comparison view, on top of `tools/plan_alternatives.py` | agent |
 | P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
 | P0-04e | Re-run the reported workbook at `/app/uploads`: expect 4 rows / 104 pieces from both tables, `SUB TOTAL` and `GRAND TOTAL` listed as skipped, and **no question** — then the two harder files | user |
+| P0-04f | Open the exported workbook (and print it if you can): the banner carries `94.6% used`, *where the steel goes* is a nine-cell stacked bar, every percentage has a bar beside it. Say what still looks wrong — the agent cannot see a rendered sheet | user |
 | P0-07 | 3–5 anonymised schedules, so the importer is measured on more than one real file | user |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
@@ -177,7 +178,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 271 tests, 1 906 assertions, ~2.5 s (wasm) | < 3 s | 30 s |
+| PHP unit suite | 273 tests, 1 916 assertions, ~2.5 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | PDF export (12 m, 23 bars) | 3 pages, 34 792 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
@@ -214,6 +215,45 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-29 — agent — seven notes on the flow, and a workbook redrawn as a dashboard
+
+- **The operator used the new flow and sent seven notes.** Six were about the
+  same screen and one about the workbook; they are answered together in
+  [ADR-0028](ADR/0028-a-step-replaces-the-step-before-it.md) and
+  [ADR-0029](ADR/0029-the-workbook-is-a-dashboard.md).
+- **One step replaces the step before it.** `stage` is one value and one step
+  renders; the pill row became a rail (brand · *New job* · Schedule · Check ·
+  Plan · Cutting list · status foot) with finished steps ticked and clickable;
+  the step's action moved into a sticky `.work-bar` at the foot of the workspace,
+  with `RunForm` registering its button there (`onAction`) instead of drawing it
+  twice. *Confirm and optimise* no longer opens anything "at the bottom" —
+  Step 4 is named **Cutting list**, and `PlanView`'s own answer box is the only
+  summary on it (the band above it is gone).
+- **The check screen is a readout**: rows · pieces · metres · tables · *the
+  sheet's totals add up* in one strip, statements that need no decision collapsed
+  into a quiet list, a card only for a warning or a question (ADR-0027's
+  "cards" rule, applied to the screen it was written for).
+- **Advanced mapping opens pre-set** from the columns the reader recognised
+  (`initialMapping`), marked as preset, so changing one column is one change.
+- **Bug found by the notes:** the check said *"0 totals checked … the rows add up
+  to the totals the sheet prints."* `PythonBbsReader::attention()` was dropping
+  `checked` and `figures` (not on the sanitiser's whitelist), so the note counted
+  zero figures while keeping the agreement sentence. Fixed on both sides — the
+  pass-through keeps the count and the figures, and a totals note with nothing
+  checked now says *"No total on this sheet could be checked"*.
+- **The workbook, from scratch:** verdict in the banner (`94.6% used`, 22 pt), a
+  nine-cell stacked *where the steel goes* bar (largest remainder, ≥ 1 cell for
+  any segment that exists) with its legend, an in-cell bar beside every
+  percentage (`███████████████████░ 96.8%`), section titles as brand tiles and
+  column headers as ink bands across all four sheets. No chart parts: fills and
+  block characters cannot be dropped by Excel, LibreOffice or a phone viewer.
+  Still **26 rows** on the Summary.
+- **Verified:** PHP **273 tests / 1 916 assertions / 0 failures** (wasm 8.4.1),
+  `pytest` 111 passed / 3 skipped, `tsc --noEmit`, `npm run build`,
+  `check_frontend.py` (0 problems), `check_docs.py` (0 problems); the real export
+  (74 875 bytes for the 12 m fixture) opened in openpyxl — four sheets, 26 rows,
+  the nine strip cells the four colours.
 
 ### 2026-12-29 — agent — Recent jobs: one list, because a plan belongs to a schedule
 
