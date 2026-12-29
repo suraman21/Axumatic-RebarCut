@@ -436,6 +436,32 @@ return [
         Assert::same(2, count($store->listPlans()));
     },
 
+    'answering the unread-block question is a different request, not a cache hit' => static function (): void {
+        // The answer decides whether a block is in the plan. Reusing the plan
+        // solved without it would hand an operator who never agreed to a partial
+        // plan exactly that — or hand the partial plan to someone who expects the
+        // whole schedule.
+        $store = test_store();
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $plain = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        $answered = $api->optimise([
+            'upload_id' => $id,
+            'stock_len_mm' => 12000,
+            'incomplete' => 'include_rest',
+        ]);
+
+        Assert::false($plain['plan']['id'] === $answered['plan']['id']);
+        Assert::same(false, $answered['reused']);
+        Assert::same(2, count($runner->calls), 'a different answer is a different question');
+        Assert::same(2, count($store->listPlans()));
+    },
+
     'a second click while the first is still solving is E3002' => static function (): void {
         $store = test_store();
         $api = api($store, engine_runner());

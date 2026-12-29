@@ -255,11 +255,16 @@ Newest first. One entry per session; facts and file paths.
   operator's own take-off.
 - **Verified:** **102 Python tests / 3 skipped** (10 new: `RealMessyWorkbookTests`
   — the numbers, the three units, the headings, the skipped rows, the plan — and
-  `HeadingWordingTests`, pinning the allowance in both directions), **261 PHP tests / 1 852 assertions / 0 failures**
-  (3 new: `contains` surviving the pass-through, the wording for a qualified
+  `HeadingWordingTests`, pinning the allowance in both directions), **262 PHP tests / 1 856 assertions / 0 failures**
+  (4 new: `contains` surviving the pass-through, the wording for a qualified
   heading, and the recorded payload through `RowValidator`), `check_docs.py` 0.
   The footing baseline is unchanged (8 rows / 104 pieces / 261 180 mm /
   0 questions), as is the reconstructed comparison workbook.
+- **Also fixed while in here:** the plan idempotency key (`SchedulesApi::requestKey()`)
+  did not include `dedupe` or `incomplete`, so two requests that differed only in
+  an *answer* shared a cache key — the second would have been handed the first
+  plan with `reused: true`. Both now travel in the canonical request, pinned by a
+  `SchedulesApiTest` case.
 - **Not claimed:** this is one file. The class of mess it proves is *heading
   wording* and *mixed units and text counts*; abbreviation-only headings (`Qnt`),
   a values-only sheet whose diameter alternative names the quantity column, and

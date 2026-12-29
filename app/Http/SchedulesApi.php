@@ -247,6 +247,12 @@ final class SchedulesApi
             'mapping' => $mapping,
             'default_grade' => $options['default_grade'] ?? '',
             'length_unit' => $options['length_unit'] ?? 'mm',
+            // Both answers change which rows reach the solver, so they change the
+            // plan: two requests that differ only here are two questions, and
+            // reusing one plan for the other would hand back a partial plan to
+            // someone who never agreed to a partial one (or the reverse).
+            'dedupe' => $options['dedupe'] ?? null,
+            'incomplete' => $options['incomplete'] ?? null,
             'stock_len_mm' => $options['stock_len_mm'] ?? null,
             'kerf_mm' => $options['kerf_mm'] ?? null,
             'trim_mm' => $options['trim_mm'] ?? null,
