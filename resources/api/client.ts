@@ -212,13 +212,18 @@ export type PreviewSummary = {
   tables?: number;
   /** Subtotal rows ("SUB TOTAL") left out — the sheet's own arithmetic. */
   skipped?: number;
+  /** Worksheets that held a table. */
+  sheets?: number;
   needs_attention?: number;
   open_question?: ImportNote | null;
 };
 
 /** A subtotal row: skipped, and said to be skipped rather than flagged. */
 export type SkippedRow = {
+  sheet?: string;
   source_row: number;
+  /** `summary` — the sheet's own subtotal; `repeat` — the same bar on another sheet. */
+  reason?: 'summary' | 'repeat';
   label: string;
   text: string;
   value: number | null;
@@ -232,6 +237,10 @@ export type IncompleteTable = {
 };
 
 export type PreviewTable = {
+  sheet_index?: number;
+  sheet_name?: string;
+  /** How sure the reader is of each required column in this table. */
+  confidence?: Record<string, 'high' | 'medium' | 'low'>;
   header_row: number;
   rows: number;
   first_data_row: number;
@@ -248,6 +257,8 @@ export type FieldStatus = {
   label: string;
   header: string;
   state: 'confirmed' | 'interpreted' | 'check' | 'missing';
+  /** high = nothing to say; medium/low = worth a chip even when confirmed. */
+  confidence?: 'high' | 'medium' | 'low';
   note: string;
   unit: string;
 };
@@ -268,18 +279,32 @@ export type UnitReading = {
 };
 
 /** A question the import asks inline instead of sending the user to a form. */
+/** One answer the operator can give: a column index, a unit, or drop/keep. */
+export type NoteOption = {
+  value: string;
+  label: string;
+  sample: string;
+  /** Present on the unit question only (kept for the old shape). */
+  unit?: 'mm' | 'cm' | 'm';
+};
+
 export type ImportNote = {
   code: string;
-  kind: 'unit' | 'duplicate' | 'rows' | 'tables' | 'columns' | 'skipped' | string;
-  state?: 'check' | 'ok';
+  kind: 'unit' | 'duplicate' | 'rows' | 'tables' | 'columns' | 'skipped' | 'sheets' | string;
+  /** `check` blocks the plan until answered; `warn` is a look; `ok` is information. */
+  state?: 'check' | 'warn' | 'ok';
   title: string;
   detail: string;
   field?: string;
   question?: string;
   suggested?: string;
-  options?: { unit: 'mm' | 'cm' | 'm'; label: string; sample: string }[];
+  options?: NoteOption[];
   rows?: number;
   pieces?: number;
+  confidence?: 'high' | 'medium' | 'low';
+  column?: number;
+  table_row?: number;
+  sheets?: string[];
 };
 
 export type DuplicateGroup = {
@@ -297,7 +322,15 @@ export type Preview = {
   units: UnitReading;
   columns?: Record<
     string,
-    { column: number; header: string; match: string; unit: string; table_row?: number }
+    {
+      column: number;
+      header: string;
+      match: string;
+      /** high = silent, medium/low = the reader asks before the plan is built. */
+      confidence?: 'high' | 'medium' | 'low';
+      unit: string;
+      table_row?: number;
+    }
   >;
   fields?: FieldStatus[];
   notes?: ImportNote[];
@@ -305,6 +338,12 @@ export type Preview = {
   tables?: PreviewTable[];
   tables_incomplete?: IncompleteTable[];
   skipped?: SkippedRow[];
+  /** Decisions already taken: echo them on the next preview and on the run. */
+  answers?: {
+    mapping: Record<string, number>;
+    dedupe: 'drop' | 'keep' | null;
+    length_unit: 'mm' | 'cm' | 'm' | null;
+  };
   rows: PreviewRow[];
   summary: PreviewSummary;
 };
@@ -350,7 +389,9 @@ export type MappingOverride = {
   mapping?: Record<string, number>;
   default_grade?: string;
   /** Only send this when a human answered the unit question. */
-  length_unit?: 'mm' | 'cm' | 'm';
+  length_unit?: 'mm' | 'cm' | 'm' | null;
+  /** Only send this when a human answered the repeats question. */
+  dedupe?: 'drop' | 'keep' | null;
 };
 
 export async function previewSchedule(uploadId: string, body: MappingOverride): Promise<PreviewResponse> {
@@ -459,6 +500,7 @@ export type RunRequest = {
   mapping?: Record<string, number>;
   default_grade?: string;
   length_unit?: 'mm' | 'cm' | 'm';
+  dedupe?: 'drop' | 'keep';
   stock_len_mm: number;
   kerf_mm: number;
   trim_mm: number;

@@ -183,19 +183,25 @@ Re-reads the stored workbook. Every field is optional; an empty body `{}` means
   "sheet_index": 0,
   "mapping": { "diameter_mm": 3, "length_mm": 6, "quantity": 5 },
   "default_grade": "B500BWR",
-  "length_unit": "m"
+  "length_unit": "m",
+  "dedupe": "drop"
 }
 ```
 
 * `sheet_index` — omit it and the reader keeps its own choice; send it only when
   the operator picked a worksheet.
 * `mapping` — optional override for the fields it names; the rest stay as
-  detected. This is the advanced path.
+  detected. This is the advanced path **and** the answer to "which column holds
+  the diameter?": a field named here becomes `match: "confirmed"`,
+  `confidence: "high"` and is no longer asked about.
 * `default_grade` — fills rows whose grade cell is empty. Grading is never
   invented from a diameter.
 * `length_unit` — **an answer, not a default.** Omit it and the unit is inferred
   per column and per cell; send `mm`, `cm` or `m` when the operator answered the
   unit question.
+* `dedupe` — **an answer, not a default.** Omit it (or send `ask`) and bars that
+  read the same on two worksheets are a question; `drop` imports the first copy
+  and lists the second as skipped; `keep` counts both and says so.
 
 Response `200` — the preview plus the updated upload record:
 
@@ -205,15 +211,27 @@ Response `200` — the preview plus the updated upload record:
     "upload": { … },
     "preview": {
       "sheet": { "index": 0, "name": "Reinforcement Schedule",
-                 "auto_selected": true, "sheets_scanned": 1 },
+                 "auto_selected": true, "sheets_scanned": 3,
+                 "sheets": [ { "index": 0, "name": "Footings", "tables": 1, "tables_read": 1,
+                                "rows": 8, "selected": true },
+                              { "index": 1, "name": "Beams", "tables": 1, "tables_read": 1,
+                                "rows": 3, "selected": false },
+                              { "index": 2, "name": "Cover", "tables": 0, "tables_read": 0,
+                                "rows": 0, "selected": false } ] },
       "header": { … },
-      "tables": [ { "header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10,
-                    "columns": { … }, "inferred": [], "segment": null } ],
-      "tables_incomplete": [ { "header_row": 14, "missing": ["quantity"], "inferred": [] } ],
-      "skipped": [ { "source_row": 12, "label": "GRAND TOTAL", "text": "GRAND TOTAL 104", "value": 104 } ],
+      "tables": [ { "sheet_index": 0, "sheet_name": "Footings",
+                    "header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10,
+                    "columns": { … }, "inferred": [], "segment": null,
+                    "confidence": { "diameter_mm": "high", "length_mm": "high",
+                                     "quantity": "high" } } ],
+      "tables_incomplete": [ { "sheet_name": "Beams", "header_row": 14,
+                                "missing": ["quantity"], "inferred": [] } ],
+      "skipped": [ { "sheet": "Footings", "source_row": 12, "reason": "summary",
+                      "label": "GRAND TOTAL", "text": "GRAND TOTAL 104", "value": 104 } ],
+      "answers": { "mapping": {}, "dedupe": null, "length_unit": null },
       "columns": {
-        "diameter_mm": { "column": 0, "header": "Item", "match": "inferred", "unit": "",
-                         "table_row": 4 },
+        "diameter_mm": { "column": 0, "header": "Item", "match": "inferred",
+                         "confidence": "low", "unit": "", "table_row": 4 },
         "length_mm":   { "column": 6, "header": "Cutting Length (mm)", "match": "prefix", "unit": "mm" },
         "quantity":    { "column": 5, "header": "No. of Bars", "match": "prefix", "unit": "" }
       },
@@ -237,15 +255,30 @@ Response `200` — the preview plus the updated upload record:
           "state": "missing", "note": "Not in this file", "unit": "" }
       ],
       "notes": [
+        { "code": "column_conflict", "kind": "columns", "state": "check",
+          "field": "diameter_mm", "confidence": "low", "column": 0, "table_row": 4,
+          "title": "Check the diameter column",
+          "detail": "The heading “Item” does not say what the column is, and its values (Ø12, D12) look like bar diameters. The same numbers could also be a quantity, so the values alone do not decide it.",
+          "question": "Which column holds the bar diameter?",
+          "suggested": "0",
+          "options": [ { "value": "0", "label": "“Item”", "sample": "Ø12, D12, Ø16" },
+                       { "value": "5", "label": "“No. of Bars”", "sample": "64, 12, 28" } ] },
         { "code": "length_unit_ambiguous", "kind": "unit", "state": "check",
           "field": "length_mm",
           "title": "Check the cutting-length unit",
           "detail": "The heading “Cutting Length” does not name a unit, and the values are plain numbers.",
           "question": "Which unit is 2.45 in?",
           "suggested": "m",
-          "options": [ { "unit": "m",  "label": "metres",      "sample": "2.45 m = 2 450 mm" },
-                       { "unit": "mm", "label": "millimetres", "sample": "2.45 mm = 2 mm" },
-                       { "unit": "cm", "label": "centimetres", "sample": "2.45 cm = 24 mm" } ] }
+          "options": [ { "value": "m",  "unit": "m",  "label": "metres",      "sample": "2.45 m = 2 450 mm" },
+                       { "value": "mm", "unit": "mm", "label": "millimetres", "sample": "2.45 mm = 2 mm" },
+                       { "value": "cm", "unit": "cm", "label": "centimetres", "sample": "2.45 cm = 24 mm" } ] },
+        { "code": "duplicate_across_sheets", "kind": "sheets", "state": "check",
+          "title": "2 bar lines appear on more than one worksheet",
+          "detail": "The same bar lines were read from “Footings” and “Summary”.",
+          "question": "Import them once, or keep both copies?",
+          "suggested": "drop",
+          "options": [ { "value": "drop", "label": "Import them once", "sample": "the second copy of 2 lines is listed as skipped" },
+                       { "value": "keep", "label": "Keep both copies", "sample": "12 pieces counted twice" } ] }
       ],
       "duplicates": { "groups": 1, "rows": 2, "pieces": 4,
                       "details": [ { "source_rows": [5,6], "member_ref": "F1", "bar_mark": "A1",
@@ -255,8 +288,8 @@ Response `200` — the preview plus the updated upload record:
         "rows": 8, "importable_rows": 8, "flagged_rows": 0,
         "pieces": 104, "total_length_mm": 261180,
         "by_diameter": [ … ],
-        "needs_attention": 2,
-        "open_question": { "code": "length_unit_ambiguous", … }
+        "needs_attention": 3,
+        "open_question": { "code": "column_conflict", … }
       }
     }
   }
@@ -264,26 +297,55 @@ Response `200` — the preview plus the updated upload record:
 ```
 
 * `notes[]` is what needs a decision, in the operator's words. `state: "check"`
-  means the plan waits for it; `state: "ok"` is information (several tables,
-  headings understood from their values, subtotal rows skipped). Codes:
-  `length_unit_ambiguous`, `duplicate_rows`, `rows_need_attention`,
-  `several_tables`, `columns_interpreted`, `summary_rows_skipped`,
-  `table_incomplete`.
-* `columns[field].match` is `exact`, `prefix`, `assumed` or **`inferred`** — the
-  last one means the heading did not say what the column is and the **values** did
-  ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)).
-  The preview prints the heading it came from, not just the field.
+  means the plan waits for it; `state: "warn"` is something to look at that does
+  not hold the plan (a block that could not be read, rows kept out of it);
+  `state: "ok"` is information (several tables, headings understood from their
+  values, subtotal rows skipped, repeats kept as asked). Codes:
+  `column_uncertain`, `column_conflict`, `length_unit_ambiguous`,
+  `duplicate_across_sheets`, `repeats_kept`, `duplicate_rows`,
+  `rows_need_attention` (warn), `several_tables`, `columns_interpreted`,
+  `summary_rows_skipped`, `table_incomplete` (warn). `open_question` is the first
+  `check` note — the one question the screen is waiting for.
+* **A question is answerable from the payload.** `notes[].options[]` carries the
+  values to send back (`value`), a label for a person (`label`, e.g. the column
+  heading) and `sample` (the numbers that made it a candidate). Answer a column
+  question by sending `mapping: { "<field>": <column> }`; answer the repeats
+  question by sending `dedupe`; the unit question by sending `length_unit`.
+* **`answers`** echoes the decisions in force — `mapping`, `dedupe`,
+  `length_unit` — so the next preview and the plan request can carry them instead
+  of asking again. Send it back verbatim.
+* `columns[field].match` is `exact`, `prefix`, `assumed`, **`inferred`** — the
+  heading did not say what the column is and the **values** did
+  ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)) — or
+  **`confirmed`**, which means a person answered the question. The preview prints
+  the heading it came from, not just the field.
+* `columns[field].confidence` is `high`, `medium` or `low`
+  ([ADR-0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md)).
+  **Only `high` is silent**: anything below it appears as a `check` note, so a
+  plan cannot be built over an uncertain column. Confidence and `match` are
+  different questions — `inferred` says *how* the column was read, `confidence`
+  says *how sure* the reader is.
 * `tables[]` is one entry per table read, each with its own `columns`, the fields
-  it `inferred`, and a `segment` (`[index, total]`) when the worksheet holds
-  tables **side by side** rather than one below the other. `tables_incomplete[]`
-  names a block the reader would not guess at — it has no diameter, cutting
-  length or quantity column of its own — and those blocks are left out.
+  it `inferred`, a `segment` (`[index, total]`) when the worksheet holds tables
+  **side by side** rather than one below the other, and `sheet_index` /
+  `sheet_name` so a table on the third worksheet is not mistaken for the first.
+  `confidence` per required field, and `tables_incomplete[]` names a block the
+  reader would not guess at — it has no diameter, cutting length or quantity
+  column of its own — with the sheet it is on; those blocks are left out.
+* `sheet.sheets[]` is the whole workbook: every worksheet with its `tables`,
+  `tables_read` and `rows`, and which one was `selected`. A sheet with no table is
+  listed with `tables_read: 0`, not omitted — a workbook that splits its bars over
+  three sheets says so.
 * `skipped[]` is the sheet's own arithmetic: `SUB TOTAL`, `GRAND TOTAL`,
   `S/Total`, `TOTAL:`, `Σ`. They are **not** rows and **not** errors; they are
-  listed with their label, their sheet row and the value they state, so the
-  operator can check the import against them.
+  listed with their label, their sheet row, their sheet and the value they state,
+  so the operator can check the import against them. `reason` says why a line is
+  not a bar: `summary` (the sheet totalling itself) or `repeat` (the same bar
+  already read from another worksheet, kept out because the operator answered
+  `drop`).
 * `fields[]` is the same information per schedule field, in reading order —
-  `confirmed`, `interpreted`, `check` or `missing`. A field the file does not
+  `confirmed`, `interpreted`, `check` or `missing`, with the reader's
+  `confidence` beside it so a confirmed-but-unsure column still shows as such. A field the file does not
   contain is `missing` and simply not asked for: only diameter, cutting length
   and quantity are required.
 * `units.source` is *how* the unit was decided: `header`, `cell` (each value
@@ -316,29 +378,35 @@ There is no queue and no worker (ADR-0002).
   "kerf_mm": 5,
   "trim_mm": 20,
   "min_reusable_offcut_mm": 1000,
+  "dedupe": "drop",
   "accept_source_rows": [4, 5, 6, 7, 8, 9, 10, 11]
 }
 ```
 
-`sheet_index`, `mapping`, `default_grade`, `length_unit` and `accept_source_rows`
-are optional; omitting them means "as detected" / "the sheet it picked" / "every
-valid row". `length_unit` is the operator's **answer to the unit question** — a
-preview that still has an open one sends it, so the plan uses the unit on screen.
-`accept_source_rows` lets a screen re-run with a subset — the API re-reads the
-workbook, so a wrong mapping can never leak into a plan.
+`sheet_index`, `mapping`, `default_grade`, `length_unit`, `dedupe` and
+`accept_source_rows` are optional; omitting them means "as detected" / "the
+sheet it picked" / "every valid row". `length_unit` is the operator's **answer to
+the unit question**, `mapping` the columns they **confirmed**, and `dedupe`
+(`drop` | `keep`) their **answer about bars repeated on two worksheets** — a
+preview echoes all three back in `answers`, so the plan uses exactly what is on
+screen. `accept_source_rows` lets a screen re-run with a subset — the API
+re-reads the workbook, so a wrong mapping can never leak into a plan.
 
-A schedule whose cutting lengths have no unit anywhere (no `(mm)` in the heading,
-no suffix on a cell, and numbers that could be either — a 235 mm stirrup or a
-235 cm bar) is refused with **`E2009` (422)**, and the engine is not started:
+**Any open import question refuses the plan** with **`E2009` (422)**, and the
+engine is not started. `message` is the question itself, so the operator sees
+their own schedule's numbers rather than a generic sentence:
 
 ```json
 { "error": { "code": "E2009", "status": 422,
-             "message": "Confirm the cutting-length unit before building the plan.",
-             "details": { "detail": "The cutting lengths are plain numbers with no unit. Choose millimetres, centimetres or metres, then start the optimisation again." } } }
+             "message": "Which column holds the bar diameter?",
+             "details": { "detail": "Which column holds the bar diameter?" } } }
 ```
 
-Guessing here would be a wrong cutting list with no warning, which is the one
-thing the import must never do.
+The same code covers the unstated unit (`"Which unit is 2.45 in?"`) and the
+repeated-bars question (`"Import them once, or keep both copies?"`). Guessing
+here would be a wrong cutting list with no warning, which is the one thing the
+import must never do; the preview lists every question with its options, so a
+screen can answer it and send the plan again in one request.
 
 Response `201` (this is the real output for the customer's workbook at 12 m):
 

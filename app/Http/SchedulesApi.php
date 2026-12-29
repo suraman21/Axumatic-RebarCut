@@ -139,6 +139,7 @@ final class SchedulesApi
             self::mapping($body['mapping'] ?? []),
             self::stringOr($body['default_grade'] ?? ''),
             self::unitOrNull($body['length_unit'] ?? null),
+            self::dedupeOrNull($body['dedupe'] ?? null),
         );
 
         return ['preview' => $preview->toArray(), 'upload' => self::uploadView($record)];
@@ -162,6 +163,7 @@ final class SchedulesApi
             'mapping' => self::mapping($body['mapping'] ?? []),
             'default_grade' => self::stringOr($body['default_grade'] ?? ''),
             'length_unit' => self::unitOrNull($body['length_unit'] ?? null),
+            'dedupe' => self::dedupeOrNull($body['dedupe'] ?? null),
         ];
         foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
             if (isset($body[$key]) && (is_int($body[$key]) || is_string($body[$key]))) {
@@ -300,10 +302,17 @@ final class SchedulesApi
         array $mapping,
         string $defaultGrade,
         ?string $lengthUnit,
+        ?string $dedupe = null,
     ): ImportPreview {
         return $this->rowValidator->review(
-            $this->reader->parse($path, $sheetIndex, $mapping, $defaultGrade, $lengthUnit)
+            $this->reader->parse($path, $sheetIndex, $mapping, $defaultGrade, $lengthUnit, $dedupe)
         );
+    }
+
+    /** "Import the repeats once" is an answer, so only a real answer is passed. */
+    private static function dedupeOrNull(mixed $value): ?string
+    {
+        return is_string($value) && in_array($value, ['drop', 'keep'], true) ? $value : null;
     }
 
     /**

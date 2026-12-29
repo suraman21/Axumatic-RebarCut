@@ -55,7 +55,7 @@ final class FakeRunner implements ProcessRunner
 
 final class FakeBbsReader implements BbsReader
 {
-    /** @var list<array{method:string,path:string,sheet:int,mapping:array<string,int>,grade:string,unit:string}> */
+    /** @var list<array{method:string,path:string,sheet:int,mapping:array<string,int>,grade:string,unit:string,dedupe:string}> */
     public array $calls = [];
 
     /**
@@ -72,7 +72,7 @@ final class FakeBbsReader implements BbsReader
 
     public function inspect(string $path): array
     {
-        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1, 'mapping' => [], 'grade' => '', 'unit' => null];
+        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1, 'mapping' => [], 'grade' => '', 'unit' => null, 'dedupe' => ''];
         if ($this->failWith !== null) {
             throw $this->failWith;
         }
@@ -85,6 +85,7 @@ final class FakeBbsReader implements BbsReader
         array $mapping = [],
         string $defaultGrade = '',
         ?string $lengthUnit = null,
+        ?string $dedupe = null,
     ): array {
         if ($this->failParseWith !== null) {
             throw $this->failParseWith;
@@ -96,6 +97,7 @@ final class FakeBbsReader implements BbsReader
             'mapping' => $mapping,
             'grade' => $defaultGrade,
             'unit' => $lengthUnit,
+            'dedupe' => $dedupe ?? '',
         ];
         if ($this->failWith !== null) {
             throw $this->failWith;

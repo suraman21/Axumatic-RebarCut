@@ -85,6 +85,7 @@ final class PythonBbsReader implements BbsReader
         array $mapping = [],
         string $defaultGrade = '',
         ?string $lengthUnit = null,
+        ?string $dedupe = null,
     ): array {
         // `--sheet` is absent unless the operator picked one: the reader then
         // chooses the worksheet itself, which is the whole point of "automatic
@@ -101,6 +102,10 @@ final class PythonBbsReader implements BbsReader
         if ($lengthUnit !== null) {
             $arguments[] = '--length-unit';
             $arguments[] = $lengthUnit;
+        }
+        if ($dedupe !== null && in_array($dedupe, ['ask', 'drop', 'keep'], true)) {
+            $arguments[] = '--dedupe';
+            $arguments[] = $dedupe;
         }
         if ($mapping !== []) {
             $parts = [];
@@ -149,6 +154,7 @@ final class PythonBbsReader implements BbsReader
                 'name' => self::text($sheet['name'] ?? '', 80),
                 'auto_selected' => (bool) ($sheet['auto_selected'] ?? false),
                 'sheets_scanned' => (int) ($sheet['sheets_scanned'] ?? 1),
+                'sheets' => self::sheetSummary($sheet['sheets'] ?? []),
             ],
             'header' => [
                 'row_index' => (int) ($header['row_index'] ?? 0),
@@ -166,6 +172,7 @@ final class PythonBbsReader implements BbsReader
             'tables_incomplete' => self::incompleteTables($payload['tables_incomplete'] ?? []),
             'skipped' => self::skippedRows($payload['skipped'] ?? []),
             'columns' => self::columns($payload['columns'] ?? []),
+            'answers' => self::answers($payload['answers'] ?? []),
             'units' => self::units($units),
             'rows' => $cleanRows,
             'duplicates' => self::duplicates($payload['duplicates'] ?? []),
@@ -174,6 +181,11 @@ final class PythonBbsReader implements BbsReader
                 'rows' => (int) ($stats['rows'] ?? count($cleanRows)),
                 'pieces' => (int) ($stats['pieces'] ?? 0),
                 'pieces_flagged' => (int) ($stats['pieces_flagged'] ?? 0),
+                'sheets' => (int) ($stats['sheets'] ?? 1),
+                'tables' => (int) ($stats['tables'] ?? 0),
+                'skipped' => (int) ($stats['skipped'] ?? 0),
+                'excluded_rows' => (int) ($stats['excluded_rows'] ?? 0),
+                'questions' => (int) ($stats['questions'] ?? 0),
             ],
         ];
     }
@@ -236,13 +248,88 @@ final class PythonBbsReader implements BbsReader
             $columns[$field] = [
                 'column' => (int) ($entry['column'] ?? 0),
                 'header' => self::text($entry['header'] ?? '', 60),
-                'match' => in_array($entry['match'] ?? '', ['exact', 'prefix', 'assumed', 'inferred'], true)
+                'match' => in_array(
+                    $entry['match'] ?? '',
+                    ['exact', 'prefix', 'assumed', 'inferred', 'confirmed'],
+                    true
+                )
                     ? (string) ($entry['match'] ?? 'assumed')
                     : 'assumed',
+                'confidence' => in_array($entry['confidence'] ?? '', ['high', 'medium', 'low'], true)
+                    ? (string) $entry['confidence']
+                    : 'high',
+                'table_row' => (int) ($entry['table_row'] ?? 0),
                 'unit' => self::text($entry['unit'] ?? '', 3),
             ];
         }
         return $columns;
+    }
+
+    /**
+     * The worksheets that were read, and how much came out of each — a workbook
+     * that splits its bars over three sheets must say so.
+     *
+     * @return list<array{index:int,name:string,tables:int,tables_read:int,rows:int,selected:bool}>
+     */
+    private static function sheetSummary($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $sheets = [];
+        foreach (array_slice(array_values($value), 0, 20) as $sheet) {
+            if (!is_array($sheet)) {
+                continue;
+            }
+            $sheets[] = [
+                'index' => (int) ($sheet['index'] ?? 0),
+                'name' => self::text($sheet['name'] ?? '', 80),
+                'tables' => (int) ($sheet['tables'] ?? 0),
+                'tables_read' => (int) ($sheet['tables_read'] ?? 0),
+                'rows' => (int) ($sheet['rows'] ?? 0),
+                'selected' => (bool) ($sheet['selected'] ?? false),
+            ];
+        }
+        return $sheets;
+    }
+
+    /**
+     * The decisions already taken — a confirmed column, an answered unit, an
+     * answer about repeats on two worksheets — so the next request can carry
+     * them instead of asking again.
+     *
+     * @return array{mapping:array<string,int>,dedupe:string|null,length_unit:string|null}
+     */
+    private static function answers($value): array
+    {
+        if (!is_array($value)) {
+            return ['mapping' => [], 'dedupe' => null, 'length_unit' => null];
+        }
+        $dedupe = $value['dedupe'] ?? null;
+        $unit = $value['length_unit'] ?? null;
+        return [
+            'mapping' => self::intMap($value['mapping'] ?? []),
+            'dedupe' => is_string($dedupe) && in_array($dedupe, ['drop', 'keep'], true) ? $dedupe : null,
+            'length_unit' => is_string($unit) && in_array($unit, ['mm', 'cm', 'm'], true) ? $unit : null,
+        ];
+    }
+
+    /** @return array<string,string> field => high|medium|low */
+    private static function confidenceMap($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $map = [];
+        foreach ($value as $field => $level) {
+            if (!is_string($field) || !is_string($level)) {
+                continue;
+            }
+            if (in_array($level, ['high', 'medium', 'low'], true)) {
+                $map[$field] = $level;
+            }
+        }
+        return $map;
     }
 
     /** @return list<array<string,int>> */
@@ -263,6 +350,9 @@ final class PythonBbsReader implements BbsReader
                 'last_data_row' => (int) ($table['last_data_row'] ?? 0),
                 // What the reader had to read from the values, and which block of
                 // a side-by-side sheet this table is.
+                'sheet_index' => (int) ($table['sheet_index'] ?? 0),
+                'sheet_name' => self::text($table['sheet_name'] ?? '', 80),
+                'confidence' => self::confidenceMap($table['confidence'] ?? []),
                 'inferred' => array_values(array_filter(array_map(
                     static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
                     is_array($table['inferred'] ?? null) ? $table['inferred'] : []
@@ -292,6 +382,7 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $tables[] = [
+                'sheet_name' => self::text($table['sheet_name'] ?? '', 80),
                 'header_row' => (int) ($table['header_row'] ?? 0),
                 'missing' => array_values(array_filter(array_map(
                     static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
@@ -323,7 +414,12 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $rows[] = [
+                'sheet_index' => (int) ($row['sheet_index'] ?? 0),
+                'sheet' => self::text($row['sheet'] ?? '', 80),
                 'source_row' => (int) ($row['source_row'] ?? 0),
+                'reason' => in_array($row['reason'] ?? '', ['summary', 'repeat'], true)
+                    ? (string) $row['reason']
+                    : 'summary',
                 'label' => self::text($row['label'] ?? '', 40),
                 'text' => self::text($row['text'] ?? '', 120),
                 'value' => self::intOrNull($row['value'] ?? null),
@@ -375,7 +471,7 @@ final class PythonBbsReader implements BbsReader
             return [];
         }
         $items = [];
-        foreach (array_slice(array_values($value), 0, 8) as $item) {
+        foreach (array_slice(array_values($value), 0, 10) as $item) {
             if (!is_array($item)) {
                 continue;
             }
@@ -384,12 +480,15 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $clean = ['code' => $code, 'kind' => self::text($item['kind'] ?? '', 16)];
-            foreach (['field', 'unit', 'header'] as $key) {
+            foreach (['field', 'unit', 'header', 'match', 'confidence', 'question'] as $key) {
                 if (isset($item[$key]) && is_string($item[$key])) {
-                    $clean[$key] = self::text($item[$key], 60);
+                    $clean[$key] = self::text($item[$key], 160);
                 }
             }
-            foreach (['rows', 'pieces'] as $key) {
+            if (isset($item['suggested']) && (is_string($item['suggested']) || is_int($item['suggested']))) {
+                $clean['suggested'] = self::text((string) $item['suggested'], 8);
+            }
+            foreach (['rows', 'pieces', 'column', 'table_row'] as $key) {
                 if (isset($item[$key]) && is_numeric($item[$key])) {
                     $clean[$key] = (int) $item[$key];
                 }
@@ -401,20 +500,97 @@ final class PythonBbsReader implements BbsReader
                 // table_incomplete: which block, and what it could not supply.
                 $clean['tables'] = self::incompleteTables($item['tables']);
             }
-            if (($clean['code'] ?? '') === 'summary_rows_skipped' && is_array($item['details'] ?? null)) {
-                $clean['details'] = self::skippedRows($item['details']);
-            }
-            foreach (['fields', 'inferred'] as $list) {
+            foreach (['fields', 'inferred', 'rivals', 'samples', 'sheets'] as $list) {
                 if (is_array($item[$list] ?? null)) {
                     $clean[$list] = array_values(array_filter(array_map(
-                        static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                        static fn ($entry): string => is_string($entry) ? self::text($entry, 32) : '',
                         $item[$list]
                     )));
                 }
             }
+            if (is_array($item['candidates'] ?? null)) {
+                $clean['candidates'] = array_values(array_map(
+                    static fn ($entry): int => (int) $entry,
+                    array_filter($item['candidates'], 'is_numeric')
+                ));
+            }
+            if (is_array($item['alternatives'] ?? null)) {
+                $clean['alternatives'] = self::alternatives($item['alternatives']);
+            }
+            if (is_array($item['options'] ?? null)) {
+                $clean['options'] = self::alternatives($item['options']);
+            }
+            if (is_array($item['details'] ?? null)) {
+                $clean['details'] = ($code === 'summary_rows_skipped')
+                    ? self::skippedRows($item['details'])
+                    : self::repeatDetails($item['details']);
+            }
             $items[] = $clean;
         }
         return $items;
+    }
+
+    /**
+     * Columns that would also serve the same field: what the operator is choosing
+     * between when the reader asks.
+     *
+     * @return list<array{column:int,evidence:float,samples:list<string>,claimed:bool}>
+     */
+    private static function alternatives($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $alternatives = [];
+        foreach (array_slice(array_values($value), 0, 4) as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $alternatives[] = [
+                'column' => (int) ($entry['column'] ?? 0),
+                'evidence' => round((float) ($entry['evidence'] ?? 0), 2),
+                'samples' => array_values(array_filter(array_map(
+                    static fn ($sample): string => is_string($sample) ? self::text($sample, 24) : '',
+                    is_array($entry['samples'] ?? null) ? $entry['samples'] : []
+                ))),
+                'claimed' => (bool) ($entry['claimed'] ?? false),
+            ];
+        }
+        return $alternatives;
+    }
+
+    /**
+     * The same bar read from more than one worksheet.
+     *
+     * @return list<array{member_ref:string,bar_mark:string,diameter_mm:int|null,length_mm:int|null,quantity:int|null,sheets:list<string>,source_rows:list<int>}>
+     */
+    private static function repeatDetails($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $details = [];
+        foreach (array_slice(array_values($value), 0, 10) as $detail) {
+            if (!is_array($detail)) {
+                continue;
+            }
+            $details[] = [
+                'member_ref' => self::text($detail['member_ref'] ?? '', 120),
+                'bar_mark' => self::text($detail['bar_mark'] ?? '', 64),
+                'diameter_mm' => self::intOrNull($detail['diameter_mm'] ?? null),
+                'length_mm' => self::intOrNull($detail['length_mm'] ?? null),
+                'quantity' => self::intOrNull($detail['quantity'] ?? null),
+                'sheets' => array_values(array_filter(array_map(
+                    static fn ($sheet): string => is_string($sheet) ? self::text($sheet, 80) : '',
+                    is_array($detail['sheets'] ?? null) ? $detail['sheets'] : []
+                ))),
+                'source_rows' => array_values(array_map(
+                    static fn ($row): int => (int) $row,
+                    is_array($detail['source_rows'] ?? null) ? $detail['source_rows'] : []
+                )),
+            ];
+        }
+        return $details;
     }
 
     /**

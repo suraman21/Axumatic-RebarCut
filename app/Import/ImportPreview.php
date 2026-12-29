@@ -34,6 +34,7 @@ final class ImportPreview
         public readonly array $tables = [],
         public readonly array $skipped = [],
         public readonly array $tablesIncomplete = [],
+        public readonly array $answers = [],
     ) {
     }
 
@@ -60,6 +61,7 @@ final class ImportPreview
         array $tables = [],
         array $skipped = [],
         array $tablesIncomplete = [],
+        array $answers = [],
     ): self {
         return new self(
             $sheet,
@@ -85,6 +87,7 @@ final class ImportPreview
             array_values($tables),
             array_values($skipped),
             array_values($tablesIncomplete),
+            $answers,
         );
     }
 
@@ -176,6 +179,7 @@ final class ImportPreview
             'by_diameter' => $this->byDiameter(),
             'tables' => count($this->tables),
             'skipped' => count($this->skipped),
+            'sheets' => is_array($this->sheet['sheets'] ?? null) ? count($this->sheet['sheets']) : 1,
             'needs_attention' => $this->needsAttention(),
             'open_question' => $this->openQuestion(),
         ];
@@ -189,6 +193,15 @@ final class ImportPreview
             'header' => $this->header,
             'units' => $this->units,
             'columns' => $this->columns,
+            // An empty mapping is an object on the wire (`{}`), not `[]`: the
+            // screen spreads it into the next request.
+            'answers' => [
+                'mapping' => ($this->answers['mapping'] ?? []) === []
+                    ? new \stdClass()
+                    : $this->answers['mapping'],
+                'dedupe' => $this->answers['dedupe'] ?? null,
+                'length_unit' => $this->answers['length_unit'] ?? null,
+            ],
             'fields' => ImportAttention::fields($this->columns, $this->units, $this->notes),
             'notes' => $this->notes,
             'duplicates' => $this->duplicates,

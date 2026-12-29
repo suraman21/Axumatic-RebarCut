@@ -31,7 +31,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 # Column keys the rest of the application understands (docs/DATA-MODEL.md §2).
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
@@ -54,7 +54,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "cutting size",
     ),
     "quantity": (
-        "no of bars", "number of bars", "qty", "quantity", "nos", "count",
+        "no of bars", "number of bars", "number", "qty", "quantity", "nos", "count",
         "pieces", "q'ty", "qty.", "no.", "no", "bars", "nos.", "unit qty",
     ),
     "grade": ("grade", "steel grade", "bar grade", "material", "material grade", "type", "spec"),
@@ -297,6 +297,9 @@ class HeaderProposal:
     group_label: str = ""
     # (index, total) when two tables share a worksheet side by side
     segment: tuple[int, int] | None = None
+    # How sure each required field's reading is, and what else it could be.
+    confidence: dict[str, str] = field(default_factory=dict)
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def span(self) -> int:
@@ -322,6 +325,8 @@ class HeaderProposal:
             payload["match"] = self.quality
         if self.segment is not None:
             payload["segment"] = [self.segment[0], self.segment[1]]
+        if self.confidence:
+            payload["confidence"] = self.confidence
         return payload
 
 
@@ -613,6 +618,10 @@ def _quantity_evidence(values: Sequence[Any]) -> float:
     score = share + (0.6 if share == 1.0 else 0.0)
     if max(counts) <= 1_000:
         score += 0.3
+    if sorted(counts)[len(counts) // 2] >= 100:
+        # Rows of 150, 200, 250 are spacings far more often than they are counts
+        # of bars in one line of a schedule.
+        score *= 0.8
     score += 0.2
     return round(score, 3)
 
@@ -717,6 +726,114 @@ def infer_columns(
     return inferred
 
 
+# What counts as sure. A heading that names the field and values that agree is
+# "high" whatever else is true; an *inferred* reading has to earn it from the
+# values, and a column that would also pass as another field is never high.
+CONFIDENCE_HIGH = 2.0
+CONFIDENCE_MEDIUM = 1.5
+CONTEST_MARGIN = 0.25
+
+
+def _samples(values: Sequence[Any], limit: int = 3) -> list[str]:
+    """A few of the cells, for the question the operator has to answer."""
+    found: list[str] = []
+    for value in values:
+        text = _clean(value)[:24]
+        if text and text not in found:
+            found.append(text)
+        if len(found) >= limit:
+            break
+    return found
+
+
+def judge_columns(
+    rows: Sequence[Sequence[Any]],
+    start: int,
+    end: int,
+    columns: dict[str, int],
+    quality: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    """How sure is each reading, and what else could the column have been?
+
+    A schedule column of ``12, 16, 20`` is a diameter, a spacing or a count, and
+    the values alone cannot say which. So every required field is judged three
+    ways: the values' own evidence, the **rival fields** those values would also
+    satisfy, and the **alternative columns** that would serve the same field.
+    Anything less than high confidence becomes a question, never a decision.
+    """
+    width = 0
+    for index in range(start, min(len(rows), end)):
+        width = max(width, len(rows[index]))
+    claimed = set(columns.values())
+    judged: dict[str, dict[str, Any]] = {}
+
+    for field_name in REQUIRED_FIELDS:
+        column = columns.get(field_name)
+        if column is None:
+            continue
+        values = _data_values(rows, start, end, column)
+        evidence = _EVIDENCE[field_name](values)
+        match = quality.get(field_name, "assumed")
+        stated = match in ("exact", "prefix")
+
+        if stated:
+            # The sheet named the column; the values only have to not contradict it.
+            agreed = _fit_score(field_name, _column_values(rows, start, column)) > 0
+            confidence = "high" if agreed else "medium"
+        elif evidence >= CONFIDENCE_HIGH:
+            confidence = "high"
+        elif evidence >= CONFIDENCE_MEDIUM:
+            confidence = "medium"
+        else:
+            confidence = "low"
+
+        rivals: list[str] = []
+        alternatives: list[dict[str, Any]] = []
+        contested = False
+        if not stated:
+            for other in REQUIRED_FIELDS:
+                if other == field_name:
+                    continue
+                if _EVIDENCE[other](values) >= INFER_THRESHOLD[other]:
+                    rivals.append(other)
+            for other_column in range(width):
+                if other_column == column:
+                    continue
+                sample = _data_values(rows, start, end, other_column)
+                if len(sample) < MIN_SAMPLE:
+                    continue
+                score = _EVIDENCE[field_name](sample)
+                if score < INFER_THRESHOLD[field_name]:
+                    continue
+                alternatives.append(
+                    {
+                        "column": other_column,
+                        "evidence": score,
+                        "samples": _samples(sample),
+                        "claimed": other_column in claimed,
+                    }
+                )
+            alternatives.sort(key=lambda entry: entry["evidence"], reverse=True)
+            contested = any(
+                entry["evidence"] >= evidence - CONTEST_MARGIN and not entry["claimed"]
+                for entry in alternatives
+            )
+            if rivals or contested:
+                confidence = "low"  # never high, never medium: ask
+
+        judged[field_name] = {
+            "column": column,
+            "evidence": evidence,
+            "confidence": confidence,
+            "match": match,
+            "rivals": rivals,
+            "alternatives": alternatives[:3],
+            "contested": contested,
+            "samples": _samples(values),
+        }
+    return judged
+
+
 def _header_variants(
     rows: Sequence[Sequence[Any]], index: int
 ) -> list[tuple[list[int], list[str], list[str]]]:
@@ -814,10 +931,11 @@ def _proposal_at(
                 for name in REQUIRED_FIELDS
                 if columns.get(name) is not None and quality.get(name) != "inferred"
             )
-            # Values may complete a heading, never replace it: a title row above
-            # the schedule has data beneath it too, and it is not a heading. One
-            # column the sheet itself labels is the anchor.
-            if required_hits < 1:
+            # Values may complete a heading, and where the sheet labels nothing at
+            # all they may carry it — but only into a question, never into a
+            # silent import: a row with no required heading is never high
+            # confidence, so the operator confirms the reading first.
+            if required_hits < 1 and not (inferred and hits >= MIN_HEADER_HITS):
                 continue
             score = required_hits * 2.0 + hits
             fit: dict[str, float] = {}
@@ -827,6 +945,8 @@ def _proposal_at(
                 score += column_fit
 
             reasons = [f"{required_hits}/3 required columns, {hits} recognised"]
+            if required_hits < 1:
+                reasons.append("no heading names a required column: read from the values")
             if inferred:
                 reasons.append(
                     "read from the values: " + ", ".join(FIELD_LABELS[name] for name in inferred)
@@ -837,6 +957,7 @@ def _proposal_at(
             if contradicted:
                 reasons.append("values do not look like " + ", ".join(contradicted))
 
+            judged = judge_columns(rows, start, lookahead, columns, quality)
             candidate = HeaderProposal(
                 row_index=index,
                 columns=columns,
@@ -846,6 +967,10 @@ def _proposal_at(
                 header_rows=list(header_rows),
                 quality=quality,
                 fit=fit,
+                confidence={
+                    name: str(entry["confidence"]) for name, entry in judged.items()
+                },
+                evidence=judged,
             )
             if best is None or candidate.score > best.score:
                 best = candidate
@@ -1008,6 +1133,7 @@ def split_segments(
         infer_columns(rows, first, last, columns, quality, bounds=(low, high))
         if sum(1 for name in REQUIRED_FIELDS if name in columns) < 2:
             return [proposal]  # not two complete tables after all
+        judged = judge_columns(rows, first, last, columns, quality)
         segments.append(
             HeaderProposal(
                 row_index=proposal.row_index,
@@ -1022,6 +1148,8 @@ def split_segments(
                 last_data_row=proposal.last_data_row,
                 group_label=proposal.group_label,
                 segment=(len(segments) + 1, len(spans)),
+                confidence={name: str(entry["confidence"]) for name, entry in judged.items()},
+                evidence=judged,
             )
         )
     return segments
@@ -1087,9 +1215,28 @@ class ParsedRow:
     notes: str
     raw: dict[str, Any]
     problems: list[dict[str, Any]]
+    sheet_index: int = 0
+    sheet_name: str = ""
+
+    def label(self) -> str:
+        """The sheet's own words for this line, for a report or a question."""
+        bits = [self.member_ref, self.bar_mark]
+        numbers = []
+        if self.diameter_mm:
+            numbers.append(f"Ø{self.diameter_mm}")
+        if self.length_mm:
+            numbers.append(f"{self.length_mm} mm")
+        if self.quantity:
+            numbers.append(f"× {self.quantity}")
+        text = " ".join(bit for bit in bits if bit)
+        if numbers:
+            text = (text + " " if text else "") + " ".join(numbers)
+        return text.strip()
 
     def as_dict(self) -> dict[str, Any]:
         return {
+            "sheet_index": self.sheet_index,
+            "sheet_name": self.sheet_name,
             "source_row": self.source_row,
             "bar_mark": self.bar_mark,
             "member_ref": self.member_ref,
@@ -1114,12 +1261,18 @@ def _problem(row: int, field_name: str, code: str, value: Any) -> dict[str, Any]
 
 
 def resolve_columns(proposal: HeaderProposal, override: dict[str, int] | None = None) -> dict[str, int]:
-    """Detected columns with any user-supplied override applied on top."""
+    """Detected columns with any user-supplied override applied on top.
+
+    An override is a human decision, so it is recorded as ``confirmed``: the
+    preview can then say "you confirmed this", and the reader stops asking.
+    """
     columns = dict(proposal.columns)
     if override:
         for name, column in override.items():
             if name in FIELD_ALIASES and column >= 0:
                 columns[name] = column
+                proposal.quality[name] = "confirmed"
+                proposal.confidence[name] = "high"
     return columns
 
 
@@ -1130,6 +1283,7 @@ def parse_rows(
     default_grade: str = "",
     length_unit: str = "mm",
     mapping_override: dict[str, int] | None = None,
+    sheet: dict[str, Any] | None = None,
 ) -> list[ParsedRow]:
     """Turn the data rows below one heading into typed rows with per-cell problems.
     """
@@ -1205,6 +1359,8 @@ def parse_rows(
                 notes=_clean(cell("notes"))[:255],
                 raw=raw,
                 problems=problems,
+                sheet_index=int((sheet or {}).get("index", 0)),
+                sheet_name=str((sheet or {}).get("name", "")),
             )
         )
 
@@ -1442,7 +1598,9 @@ def find_duplicates(rows: Sequence[ParsedRow]) -> dict[str, Any]:
     A repeated line is often a genuine second pour, sometimes a copy-paste
     accident; only the engineer can tell, so the preview points at the pair and
     keeps both rows. The comparison uses every cell in the row, so a difference
-    in a column the reader ignores still counts as "not a duplicate".
+    in a column the reader ignores still counts as "not a duplicate". It stays
+    inside one worksheet: the same bar on two sheets is a different question
+    (``_cross_sheet_repeats``), answered by ``dedupe``.
     """
     groups: dict[tuple[Any, ...], list[ParsedRow]] = {}
     for row in rows:
@@ -1453,6 +1611,7 @@ def find_duplicates(rows: Sequence[ParsedRow]) -> dict[str, Any]:
         # a mat, a remark) are four real lines, and calling them repeats would
         # teach the operator to ignore the warning.
         key = (
+            row.sheet_index,
             row.diameter_mm,
             row.length_mm,
             row.quantity,
@@ -1555,6 +1714,7 @@ def _column_detail(
             "column": column,
             "header": header,
             "match": table.quality.get(name, "assumed"),
+            "confidence": table.confidence.get(name, "high"),
             "table_row": table.row_index + 1,
         }
         if table.segment is not None:
@@ -1573,77 +1733,97 @@ def parse_file(
     length_unit: str = "mm",
     unit_answered: bool = False,
     mapping_override: dict[str, int] | None = None,
+    dedupe: str = "ask",
     scan: int = 400,
 ) -> dict[str, Any]:
-    """Read a workbook into typed rows — every table, on the best sheet.
+    """Read a workbook into typed rows — every table on every schedule sheet.
 
-    ``sheet_index=None`` means "choose the sheet that holds the schedule".
-    ``unit_answered`` says the millimetre/centimetre/metre question was answered
-    by a human, which stops the same question from being asked again.
+    ``sheet_index=None`` means "read the worksheets that hold a schedule": a
+    workbook often splits its bars over several sheets, and one of them is usually
+    a cover, a notes page or a summary. ``unit_answered`` says the
+    millimetre/centimetre/metre question was answered by a human, which stops the
+    same question being asked again. ``dedupe`` says what to do when the same bar
+    appears on two worksheets: ``ask`` (the default — the plan waits for the
+    answer), ``drop`` (keep the first copy) or ``keep`` (import every copy).
     """
+    if dedupe not in ("ask", "drop", "keep"):
+        raise BbsError("bad_dedupe", "dedupe must be ask, drop or keep")
+
     limit = scan if sheet_index is None else MAX_ROWS
     sheets = read_sheets(path, row_limit=limit)
-
-    if sheet_index is None:
-        selected = max(
-            range(len(sheets)),
-            key=lambda index: sheet_score(sheet_tables(sheets[index][1], scan=scan)),
+    if sheet_index is not None and (sheet_index < 0 or sheet_index >= len(sheets)):
+        raise BbsError(
+            "no_such_sheet",
+            f"sheet {sheet_index} does not exist (workbook has {len(sheets)})",
         )
-        auto_selected = True
-    else:
-        if sheet_index < 0 or sheet_index >= len(sheets):
-            raise BbsError(
-                "no_such_sheet",
-                f"sheet {sheet_index} does not exist (workbook has {len(sheets)})",
-            )
-        selected = sheet_index
-        auto_selected = False
+    if sheet_index is None:
+        # The whole workbook matters once the reading starts.
+        sheets = read_sheets(path, row_limit=MAX_ROWS)
 
-    name, rows = sheets[selected]
-    tables = sheet_tables(rows, scan=scan)
-    if not tables:
+    sources: list[dict[str, Any]] = []
+    for index, (sheet_name, sheet_rows) in enumerate(sheets):
+        if sheet_index is not None and index != sheet_index:
+            continue
+        tables = sheet_tables(sheet_rows, scan=scan)
+        if not tables:
+            continue
+        sources.append(
+            {"index": index, "name": sheet_name, "rows": sheet_rows, "tables": tables}
+        )
+    if not sources:
         raise BbsError(
             "no_header",
             "no row looks like a schedule header (need at least two of: diameter, "
             "cutting length, quantity)",
         )
 
-    if sheet_index is None:
-        # The whole sheet matters once it is picked; re-read it without the cap.
-        rows = read_sheets(path, row_limit=MAX_ROWS)[selected][1]
-        tables = sheet_tables(rows)
+    # The sheet with the most schedule is "the" sheet for the unit decision and for
+    # the header the preview leads with; the others are read alongside it.
+    primary_source = max(sources, key=lambda source: sheet_score(source["tables"]))
+    selected = int(primary_source["index"])
+    auto_selected = sheet_index is None
 
-    # Every table is judged on its own headings: one worksheet may hold a
-    # complete schedule and a half-written block, and the complete ones decide
-    # what can be imported. An incomplete block is reported, not guessed at.
+    # Every table is judged on its own headings: one worksheet may hold a complete
+    # schedule and a half-written block, and the complete ones decide what can be
+    # imported. An incomplete block is reported, not guessed at.
     resolved: dict[int, dict[str, int]] = {}
     readable: list[HeaderProposal] = []
     incomplete: list[dict[str, Any]] = []
-    for table in tables:
-        table_columns = resolve_columns(table, mapping_override)
-        resolved[id(table)] = table_columns
-        table_missing = [name for name in REQUIRED_FIELDS if name not in table_columns]
-        if table_missing:
-            incomplete.append(
-                {
-                    "header_row": table.row_index + 1,
-                    "missing": table_missing,
-                    "inferred": _inferred_fields(table),
-                    "segment": list(table.segment) if table.segment else None,
-                }
-            )
-            continue
-        readable.append(table)
+    table_sheet: dict[int, dict[str, Any]] = {}
+    for source in sources:
+        sheet_read = 0
+        for table in source["tables"]:
+            table_columns = resolve_columns(table, mapping_override)
+            resolved[id(table)] = table_columns
+            table_sheet[id(table)] = source
+            table_missing = [name for name in REQUIRED_FIELDS if name not in table_columns]
+            if table_missing:
+                incomplete.append(
+                    {
+                        "sheet_index": source["index"],
+                        "sheet_name": source["name"],
+                        "header_row": table.row_index + 1,
+                        "missing": table_missing,
+                        "inferred": _inferred_fields(table),
+                        "segment": list(table.segment) if table.segment else None,
+                    }
+                )
+                continue
+            readable.append(table)
+            sheet_read += 1
+        source["tables_read"] = sheet_read
 
+    primary: HeaderProposal | None = None
+    columns: dict[str, int] = {}
+    missing: list[str] = []
     if readable:
-        primary = max(readable, key=lambda table: table.score)
+        primary = max(readable, key=lambda table: (table.score, table_sheet[id(table)]["index"] == selected))
         columns = resolved[id(primary)]
-        missing: list[str] = []
         # One chip per field, and the chip never hides a guess: when one table
-        # reads a field from its values and another has a real heading, the
-        # weaker reading is the one a human should be told about.
+        # reads a field from its values and another has a real heading, the weaker
+        # reading is the one a human should be told about.
         merged: dict[str, tuple[int, HeaderProposal]] = {}
-        rank = {"inferred": 0, "assumed": 1, "prefix": 2, "exact": 3}
+        rank = {"inferred": 0, "assumed": 1, "prefix": 2, "confirmed": 3, "exact": 4}
         for table in [primary] + [other for other in readable if other is not primary]:
             for field_name, column in resolved[id(table)].items():
                 held = merged.get(field_name)
@@ -1656,14 +1836,16 @@ def parse_file(
                     merged[field_name] = (column, table)
     else:
         merged = {}
-        primary = max(tables, key=lambda table: table.score)
+        primary = max(
+            sources, key=lambda source: sheet_score(source["tables"])
+        )["tables"][0]
         columns = resolved[id(primary)]
         missing = [name for name in REQUIRED_FIELDS if name not in columns]
 
     units = infer_length_unit(
-        rows,
+        primary_source["rows"],
         primary,
-        columns,
+        columns or resolved[id(primary)],
         length_unit,
         answered=unit_answered,
     )
@@ -1684,33 +1866,99 @@ def parse_file(
         ).with_detail({"missing": missing, "found": found, "header": primary.as_dict()})
 
     parsed: list[ParsedRow] = []
-    for table in readable:
-        parsed.extend(
-            parse_rows(
-                rows,
-                table,
-                default_grade=default_grade,
-                length_unit=units["unit"],
-                mapping_override=mapping_override if table is primary else None,
+    skipped: list[dict[str, Any]] = []
+    for source in sources:
+        source_rows = source["rows"]
+        source_readable = [table for table in readable if table_sheet[id(table)] is source]
+        if not source_readable:
+            continue
+        for table in source_readable:
+            parsed.extend(
+                parse_rows(
+                    source_rows,
+                    table,
+                    default_grade=default_grade,
+                    length_unit=units["unit"],
+                    mapping_override=mapping_override,
+                    sheet=source,
+                )
+            )
+        skipped.extend(
+            _summary_rows(
+                source_rows,
+                min(table.row_index for table in source_readable),
+                sheet=source,
             )
         )
 
-    parsed.sort(key=lambda row: row.source_row)
-    skipped = _summary_rows(rows, min(table.row_index for table in readable))
+    parsed.sort(key=lambda row: (row.sheet_index, row.source_row))
+    repeats = _cross_sheet_repeats(parsed)
+    if repeats and dedupe == "drop":
+        dropped: list[ParsedRow] = []
+        for group in repeats:
+            group.sort(key=lambda row: (row.sheet_index, row.source_row))
+            dropped.extend(group[1:])
+        dropped_ids = {id(row) for row in dropped}
+        parsed = [row for row in parsed if id(row) not in dropped_ids]
+        for row in dropped:
+            skipped.append(
+                {
+                    "sheet_index": row.sheet_index,
+                    "sheet": row.sheet_name,
+                    "source_row": row.source_row,
+                    "label": "repeat of an earlier row",
+                    "text": row.label(),
+                    "value": float(row.quantity or 0),
+                    "reason": "repeat",
+                }
+            )
+        skipped.sort(key=lambda entry: (entry.get("sheet_index", 0), entry["source_row"]))
+
     duplicates = find_duplicates(parsed)
-    attention = _attention(units, duplicates, parsed, readable, skipped, incomplete)
+    questions = _column_questions(
+        readable, set(mapping_override or {}), merged
+    )
+    sheet_repeats = _repeat_payload(repeats) if repeats and dedupe == "ask" else None
+    kept_repeats = _repeat_payload(repeats) if repeats and dedupe == "keep" else None
+    attention = _attention(
+        units,
+        duplicates,
+        parsed,
+        readable,
+        sheet_count=len(sources),
+        skipped=skipped,
+        incomplete=incomplete,
+        questions=questions,
+        sheet_repeats=sheet_repeats,
+        kept_repeats=kept_repeats,
+    )
 
     return {
         "ok": True,
         "sheet": {
             "index": selected,
-            "name": name,
+            "name": primary_source["name"],
             "auto_selected": auto_selected,
             "sheets_scanned": len(sheets),
+            "sheets": [
+                {
+                    "index": source["index"],
+                    "name": source["name"],
+                    "tables": len(source["tables"]),
+                    "tables_read": int(source.get("tables_read", 0)),
+                    "rows": sum(
+                        1 for row in parsed if row.sheet_index == source["index"]
+                    ),
+                    "selected": source["index"] == selected,
+                }
+                for source in sources
+            ],
         },
         "header": primary.as_dict(),
         "tables": [
             {
+                "sheet_index": int(table_sheet[id(table)]["index"]),
+                "sheet_name": str(table_sheet[id(table)]["name"]),
                 "header_row": table.row_index,
                 "header_rows": table.header_rows or [table.row_index],
                 "first_data_row": table.first_data_row + 1,
@@ -1718,13 +1966,21 @@ def parse_file(
                 "rows": max(0, table.last_data_row - table.first_data_row + 1),
                 "columns": _table_columns(table),
                 "inferred": _inferred_fields(table),
+                "confidence": table.confidence,
                 "segment": list(table.segment) if table.segment else None,
             }
-            for table in tables
+            for table in readable
         ],
         "tables_incomplete": incomplete,
         "skipped": skipped,
         "columns": _column_detail(merged, units),
+        # What a human has already decided, so the next request (and the plan) can
+        # carry the same answers instead of asking again.
+        "answers": {
+            "mapping": dict(sorted((mapping_override or {}).items())),
+            "dedupe": None if dedupe == "ask" else dedupe,
+            "length_unit": units["unit"] if unit_answered else None,
+        },
         "units": units,
         "rows": [row.as_dict() for row in parsed],
         "duplicates": duplicates,
@@ -1732,12 +1988,22 @@ def parse_file(
         "stats": {
             "rows": len(parsed),
             "tables": len(readable),
+            "sheets": len(sources),
             "skipped": len(skipped),
             "clean": sum(1 for row in parsed if not row.problems),
+            # Missing required values keep their row out of the plan, always: only
+            # a clean row is importable.
             "with_problems": sum(1 for row in parsed if row.problems),
-            # Notes ("2 summary rows skipped") are not questions; only an
-            # unattended ambiguity is.
-            "questions": sum(1 for entry in attention if entry.get("severity") == "action"),
+            "excluded_rows": sum(1 for row in parsed if row.problems),
+            # A question is something a person has to answer before the plan is
+            # built; a warning is something a person has to see. Notes ("2 summary
+            # rows skipped") are neither.
+            "questions": sum(1 for entry in attention if entry.get("question")),
+            "warnings": sum(
+                1
+                for entry in attention
+                if entry.get("severity") == "action" and not entry.get("question")
+            ),
             # Pieces that can be cut if every believable row is kept; flagged
             # pieces are the ones the operator still has to look at.
             "pieces": sum(row.quantity or 0 for row in parsed if not row.problems),
@@ -1749,8 +2015,61 @@ def parse_file(
     }
 
 
+def _cross_sheet_repeats(rows: Sequence[ParsedRow]) -> list[list[ParsedRow]]:
+    """The same bar, read from two different worksheets.
+
+    A workbook often carries a summary sheet beside the schedules it summarises;
+    importing both doubles the steel, and dropping one silently is a decision only
+    the engineer can make. A repeat is only claimed when the member, the mark and
+    the numbers all agree — a different member is a different bar, however alike.
+    """
+    groups: dict[tuple[Any, ...], list[ParsedRow]] = {}
+    for row in rows:
+        if row.problems or not row.sheet_name:
+            continue
+        key = (
+            row.member_ref.strip().lower(),
+            row.bar_mark.strip().lower(),
+            row.diameter_mm,
+            row.length_mm,
+            row.quantity,
+            row.grade.strip().lower(),
+        )
+        groups.setdefault(key, []).append(row)
+    return [
+        group
+        for group in groups.values()
+        if len({row.sheet_name for row in group}) > 1
+    ]
+
+
+def _repeat_payload(repeats: Sequence[Sequence[ParsedRow]]) -> dict[str, Any]:
+    details = []
+    for group in repeats:
+        ordered = sorted(group, key=lambda row: (row.sheet_index, row.source_row))
+        details.append(
+            {
+                "member_ref": ordered[0].member_ref,
+                "bar_mark": ordered[0].bar_mark,
+                "diameter_mm": ordered[0].diameter_mm,
+                "length_mm": ordered[0].length_mm,
+                "quantity": ordered[0].quantity,
+                "sheets": [row.sheet_name for row in ordered],
+                "source_rows": [row.source_row for row in ordered],
+            }
+        )
+    return {
+        "rows": len(details),
+        "pieces": sum(row.quantity or 0 for group in repeats for row in group[1:]),
+        "sheets": sorted({row.sheet_name for group in repeats for row in group}),
+        "details": details[:10],
+    }
+
+
 def _summary_rows(
-    rows: Sequence[Sequence[Any]], start: int = 0
+    rows: Sequence[Sequence[Any]],
+    start: int = 0,
+    sheet: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Subtotal rows anywhere in the sheet — arithmetic, not bars.
 
@@ -1764,13 +2083,151 @@ def _summary_rows(
             continue
         found.append(
             {
+                "sheet_index": int((sheet or {}).get("index", 0)),
+                "sheet": str((sheet or {}).get("name", "")),
                 "source_row": index + 1,
+                "reason": "summary",
                 "label": footer_label(row),
                 "text": " ".join(str(value) for value in row if _clean(value))[:120],
                 "value": _trailing_number(row),
             }
         )
     return found
+
+
+# What a column is, said plainly, for the question the operator reads.
+FIELD_NOUNS = {
+    "diameter_mm": "bar diameter",
+    "length_mm": "cutting length",
+    "quantity": "number of bars",
+    "bar_mark": "bar mark",
+    "member_ref": "member name",
+    "spacing_mm": "spacing",
+}
+
+
+def _column_options(
+    info: dict[str, Any],
+    chosen: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """The answers an operator can give to "which column holds this?"."""
+    options: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    if isinstance(chosen, dict) and isinstance(chosen.get("column"), int):
+        column = int(chosen["column"])
+        header = str(chosen.get("header", ""))
+    else:
+        # Contested, so nothing was merged for it — but the reader did read the
+        # field from somewhere, and that reading is the first thing to offer.
+        column = int(info["column"])
+        header = str(info.get("header", ""))
+    seen.add(column)
+    options.append(
+        {
+            "column": column,
+            "header": header,
+            "samples": list(info.get("samples") or [])[:4],
+            "evidence": round(float(info.get("evidence", 0.0) or 0.0), 2),
+            "chosen": True,
+        }
+    )
+    for entry in info.get("alternatives") or []:
+        column = int(entry["column"])
+        if column in seen:
+            continue
+        seen.add(column)
+        options.append(
+            {
+                "column": column,
+                "header": (
+                    info["headers"][column] if column < len(info.get("headers") or []) else ""
+                ),
+                "samples": list(entry.get("samples") or [])[:4],
+                "evidence": round(float(entry.get("evidence") or 0.0), 2),
+                "chosen": False,
+            }
+        )
+    return options
+
+
+def _column_questions(
+    readable: Sequence[HeaderProposal],
+    overridden: set[str],
+    merged: dict[str, tuple[int, HeaderProposal]],
+) -> list[dict[str, Any]]:
+    """One question per required field the reader is not sure of.
+
+    High confidence is silent. Everything else — an inferred column with modest
+    evidence, a column that would pass as two different fields, two columns that
+    would serve the same field — is asked, because a schedule column of
+    ``12, 16, 20`` really can be a diameter, a spacing or a count, and the wrong
+    answer multiplies every bar.
+    """
+    worst: dict[str, dict[str, Any]] = {}
+    severity = {"high": 0, "medium": 1, "low": 2}
+    for table in readable:
+        for field_name, entry in table.evidence.items():
+            if field_name in overridden:
+                continue
+            column = int(entry["column"])
+            info = dict(entry)
+            info["header"] = (
+                table.headers[column] if column < len(table.headers) else ""
+            )
+            info["table_row"] = table.row_index + 1
+            info["headers"] = list(table.headers)
+            if table.segment is not None:
+                info["segment"] = list(table.segment)
+            held = worst.get(field_name)
+            if held is None or severity[str(info["confidence"])] > severity[str(held["confidence"])]:
+                worst[field_name] = info
+
+    questions: list[dict[str, Any]] = []
+    for field_name in REQUIRED_FIELDS:
+        info = worst.get(field_name)
+        if info is None or info["confidence"] == "high":
+            continue
+        conflict = bool(info.get("rivals")) or bool(info.get("contested"))
+        held = merged.get(field_name)
+        alternatives = []
+        for entry in info["alternatives"]:
+            richer = dict(entry)
+            column = int(entry["column"])
+            richer["header"] = (
+                info["headers"][column] if column < len(info["headers"]) else ""
+            )
+            alternatives.append(richer)
+        questions.append(
+            {
+                "kind": "columns",
+                "code": "column_conflict" if conflict else "column_uncertain",
+                "severity": "action",
+                "field": field_name,
+                "confidence": info["confidence"],
+                "match": info["match"],
+                "column": info["column"],
+                "header": info["header"],
+                "samples": info["samples"],
+                # The question in words: the payload should be answerable by a
+                # person reading the JSON, not only by the screen that renders it.
+                "question": f"Which column holds the {FIELD_NOUNS[field_name]}?",
+                # The columns that would also do, the chosen one first: a question
+                # only a PHP screen can answer is a question the CLI cannot.
+                "options": _column_options(info, merged.get(field_name)),
+                "alternatives": alternatives,
+                "rivals": info["rivals"],
+                "table_row": info["table_row"],
+                # What the reader would do if nobody answered: the plan waits.
+                "suggested": info["column"],
+                "candidates": sorted(
+                    {int(info["column"])}
+                    | {int(entry["column"]) for entry in info["alternatives"]}
+                ),
+                "tables": len(readable),
+                "merged_column": held[0] if held else None,
+            }
+        )
+    return questions
 
 
 def _inferred_fields(table: HeaderProposal) -> list[str]:
@@ -1794,8 +2251,12 @@ def _attention(
     duplicates: dict[str, Any],
     rows: Sequence[ParsedRow],
     tables: Sequence[HeaderProposal],
+    sheet_count: int = 1,
     skipped: Sequence[dict[str, Any]] = (),
     incomplete: Sequence[dict[str, Any]] = (),
+    questions: Sequence[dict[str, Any]] = (),
+    sheet_repeats: dict[str, Any] | None = None,
+    kept_repeats: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -1810,6 +2271,31 @@ def _attention(
                 "candidates": units.get("candidates", []),
                 "samples": units.get("samples", []),
                 "header": units.get("header", ""),
+            }
+        )
+    attention.extend(questions)
+    if sheet_repeats:
+        attention.append(
+            {
+                "kind": "sheets",
+                "code": "duplicate_across_sheets",
+                "severity": "action",
+                "rows": sheet_repeats["rows"],
+                "pieces": sheet_repeats["pieces"],
+                "details": sheet_repeats["details"],
+                "sheets": sheet_repeats["sheets"],
+            }
+        )
+    if kept_repeats:
+        attention.append(
+            {
+                "kind": "sheets",
+                "code": "repeats_kept",
+                "severity": "info",
+                "rows": kept_repeats["rows"],
+                "pieces": kept_repeats["pieces"],
+                "details": kept_repeats["details"],
+                "sheets": kept_repeats["sheets"],
             }
         )
     if duplicates["rows"]:
@@ -1841,6 +2327,7 @@ def _attention(
                 "code": "several_tables",
                 "severity": "info",
                 "tables": len(tables),
+                "sheets": sheet_count,
                 "rows": sum(max(0, t.last_data_row - t.first_data_row + 1) for t in tables),
             }
         )
@@ -1947,6 +2434,12 @@ def main(argv: list[str] | None = None) -> int:
         choices=("mm", "cm", "m"),
         help="answer the unit question for the cutting-length column",
     )
+    parse_cmd.add_argument(
+        "--dedupe",
+        default="ask",
+        choices=("ask", "drop", "keep"),
+        help="same bar on two worksheets: ask (default), drop the repeat, or keep both",
+    )
     parse_cmd.add_argument("--out", default="-")
 
     args = parser.parse_args(argv)
@@ -1962,6 +2455,7 @@ def main(argv: list[str] | None = None) -> int:
             length_unit=args.length_unit or "mm",
             unit_answered=args.length_unit is not None,
             mapping_override=_parse_map(args.mapping),
+            dedupe=args.dedupe,
         )
         emit(payload, args.out)
         return 0

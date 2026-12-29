@@ -73,15 +73,18 @@ final class OptimisationService
     public function plan(string $path, array $options = []): array
     {
         $preview = $this->readSheet($path, self::sheetOption($options), $options);
-        // A bare "2.45" is 2 mm or 2 450 mm, and the difference is every bar in
-        // the plan. The reader says so; the plan waits for the answer instead of
-        // quietly picking one.
+        // Two kinds of uncertainty stop the plan, and only two: an answer the
+        // operator has not given yet. A bare "2.45" is 2 mm or 2 450 mm; a column
+        // of 12, 16, 20 is a diameter, a spacing or a count. Either way the
+        // difference is every bar in the plan, so the reader asks, and the plan
+        // waits instead of quietly picking one.
         $question = $preview->openQuestion();
-        if ($question !== null && ($question['code'] ?? '') === 'length_unit_ambiguous') {
+        if ($question !== null) {
             throw new ImportException(
                 'E2009',
-                'The cutting lengths are plain numbers with no unit. Choose millimetres, '
-                . 'centimetres or metres, then start the optimisation again.'
+                is_string($question['question'] ?? null) && $question['question'] !== ''
+                    ? (string) $question['question']
+                    : 'Answer the question the import is asking before building the plan.'
             );
         }
         $rows = $this->acceptedRows($preview, $options);
@@ -167,6 +170,11 @@ final class OptimisationService
             // reader infers it otherwise (per column, per cell).
             is_string($options['length_unit'] ?? null) && in_array($options['length_unit'], ['mm', 'cm', 'm'], true)
                 ? $options['length_unit']
+                : null,
+            // "Import the repeats on two worksheets once" is an answer to a
+            // question, so it is only ever passed when the operator gave it.
+            is_string($options['dedupe'] ?? null) && in_array($options['dedupe'], ['drop', 'keep'], true)
+                ? $options['dedupe']
                 : null,
         );
 

@@ -222,10 +222,121 @@ return [
 
         Assert::same(1, $array['summary']['needs_attention']);
         Assert::same('table_incomplete', $array['notes'][0]['code']);
-        Assert::same('check', $array['notes'][0]['state']);
+        // A block that could not be read is worth a look, but it must not hold
+        // the plan: only an answerable question does that.
+        Assert::same('warn', $array['notes'][0]['state']);
         Assert::contains('row 14', $array['notes'][0]['detail']);
         Assert::contains('quantity', $array['notes'][0]['detail']);
         Assert::same(104, $preview->importablePieces(), 'the complete table is still imported');
+    },
+
+    'a contested column is a question with the columns as answers' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['columns']['diameter_mm']['confidence'] = 'low';
+        $payload['attention'] = [[
+            'code' => 'column_conflict',
+            'kind' => 'columns',
+            'severity' => 'action',
+            'field' => 'diameter_mm',
+            'confidence' => 'low',
+            'match' => 'inferred',
+            'column' => 1,
+            'header' => 'Col 3',
+            'samples' => ['12', '16', '20'],
+            'question' => 'Which column holds the bar diameter?',
+            'suggested' => 1,
+            'options' => [
+                ['column' => 1, 'header' => 'Col 3', 'samples' => ['12', '16', '20'], 'chosen' => true],
+                ['column' => 2, 'header' => 'Col 2', 'samples' => ['16', '20', '12'], 'chosen' => false],
+            ],
+            'rivals' => ['quantity'],
+            'table_row' => 1,
+        ]];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+        $question = $preview->openQuestion();
+
+        Assert::notNull($question, 'an unsure column must stop the plan');
+        Assert::same('column_conflict', $question['code']);
+        Assert::same('columns', $question['kind']);
+        Assert::same('low', $question['confidence']);
+        Assert::same(1, $array['summary']['needs_attention']);
+        Assert::same('check', $array['notes'][0]['state']);
+        Assert::contains('Col 3', $array['notes'][0]['detail']);
+        Assert::contains('bar diameters', $array['notes'][0]['detail']);
+        Assert::contains('could also be a quantity', $array['notes'][0]['detail']);
+        Assert::same('Which column holds the bar diameter?', $array['notes'][0]['question']);
+        // The answers are the columns, labelled with their headings and values.
+        Assert::same('1', $array['notes'][0]['options'][0]['value']);
+        Assert::contains('Col 3', $array['notes'][0]['options'][0]['label']);
+        Assert::contains('12, 16, 20', $array['notes'][0]['options'][0]['sample']);
+        Assert::same('2', $array['notes'][0]['options'][1]['value']);
+        // The rows still import; it is the plan that waits for the answer.
+        Assert::same(104, $preview->importablePieces());
+    },
+
+    'the same bars on two worksheets are a question, not a decision' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['attention'] = [[
+            'code' => 'duplicate_across_sheets',
+            'kind' => 'sheets',
+            'severity' => 'action',
+            'rows' => 2,
+            'pieces' => 12,
+            'sheets' => ['Footings', 'Summary'],
+            'details' => [[
+                'member_ref' => 'F1',
+                'bar_mark' => 'A1',
+                'diameter_mm' => 12,
+                'length_mm' => 2350,
+                'quantity' => 8,
+                'sheets' => ['Footings', 'Summary'],
+                'source_rows' => [4, 4],
+            ]],
+        ]];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+        $note = $array['notes'][0];
+
+        Assert::same('check', $note['state']);
+        Assert::same('sheets', $note['kind']);
+        Assert::contains('“Footings” and “Summary”', $note['detail']);
+        Assert::contains('Ø12 2 350 mm × 8', $note['detail']);
+        Assert::same('drop', $note['suggested']);
+        Assert::same(['drop', 'keep'], array_column($note['options'], 'value'));
+        Assert::same('duplicate_across_sheets', $preview->openQuestion()['code'] ?? null);
+    },
+
+    'rows with a missing value are out of the plan and said so' => static function (): void {
+        $payload = fixture('parsed.json');
+        $lost = (int) $payload['rows'][0]['quantity'];
+        $payload['rows'][0]['quantity'] = null;
+        $payload['rows'][0]['problems'] = [[
+            'source_row' => 4,
+            'field' => 'quantity',
+            'problem' => 'empty',
+            'value' => '',
+            'message' => 'The quantity is missing.',
+        ]];
+        $payload['attention'] = [[
+            'code' => 'rows_need_attention',
+            'kind' => 'rows',
+            'severity' => 'action',
+            'rows' => 1,
+            'pieces' => 0,
+        ]];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+
+        // No question: the row is simply not planned, which is the whole point.
+        Assert::same(null, $preview->openQuestion());
+        Assert::same('warn', $array['notes'][0]['state']);
+        Assert::same(1, count($preview->flaggedRows()));
+        Assert::same(104 - $lost, $preview->importablePieces(), 'the flagged row is not counted');
+        Assert::same(104 - $lost, $array['summary']['pieces']);
     },
 
     'row labels identify the spreadsheet line' => static function (): void {

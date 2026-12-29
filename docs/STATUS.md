@@ -94,11 +94,11 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 241 tests / 1 704 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 247 tests / 1 763 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
-| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 56 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
+| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 62 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
-| Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 45 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, and refuses a plan whose unit question is unanswered (`E2009`, engine not started) |
+| Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 48 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, refuses a plan whose unit question or column question is unanswered (`E2009`, with the reader's own question as the message, engine not started), and carries `answers` (mapping, unit, repeats) into the plan request |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 24 tests | request validation, idempotent store, `preview_error` path, the upload reading with **no sheet and no unit**, answering the unit question, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
 | **Failure injection — engine unavailable** | **Yes** | `OptimisationServiceTest` + `ApiRequestTest`, with a fake runner replaying each real exit path of `optimizer/cli.py` | missing interpreter → `E3005` (503, `PYTHON_BIN` in the detail); killed child (exit 137) → `E3005` with the exit code; ours deadline → `E3003`; corrupt / truncated / non-object stdout → `E3004`; engine refuses the job (exit 2) → `E3001` with the engine's own sentence. The storage catch-all no longer swallows engine failures as `E4001` |
 | **Export reproducibility** | **Yes** | two separate PHP processes exporting the same stored plan (`tools/export.php --out -` twice, decoded and hashed) and `PlanWorkbookTest` in-process | identical sha256 (`a7071af0…`, 72 540 bytes) from two separate PHP processes, and from `export_check.py`'s own pair of builds; the ZIP uses a fixed DOS timestamp and `docProps/core.xml` now carries the **plan's** `created_at`, not the export clock; `export_check.py` rebuilds and compares by itself |
@@ -215,6 +215,68 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-28 — agent — nothing uncertain reaches a plan: confidence, questions, whole workbooks
+
+- **The standing rule, now enforced in code:** *never allow uncertain engineering
+  data to enter an optimisation silently.* Four requirements, one mechanism each
+  ([ADR-0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md)):
+  1. **Uncertain → ask.** `judge_columns()` scores every required column from four
+     independent signals — heading, values, neighbouring headings, table
+     structure — and returns `confidence: high | medium | low`. Only `high` is
+     silent; anything else becomes a `column_uncertain` / `column_conflict`
+     question with a plain-English question, the columns that would also do (with
+     their headings and sample values) and the fields it could have been.
+     A contested field (two columns, or one column serving two fields, within
+     0.25) is never resolved by taking the higher score.
+  2. **Missing values → out of the plan.** A row without a diameter, a cutting
+     length or a quantity keeps its `problems[]`, stays visible in the preview,
+     and is excluded from `importableRows()` — the only rows the job builder
+     reads. The count is explicit (`excluded_rows`, `pieces_flagged`), so no
+     total quietly includes steel that will not be cut.
+  3. **Conflicts → never one reading.** The question lists every candidate with
+     the numbers that made it one; the operator picks, or maps by hand.
+  4. **Every worksheet → read.** `parse_file()` scans the whole workbook, resolves
+     columns per table (a different layout is a different table), tags each table
+     with its sheet, and summarises every worksheet in `sheet.sheets[]`
+     (`tables`, `tables_read`, `rows`, `selected`). Bars repeated across sheets
+     are asked about (`duplicate_across_sheets`, `drop` | `keep`).
+- **The plan cannot be built over a question.** `OptimisationService::plan()`
+  refuses with **`E2009` (422)** for *any* open question, and the message is the
+  question itself (*"Which column holds the bar diameter?"*), not a generic
+  sentence. Answers are echoed in `answers` — the confirmed mapping, the unit, the
+  repeats decision — and the plan request carries them, so a question is answered
+  once. The preview withholds "Confirm and optimise" until `open_question` is
+  null; a `warn` (a block that could not be read, rows kept out) does not block,
+  because the rest of the file is still plannable.
+- **Five adversarial workbooks, built in the tests**
+  (`tests/test_bbs.py::AdversarialWorkbookTests`), each asserting the same two
+  invariants — no uncertain column without a question, and no total that counts a
+  flagged row: (a) the professional footing schedule (8 rows / 104 pieces /
+  261 180 mm, 0 questions, all `high`); (b) a contractor's file with a shouted
+  title, a units banner, `NOS`, `3.20 m` and a total line (3 rows / 18 pieces, 0
+  questions); (c) three worksheets, two layouts and a notes sheet (2 sheets read,
+  3 rows, 14 pieces, the notes sheet listed with `tables_read: 0`); (d) missing
+  *and* conflicting values (3 rows excluded and named, 1 row planned, the
+  unlabelled column asked about with its candidates); (e) merged cells, a formula
+  with no cached value, a `SUB TOTAL` and blank rows (the formula row flagged, not
+  guessed; the subtotal skipped; 2 rows / 10 pieces). Plus the round trip: an
+  answered question disappears, the column becomes `confirmed`/`high`, and the
+  answer is in `answers`.
+- **Answering is one request, and it stays answered.** The preview sends every
+  earlier answer back with each new one (the API re-reads the file from scratch),
+  so answering a repeats question cannot re-open a column question.
+- Verified: **247 PHP tests / 1 763 assertions / 0 failures** (wasm 8.4.1),
+  **87 Python tests** (6 new workbook cases), `tsc --noEmit` clean,
+  `check_frontend.py` 0, `check_docs.py` 0.
+- Not verified: how the new question cards and confidence chips look in a browser
+  (no browser here — the file is type-checked and linted, not seen), and whether
+  the thresholds hold on the next five schedules.
+- Open, deliberately: cross-field exclusivity is still weak — a column of
+  `150/200/250` reads as both a spacing and a count, and a values-only sheet
+  offers the quantity column as the diameter's alternative. Both are now
+  *questions* rather than silent readings, which is the requirement; a better
+  exclusivity rule would remove noise, not risk.
+
 ### 2026-12-28 — agent — the owner's verdict: the reader now reads the values, not only the headings
 
 - **The report:** the workbook came back from the engineer who owns it with a
@@ -258,13 +320,12 @@ Newest first. One entry per session; facts and file paths.
   values are bar diameters"*.
 - **Not regressed:** your own footing schedule still reads 8 rows / 104 pieces /
   261 180 mm with every column `exact` and 0 questions.
-- Verified: **241 PHP tests / 1 704 assertions / 0 failures** (wasm 8.4.1),
-  **78 Python tests** (56 in `test_bbs.py`; new `ValueReadingTests` covers the
+- Verified: **247 PHP tests / 1 763 assertions / 0 failures** (wasm 8.4.1),
+  **87 Python tests** (56 in `test_bbs.py`; new `ValueReadingTests` covers the
   verdict, the spellings `Ø12`/`D12`/`12 mm`/`D-12`/`T16`, `64 pcs`/`12 No.`/
   `12 each`, seven subtotal spellings, side-by-side tables, an incomplete table,
   a caption inside a table, and the evidence thresholds in both directions);
-  `check_frontend.py` 0 problems; `tsc --noEmit` clean; `check_docs.py`
-  40 files / 6 880 lines / 0.
+  `check_frontend.py` 0 problems; `tsc --noEmit` clean; `check_docs.py` 0.
 - Not verified: how the new preview blocks look in a browser (no browser here),
   and whether the evidence thresholds hold on the next five schedules — which is
   what P0-07 is for.

@@ -25,7 +25,7 @@ final class ErrorCatalog
         'E1006' => ['status' => 404, 'message' => 'That plan does not exist. Import the schedule again.'],
         'E2005' => ['status' => 422, 'message' => 'The bar length, kerf, end trim or minimum offcut is not a valid setting.'],
         'E2008' => ['status' => 422, 'message' => 'The request was not understood. Reload the page and try again.'],
-        'E2009' => ['status' => 422, 'message' => 'Confirm the cutting-length unit before building the plan.'],
+        'E2009' => ['status' => 422, 'message' => 'Answer the question the import is asking before building the plan.'],
         'E2007' => ['status' => 422, 'message' => 'This schedule is too big for one run. Split it by structure or storey.'],
         'E3001' => ['status' => 422, 'message' => 'A cut does not fit the chosen bar length with kerf and end trim. Choose a longer bar.'],
         'E3002' => ['status' => 429, 'message' => 'Another optimisation is running. Try again shortly.'],
