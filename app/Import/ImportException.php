@@ -17,9 +17,15 @@ use RuntimeException;
  */
 final class ImportException extends RuntimeException
 {
+    /**
+     * @param array<string,mixed> $context structured specifics for the UI
+     *        (which columns were recognised, which are missing) so the screen can
+     *        offer the exact next step instead of a dead end.
+     */
     public function __construct(
         public readonly string $errorCode,
         public readonly string $detail = '',
+        public readonly array $context = [],
     ) {
         parent::__construct($detail !== '' ? $detail : $errorCode);
     }

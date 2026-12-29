@@ -72,7 +72,7 @@ final class FakeBbsReader implements BbsReader
 
     public function inspect(string $path): array
     {
-        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1, 'mapping' => [], 'grade' => '', 'unit' => 'mm'];
+        $this->calls[] = ['method' => 'inspect', 'path' => $path, 'sheet' => -1, 'mapping' => [], 'grade' => '', 'unit' => null];
         if ($this->failWith !== null) {
             throw $this->failWith;
         }
@@ -81,10 +81,10 @@ final class FakeBbsReader implements BbsReader
 
     public function parse(
         string $path,
-        int $sheetIndex = 0,
+        ?int $sheetIndex = null,
         array $mapping = [],
         string $defaultGrade = '',
-        string $lengthUnit = 'mm',
+        ?string $lengthUnit = null,
     ): array {
         if ($this->failParseWith !== null) {
             throw $this->failParseWith;

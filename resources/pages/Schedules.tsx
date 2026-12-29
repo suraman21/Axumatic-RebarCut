@@ -51,7 +51,9 @@ export function Schedules({
     setOpening(record.id);
     setError(null);
     try {
-      const result = await previewSchedule(record.id, { sheet_index: record.sheet?.index ?? 0 });
+      // No sheet index: reopening a stored schedule re-reads it the same way the
+      // upload did — the reader picks the worksheet.
+      const result = await previewSchedule(record.id, {});
       onImported({
         upload: result.upload,
         preview: result.preview,

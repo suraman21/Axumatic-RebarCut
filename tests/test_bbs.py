@@ -192,7 +192,7 @@ class MessyWorkbookTests(unittest.TestCase):
     def test_mapping_override_wins_over_detection(self) -> None:
         path = make_xlsx(
             [
-                ["Size", "Len", "Count"],
+                ["Dia", "Cutting Length", "Col C"],
                 [12, 2350, 4],
             ],
             self.path("odd-headers.xlsx"),
@@ -200,6 +200,8 @@ class MessyWorkbookTests(unittest.TestCase):
         with self.assertRaises(bbs.BbsError) as caught:
             bbs.parse_file(path, 0)
         self.assertEqual("missing_columns", caught.exception.code)
+        self.assertEqual(["quantity"], caught.exception.detail["missing"])
+        self.assertIn("diameter_mm", caught.exception.detail["found"], "the columns it did find come back")
 
         result = bbs.parse_file(path, 0, mapping_override={"diameter_mm": 0, "length_mm": 1, "quantity": 2})
         self.assertEqual(1, result["stats"]["rows"])
@@ -223,6 +225,283 @@ class MessyWorkbookTests(unittest.TestCase):
         with self.assertRaises(bbs.BbsError) as caught:
             bbs.parse_file(path, 3)
         self.assertEqual("no_such_sheet", caught.exception.code)
+
+
+class AutomaticImportTests(unittest.TestCase):
+    """The import must work out the workbook by itself: no mapping screen first."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp()
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.dir, name)
+
+    def workbook(self, sheets: dict[str, list[list[object]]], name: str = "auto.xlsx") -> str:
+        openpyxl = __import__("openpyxl")
+        book = openpyxl.Workbook()
+        book.remove(book.active)
+        for title, rows in sheets.items():
+            sheet = book.create_sheet(title)
+            for row in rows:
+                sheet.append(list(row))
+        path = self.path(name)
+        book.save(path)
+        return path
+
+    # --- units, per value ---------------------------------------------------
+    def test_units_are_read_per_value_not_per_workbook(self) -> None:
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["Bar Mark", "Dia", "Cutting Length", "Qty"],
+                    ["A1", "Ø12", "120 cm", 4],
+                    ["A2", 16, "2.45 m", 3],
+                    ["A3", 12, 2450, 2],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual([1200, 2450, 2450], [row["length_mm"] for row in result["rows"]])
+        self.assertEqual("cell", result["units"]["source"])
+        self.assertFalse(result["units"]["ambiguous"], "each cell spoke for itself")
+        self.assertEqual([], [note["code"] for note in result["attention"] if note["kind"] == "unit"])
+
+    def test_a_unit_named_in_the_heading_needs_no_question(self) -> None:
+        path = self.workbook({"BBS": [["Dia", "Cutting Length (cm)", "Qty"], [12, 235, 4]]})
+        result = bbs.parse_file(path)
+        self.assertEqual(2350, result["rows"][0]["length_mm"])
+        self.assertEqual("header", result["units"]["source"])
+        self.assertFalse(result["units"]["ambiguous"])
+
+    def test_bare_decimal_lengths_are_metres_but_the_question_stays_open(self) -> None:
+        path = self.workbook({"BBS": [["Dia", "Length", "Qty"], [12, 2.45, 4], [16, 3.2, 3]]})
+        result = bbs.parse_file(path)
+
+        self.assertEqual("m", result["units"]["unit"])
+        self.assertEqual("magnitude", result["units"]["source"])
+        self.assertTrue(result["units"]["ambiguous"])
+        self.assertEqual([2450, 3200], [row["length_mm"] for row in result["rows"]])
+
+        unit_notes = [note for note in result["attention"] if note["kind"] == "unit"]
+        self.assertEqual(["length_unit_ambiguous"], [note["code"] for note in unit_notes])
+        sample = unit_notes[0]["samples"][0]
+        self.assertEqual("2.45", sample["raw"])
+        self.assertEqual({"mm": 2, "cm": 24, "m": 2450}, sample["readings"])
+
+    def test_answering_the_unit_question_closes_it(self) -> None:
+        path = self.workbook({"BBS": [["Dia", "Length", "Qty"], [12, 235, 4]]})
+        guessed = bbs.parse_file(path)
+        self.assertTrue(guessed["units"]["ambiguous"], "235 could be a small bar or a 2.35 m one")
+
+        answered = bbs.parse_file(path, length_unit="cm", unit_answered=True)
+        self.assertFalse(answered["units"]["ambiguous"])
+        self.assertEqual("answer", answered["units"]["source"])
+        self.assertEqual(2350, answered["rows"][0]["length_mm"])
+        self.assertEqual([], [note for note in answered["attention"] if note["kind"] == "unit"])
+
+    def test_a_thousand_millimetre_column_is_not_questioned(self) -> None:
+        path = self.workbook({"BBS": [["Dia", "Length", "Qty"], [12, 2350, 4], [16, 3035, 2]]})
+        result = bbs.parse_file(path)
+        self.assertEqual("mm", result["units"]["unit"])
+        self.assertFalse(result["units"]["ambiguous"])
+
+    # --- duplicates ---------------------------------------------------------
+    def test_repeated_rows_are_flagged_and_kept(self) -> None:
+        path = self.workbook(
+            {"BBS": [["Dia", "Length", "Qty"], [12, 2350, 4], [12, 2350, 4], [16, 3035, 2]]}
+        )
+        result = bbs.parse_file(path)
+
+        self.assertEqual(3, result["stats"]["rows"], "nothing is deleted")
+        self.assertEqual(10, result["stats"]["pieces"], "both copies still count")
+        self.assertEqual(1, result["duplicates"]["groups"])
+        self.assertEqual([2, 3], result["duplicates"]["details"][0]["source_rows"])
+        codes = [note["code"] for note in result["attention"]]
+        self.assertIn("duplicate_rows", codes)
+
+    # --- several tables, subtotals, group titles ----------------------------
+    def test_two_tables_on_one_sheet_are_both_read(self) -> None:
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["FOOTING F1"],
+                    ["Dia", "Length", "Qty"],
+                    [12, 2350, 4],
+                    [12, 2950, 3],
+                    ["TOTAL", "", 7],
+                    [],
+                    ["FOOTING F2"],
+                    ["Dia", "Length", "Qty"],
+                    [16, 3035, 2],
+                    [16, 2435, 6],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+
+        self.assertEqual(2, len(result["tables"]))
+        self.assertEqual([1, 7], [table["header_row"] for table in result["tables"]])
+        self.assertEqual(4, result["stats"]["rows"], "the subtotal is skipped, not imported")
+        self.assertEqual(15, result["stats"]["pieces"])
+        self.assertEqual(
+            ["FOOTING F1", "FOOTING F1", "FOOTING F2", "FOOTING F2"],
+            [row["member_ref"] for row in result["rows"]],
+            "the title above each table names its members",
+        )
+
+    def test_a_subtotal_does_not_end_the_table(self) -> None:
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["Dia", "Length", "Qty"],
+                    [12, 2350, 4],
+                    ["SUBTOTAL", "", 4],
+                    [16, 3035, 2],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual([2, 4], [row["source_row"] for row in result["rows"]])
+
+    def test_a_two_row_merged_heading_is_understood(self) -> None:
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["", "Bar", "", "Cutting", ""],
+                    ["Member", "Mark", "Dia (mm)", "Length (mm)", "Qty"],
+                    ["F1", "A1", 12, 2350, 4],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+
+        self.assertEqual([0, 1], result["header"]["header_rows"])
+        self.assertEqual(
+            {"member_ref": 0, "bar_mark": 1, "diameter_mm": 2, "length_mm": 3, "quantity": 4},
+            result["header"]["columns"],
+        )
+        self.assertEqual(1, result["stats"]["rows"])
+        self.assertEqual("F1", result["rows"][0]["member_ref"])
+
+    # --- sheets -------------------------------------------------------------
+    def test_the_schedule_sheet_is_chosen_automatically(self) -> None:
+        path = self.workbook(
+            {
+                "Cover": [["PROJECT XYZ"], ["Issued for construction"]],
+                "BBS": [["Dia", "Length", "Qty"], [12, 2350, 4], [16, 3035, 2]],
+                "Notes": [["Anything else"]],
+            }
+        )
+        inspected = bbs.inspect_file(path)
+        self.assertEqual(1, inspected["best_sheet"])
+        self.assertEqual([False, True, False], [sheet["best"] for sheet in inspected["sheets"]])
+
+        result = bbs.parse_file(path)
+        self.assertEqual("BBS", result["sheet"]["name"])
+        self.assertTrue(result["sheet"]["auto_selected"])
+        self.assertEqual(3, result["sheet"]["sheets_scanned"])
+        self.assertEqual(6, result["stats"]["pieces"])
+
+        # An explicit sheet is still obeyed.
+        cover = None
+        try:
+            bbs.parse_file(path, 0)
+        except bbs.BbsError as error:
+            cover = error.code
+        self.assertEqual("no_header", cover)
+
+    # --- headings -----------------------------------------------------------
+    def test_unusual_headings_are_understood_from_their_values(self) -> None:
+        path = self.workbook({"BBS": [["Size", "Len", "Count"], [12, 2350, 4], [16, 3035, 2]]})
+        result = bbs.parse_file(path)
+
+        self.assertEqual(
+            {"diameter_mm": 0, "length_mm": 1, "quantity": 2}, result["header"]["columns"]
+        )
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual(6, result["stats"]["pieces"])
+
+    def test_short_and_symbol_headings_are_understood(self) -> None:
+        path = self.workbook(
+            {"BBS": [["Member", "Bar Ø", "L", "Q'ty"], ["F1", "T12", "2.35 m", 6]]}
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(1, result["stats"]["rows"])
+        self.assertEqual(12, result["rows"][0]["diameter_mm"])
+        self.assertEqual(2350, result["rows"][0]["length_mm"])
+        self.assertEqual(6, result["rows"][0]["quantity"])
+
+    def test_every_column_reports_how_it_was_matched(self) -> None:
+        path = self.workbook(
+            {"BBS": [["Dia", "Cutting Length (mm)", "Bars"], [12, 2350, 4]]}
+        )
+        columns = bbs.parse_file(path)["columns"]
+        self.assertEqual("exact", columns["diameter_mm"]["match"])
+        self.assertEqual(
+            "exact", columns["length_mm"]["match"], "the heading is the word plus its unit"
+        )
+        self.assertEqual("mm", columns["length_mm"]["unit"])
+        self.assertEqual("Cutting Length (mm)", columns["length_mm"]["header"])
+
+    # --- what must never happen ---------------------------------------------
+    def test_a_missing_required_column_is_refused_never_invented(self) -> None:
+        path = self.workbook({"BBS": [["Dia", "Cutting Length"], [12, 2350]]})
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path)
+        self.assertEqual("missing_columns", caught.exception.code)
+        self.assertEqual(["quantity"], caught.exception.detail["missing"])
+        self.assertEqual(["diameter_mm", "length_mm"], sorted(caught.exception.detail["found"]))
+
+    def test_titles_and_notes_never_become_rows(self) -> None:
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["AXUMATIC — FOOTING REINFORCEMENT SCHEDULE"],
+                    ["ALL QUANTITIES PER ONE FOOTING"],
+                    ["Dia", "Length", "Qty"],
+                    [12, 2350, 4],
+                    [],
+                    ["Notes: lap lengths to BS 8666"],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(1, result["stats"]["rows"])
+        self.assertEqual([12], [row["diameter_mm"] for row in result["rows"]])
+
+    def test_the_real_workbook_needs_no_answers(self) -> None:
+        result = bbs.parse_file(str(REAL))
+        self.assertEqual(8, result["stats"]["rows"])
+        self.assertEqual(104, result["stats"]["pieces"])
+        self.assertEqual([], result["attention"], "the customer's own file asks nothing")
+        self.assertEqual(0, result["duplicates"]["groups"])
+        self.assertEqual("mm", result["units"]["unit"])
+        self.assertEqual("header", result["units"]["source"])
+        self.assertEqual(
+            {"exact"},
+            {column["match"] for column in result["columns"].values()},
+            "every heading is the standard word",
+        )
+
+    def test_an_unmapped_column_still_keeps_rows_apart(self) -> None:
+        # F2 in the real file has four lines that agree on diameter, length and
+        # quantity and differ only in a column this import does not read. Calling
+        # them duplicates would be a false alarm on the operator's own schedule.
+        path = self.workbook(
+            {
+                "BBS": [
+                    ["Member", "Layer", "Dia", "Length", "Qty"],
+                    ["F2", "Bottom", 12, 2350, 12],
+                    ["F2", "Top", 12, 2350, 12],
+                ]
+            }
+        )
+        result = bbs.parse_file(path)
+
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual(0, result["duplicates"]["groups"])
+        self.assertEqual([], [note for note in result["attention"] if note["kind"] == "duplicate"])
 
 
 class CliTests(unittest.TestCase):

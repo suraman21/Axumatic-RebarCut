@@ -58,6 +58,7 @@ creating it.
 | [0015](ADR/0015-the-printed-plan.md) | The printed plan: one sheet, millimetres first, kilograms alongside, a PDF per plan |
 | [0016](ADR/0016-a-pdf-without-dependencies.md) | The app writes the PDF itself — no Dompdf, no Composer |
 | [0017](ADR/0017-a-plan-names-what-the-schedule-did-not.md) | A plan names what the schedule did not: no blank grades, one wording, a warning when it matters |
+| [0018](ADR/0018-automatic-import-first.md) | Automatic import first: the reader picks the sheet, the tables and the units; uncertainty is a question in the preview, not a mapping form |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

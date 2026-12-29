@@ -84,11 +84,22 @@ final class RowValidator
             $rows[] = $this->reviewRow($rawRow, $position + 1);
         }
 
+        $columns = is_array($payload['columns'] ?? null) ? $payload['columns'] : [];
+        $units = is_array($payload['units'] ?? null) ? $payload['units'] : [];
+
         return ImportPreview::from(
             is_array($payload['sheet'] ?? null) ? $payload['sheet'] : [],
             is_array($payload['header'] ?? null) ? $payload['header'] : [],
-            is_array($payload['units'] ?? null) ? $payload['units'] : [],
+            $units,
             $rows,
+            $columns,
+            ImportAttention::notes(
+                is_array($payload['attention'] ?? null) ? array_values($payload['attention']) : [],
+                $columns,
+                $units
+            ),
+            is_array($payload['duplicates'] ?? null) ? $payload['duplicates'] : [],
+            is_array($payload['tables'] ?? null) ? array_values($payload['tables']) : [],
         );
     }
 

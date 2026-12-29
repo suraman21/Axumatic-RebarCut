@@ -92,22 +92,30 @@ final class SchedulesApi
         // A sheet whose header cannot be found is not a failed upload: the file
         // is stored, the sheets are listed, and the operator maps the columns by
         // hand through the preview endpoint. Only a file we cannot open fails here.
+        // No sheet, no mapping, no unit: the whole point of the upload is that
+        // the reader works that out. Uncertainties come back as questions on the
+        // preview, not as an error that sends the operator to a form.
         $preview = null;
         $previewError = null;
         try {
-            $preview = $this->readPreview($source, 0, [], $defaultGrade, 'mm');
+            $preview = $this->readPreview($source, null, [], $defaultGrade, null);
             $record = $this->store->patchUpload((string) $record['id'], [
                 'sheet' => $preview->sheet,
                 'stats' => $preview->summary(),
             ]) ?? $record;
         } catch (ImportException $error) {
-            $previewError = ['code' => $error->errorCode, 'detail' => $error->detail];
+            $previewError = [
+                'code' => $error->errorCode,
+                'detail' => $error->detail,
+                'context' => $error->context,
+            ];
         }
 
         return [
             'upload' => self::uploadView($record),
             'format' => (string) ($inspect['format'] ?? ''),
             'sheets' => is_array($inspect['sheets'] ?? null) ? $inspect['sheets'] : [],
+            'best_sheet' => (int) ($inspect['best_sheet'] ?? 0),
             'preview' => $preview?->toArray(),
             'preview_error' => $previewError,
         ];
@@ -127,10 +135,10 @@ final class SchedulesApi
 
         $preview = $this->readPreview(
             $source,
-            self::intOr($body['sheet_index'] ?? 0, 0),
+            self::sheetOrNull($body['sheet_index'] ?? null),
             self::mapping($body['mapping'] ?? []),
             self::stringOr($body['default_grade'] ?? ''),
-            self::unitOr($body['length_unit'] ?? 'mm'),
+            self::unitOrNull($body['length_unit'] ?? null),
         );
 
         return ['preview' => $preview->toArray(), 'upload' => self::uploadView($record)];
@@ -149,10 +157,11 @@ final class SchedulesApi
         }
 
         $options = [
-            'sheet_index' => self::intOr($body['sheet_index'] ?? 0, 0),
+            // Not naming a sheet is the normal case now: the reader chooses.
+            'sheet_index' => self::sheetOrNull($body['sheet_index'] ?? null),
             'mapping' => self::mapping($body['mapping'] ?? []),
             'default_grade' => self::stringOr($body['default_grade'] ?? ''),
-            'length_unit' => self::unitOr($body['length_unit'] ?? 'mm'),
+            'length_unit' => self::unitOrNull($body['length_unit'] ?? null),
         ];
         foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
             if (isset($body[$key]) && (is_int($body[$key]) || is_string($body[$key]))) {
@@ -287,10 +296,10 @@ final class SchedulesApi
      */
     private function readPreview(
         string $path,
-        int $sheetIndex,
+        ?int $sheetIndex,
         array $mapping,
         string $defaultGrade,
-        string $lengthUnit,
+        ?string $lengthUnit,
     ): ImportPreview {
         return $this->rowValidator->review(
             $this->reader->parse($path, $sheetIndex, $mapping, $defaultGrade, $lengthUnit)
@@ -466,6 +475,24 @@ final class SchedulesApi
 
     private static function unitOr(mixed $value): string
     {
-        return is_string($value) && in_array($value, ['mm', 'cm', 'm'], true) ? $value : 'mm';
+        return self::unitOrNull($value) ?? 'mm';
+    }
+
+    /** null means "nobody said", so the reader infers the unit itself. */
+    private static function unitOrNull(mixed $value): ?string
+    {
+        return is_string($value) && in_array($value, ['mm', 'cm', 'm'], true) ? $value : null;
+    }
+
+    /** null means "pick the sheet that holds the schedule". */
+    private static function sheetOrNull(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+            return (int) trim($value);
+        }
+        return null;
     }
 }

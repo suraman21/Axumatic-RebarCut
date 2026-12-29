@@ -84,8 +84,10 @@ Errors used on this path:
 `.xls` that carries an OOXML/CSV payload). Server-side checks: extension, size ≤
 `limits.max_upload_bytes` (10 MiB), and that PHP really received an upload.
 
-The file is written to `storage/schedules/{id}/source.xlsx` and read once, so a
-retry does not need the browser to upload again. Response `201`:
+The file is written to `storage/schedules/{id}/source.xlsx` and read **once, with
+no instructions**: no sheet index and no unit are sent, so the reader chooses the
+worksheet that holds the schedule and infers the unit per column and per cell.
+Response `201`:
 
 ```json
 {
@@ -97,38 +99,58 @@ retry does not need the browser to upload again. Response `201`:
       "uploaded_at": "2026-12-28T09:15:00Z",
       "sheet": { "index": 0, "name": "Reinforcement Schedule" },
       "stats": { "rows": 8, "importable_rows": 8, "flagged_rows": 0,
-                 "pieces": 104, "total_length_mm": 261180, "by_diameter": [ … ] }
+                 "pieces": 104, "total_length_mm": 261180, "by_diameter": [ … ],
+                 "needs_attention": 1, "open_question": { … } }
     },
     "format": "xlsx",
+    "best_sheet": 0,
     "sheets": [
       { "index": 0, "name": "Reinforcement Schedule", "detected_rows": 8,
-        "header": { "row_index": 2, "score": 15.0,
+        "score": 19.0, "best": true,
+        "header": { "row_index": 2, "header_rows": [2], "score": 18.0,
                     "columns": { "member_ref": 0, "diameter_mm": 3, "spacing_mm": 4,
                                  "quantity": 5, "length_mm": 6, "notes": 2 },
                     "headers": ["Footing ID","Mat","Direction","Dia (mm)","Spacing (mm)",
                                 "No. of Bars","Cutting Length (mm)","Total Length (m)","Weight (kg)"],
-                    "missing": [], "reasons": ["3/3 required columns, 6 recognised"] },
+                    "missing": [], "rows": 8,
+                    "reasons": ["3/3 required columns, 6 recognised"],
+                    "match": { "member_ref": "exact", "length_mm": "prefix", … } },
+        "tables": [ { "header_row": 2, "header_rows": [2], "rows": 8, "score": 18.0 } ],
         "sample_rows": [ ["F1","Bottom","X","12","150","16","2350","",""] ] }
     ],
-    "preview": { "sheet": {…}, "header": {…}, "units": {"length":"mm"},
-                 "rows": [ … §2.3 … ], "summary": {…} },
+    "preview": { … §2.3 … },
     "preview_error": null
   }
 }
 ```
 
-An upload **succeeds even when the header row cannot be detected**: the file is
-stored, `sheets[]` still lists every sheet, `preview` is `null` and
-`preview_error` explains what was looked for:
+* `sheets[].tables` lists **every** table on the worksheet, top to bottom; a
+  sheet with two schedules reports two, and both are imported.
+* `score` ranks worksheets; `best` marks the one the reader picked, and
+  `best_sheet` repeats it at the top level.
+* `header.header_rows` has two entries when a merged group title sits above the
+  column titles ("Bar | Cutting" over "Mark | Dia | Length").
+* `header.match` says how each field was recognised: `exact` (the heading *is*
+  a known name), `prefix` (it starts with one), or absent.
+
+An upload **succeeds even when nothing can be read**: the file is stored,
+`sheets[]` still lists every sheet, `preview` is `null` and `preview_error`
+explains what was looked for. `context` carries the columns that *were*
+recognised, so the screen can offer the exact next step:
 
 ```json
-{ "preview_error": { "code": "E1003",
-                     "detail": "No header row among the first 40 rows of sheet 'Notes': expected diameter, length and quantity columns." } }
+{ "preview_error": { "code": "E2002",
+                     "detail": "could not find these columns: quantity; map them by hand",
+                     "context": { "reader_code": "missing_columns",
+                                  "missing": ["quantity"],
+                                  "found": { "diameter_mm": { "column": 0, "header": "Dia" },
+                                             "length_mm": { "column": 1, "header": "Cutting Length" } } } } }
 ```
 
-The UI shows that as a form where the operator picks the sheet and the columns,
-then posts §2.3. A schedule that is stored but not understood is never silently
-dropped.
+That is the **only** case that opens the manual mapping form. Uncertainty about
+units, duplicate lines or several tables is not an error — it comes back in the
+preview as a note (see §2.3). A schedule that is stored but not understood is
+never silently dropped.
 
 ### 2.2 `GET /api/uploads`
 
@@ -153,22 +175,27 @@ they happened.
 
 ### 2.3 `POST /api/uploads/{id}/preview`
 
-Used to switch sheets or to supply a mapping by hand after `preview_error`.
-Body (`content-type: application/json`):
+Re-reads the stored workbook. Every field is optional; an empty body `{}` means
+"read it your way", which is what the screen sends after an upload.
 
 ```json
 {
   "sheet_index": 0,
   "mapping": { "diameter_mm": 3, "length_mm": 6, "quantity": 5 },
   "default_grade": "B500BWR",
-  "length_unit": "mm"
+  "length_unit": "m"
 }
 ```
 
-* `mapping` is optional. When present it **replaces** the detected mapping for
-  the fields it names; the rest stay as detected.
-* `default_grade` fills rows whose grade cell is empty.
-* `length_unit` is `mm` (default), `cm` or `m`.
+* `sheet_index` — omit it and the reader keeps its own choice; send it only when
+  the operator picked a worksheet.
+* `mapping` — optional override for the fields it names; the rest stay as
+  detected. This is the advanced path.
+* `default_grade` — fills rows whose grade cell is empty. Grading is never
+  invented from a diameter.
+* `length_unit` — **an answer, not a default.** Omit it and the unit is inferred
+  per column and per cell; send `mm`, `cm` or `m` when the operator answered the
+  unit question.
 
 Response `200` — the preview plus the updated upload record:
 
@@ -177,28 +204,77 @@ Response `200` — the preview plus the updated upload record:
   "data": {
     "upload": { … },
     "preview": {
-      "sheet": { "index": 0, "name": "Reinforcement Schedule" },
+      "sheet": { "index": 0, "name": "Reinforcement Schedule",
+                 "auto_selected": true, "sheets_scanned": 1 },
       "header": { … },
-      "units": { "length": "mm" },
-      "rows": [
-        { "source_row": 4, "bar_mark": "", "member_ref": "F1",
-          "diameter_mm": 12, "length_mm": 2350, "quantity": 16,
-          "grade": "B500BWR", "spacing_mm": 150, "notes": "X",
-          "total_length_mm": 37600, "status": "ok", "problems": [],
-          "raw": { "Footing ID": "F1", "Dia (mm)": "12", … } }
+      "tables": [ { "header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10 } ],
+      "columns": {
+        "diameter_mm": { "column": 3, "header": "Dia (mm)", "match": "prefix", "unit": "" },
+        "length_mm":   { "column": 6, "header": "Cutting Length (mm)", "match": "prefix", "unit": "mm" },
+        "quantity":    { "column": 5, "header": "No. of Bars", "match": "prefix", "unit": "" }
+      },
+      "units": {
+        "length": "mm", "unit": "mm",
+        "source": "header",
+        "ambiguous": false,
+        "mixed": false,
+        "header": "Cutting Length (mm)",
+        "candidates": [],
+        "samples": []
+      },
+      "fields": [
+        { "field": "member_ref", "label": "Member / footing ID", "header": "Footing ID",
+          "state": "confirmed", "note": "Read from “Footing ID”", "unit": "" },
+        { "field": "diameter_mm", "label": "Diameter", "header": "Dia (mm)",
+          "state": "confirmed", "note": "Read from “Dia (mm)”", "unit": "" },
+        { "field": "length_mm", "label": "Cutting length", "header": "Cutting Length (mm)",
+          "state": "check", "note": "Which unit is 2.45 in?", "unit": "m" },
+        { "field": "bar_mark", "label": "Bar mark", "header": "",
+          "state": "missing", "note": "Not in this file", "unit": "" }
       ],
+      "notes": [
+        { "code": "length_unit_ambiguous", "kind": "unit", "state": "check",
+          "field": "length_mm",
+          "title": "Check the cutting-length unit",
+          "detail": "The heading “Cutting Length” does not name a unit, and the values are plain numbers.",
+          "question": "Which unit is 2.45 in?",
+          "suggested": "m",
+          "options": [ { "unit": "m",  "label": "metres",      "sample": "2.45 m = 2 450 mm" },
+                       { "unit": "mm", "label": "millimetres", "sample": "2.45 mm = 2 mm" },
+                       { "unit": "cm", "label": "centimetres", "sample": "2.45 cm = 24 mm" } ] }
+      ],
+      "duplicates": { "groups": 1, "rows": 2, "pieces": 4,
+                      "details": [ { "source_rows": [5,6], "member_ref": "F1", "bar_mark": "A1",
+                                     "diameter_mm": 12, "length_mm": 2350, "quantity": 4 } ] },
+      "rows": [ … as before … ],
       "summary": {
         "rows": 8, "importable_rows": 8, "flagged_rows": 0,
         "pieces": 104, "total_length_mm": 261180,
-        "by_diameter": [
-          { "diameter_mm": 12, "grade": "B500BWR", "rows": 6, "pieces": 76, "total_length_mm": 185800 },
-          { "diameter_mm": 16, "grade": "B500BWR", "rows": 2, "pieces": 28, "total_length_mm": 75380 }
-        ]
+        "by_diameter": [ … ],
+        "needs_attention": 2,
+        "open_question": { "code": "length_unit_ambiguous", … }
       }
     }
   }
 }
 ```
+
+* `notes[]` is what needs a decision, in the operator's words. `state: "check"`
+  means the plan waits for it; `state: "ok"` is information (several tables,
+  headings understood from their values). Codes: `length_unit_ambiguous`,
+  `duplicate_rows`, `rows_need_attention`, `several_tables`,
+  `columns_interpreted`.
+* `fields[]` is the same information per schedule field, in reading order —
+  `confirmed`, `interpreted`, `check` or `missing`. A field the file does not
+  contain is `missing` and simply not asked for: only diameter, cutting length
+  and quantity are required.
+* `units.source` is *how* the unit was decided: `header`, `cell` (each value
+  carried its own suffix), `magnitude` (inferred from the numbers — the
+  `ambiguous` case), `answer` or `default`. `samples[]` carries the readings the
+  question offers, e.g. `{"raw": "2.45", "readings": {"mm": 2, "cm": 24, "m": 2450}}`.
+* `duplicates` is a report, not a filter: rows that repeat **every cell** stay in
+  `rows[]`, stay in the totals, and are listed here. Rows that differ in a column
+  the import ignores (a layer, a mat, a remark) are separate lines, not repeats.
 
 `source_row` is the 1-based spreadsheet row, so the operator can look at the
 cell the app is complaining about. A flagged row keeps its `problems[]` and is
@@ -226,10 +302,25 @@ There is no queue and no worker (ADR-0002).
 }
 ```
 
-`mapping`, `default_grade`, `length_unit` and `accept_source_rows` are optional;
-omitting them means "as detected" / "every valid row". `accept_source_rows` lets
-a screen re-run with a subset — the API re-reads the workbook, so a wrong mapping
-can never leak into a plan.
+`sheet_index`, `mapping`, `default_grade`, `length_unit` and `accept_source_rows`
+are optional; omitting them means "as detected" / "the sheet it picked" / "every
+valid row". `length_unit` is the operator's **answer to the unit question** — a
+preview that still has an open one sends it, so the plan uses the unit on screen.
+`accept_source_rows` lets a screen re-run with a subset — the API re-reads the
+workbook, so a wrong mapping can never leak into a plan.
+
+A schedule whose cutting lengths have no unit anywhere (no `(mm)` in the heading,
+no suffix on a cell, and numbers that could be either — a 235 mm stirrup or a
+235 cm bar) is refused with **`E2009` (422)**, and the engine is not started:
+
+```json
+{ "error": { "code": "E2009", "status": 422,
+             "message": "Confirm the cutting-length unit before building the plan.",
+             "details": { "detail": "The cutting lengths are plain numbers with no unit. Choose millimetres, centimetres or metres, then start the optimisation again." } } }
+```
+
+Guessing here would be a wrong cutting list with no warning, which is the one
+thing the import must never do.
 
 Response `201` (this is the real output for the customer's workbook at 12 m):
 
@@ -639,54 +730,82 @@ row can be optimised.
 
 ```
 python3 -m optimizer.bbs inspect --file S.xlsx [--out -]
-python3 -m optimizer.bbs parse   --file S.xlsx --sheet 0 \
+python3 -m optimizer.bbs parse   --file S.xlsx [--sheet N] \
         [--map length_mm=6,quantity=5] [--grade B500BWR] \
         [--length-unit mm|cm|m] [--out -]
 ```
 
+`--sheet` is **optional**: without it the reader picks the worksheet that holds
+the schedule. `--length-unit` is optional too, and means "the operator answered":
+without it the unit is inferred per column and per cell, and a genuinely
+ambiguous column is reported (not guessed) in `attention`.
+
 Exit codes: `0` ok, `2` the file could not be read (unreadable, unsupported
-type), `3` nothing that looks like a schedule was found, `4` internal error.
+type, or a required column is missing — the JSON carries `error.detail`), `3`
+nothing that looks like a schedule was found, `4` internal error.
 Both subcommands print one JSON object; `--out` writes it atomically like the
 solver does.
 
 ### 6.2 `inspect` response
 
-Describes the whole workbook so the mapping screen can offer a sheet picker
-without parsing anything:
+Describes the whole workbook: every sheet, every table on it, the heading that
+would be used, and which sheet the reader would pick.
 
 ```json
 {
   "ok": true,
   "format": "xlsx",
+  "best_sheet": 0,
   "sheets": [{
     "index": 0,
     "name": "Reinforcement Schedule",
     "detected_rows": 12,
+    "score": 19.0,
+    "best": true,
     "header": {
       "row_index": 2,
+      "header_rows": [2],
       "columns": {"member_ref": 0, "notes": 2, "diameter_mm": 3,
                   "spacing_mm": 4, "quantity": 5, "length_mm": 6},
       "headers": ["Footing ID", "Mat", "Direction", "Dia (mm)", "Spacing (mm)",
                   "No. of Bars", "Cutting Length (mm)", "Total Length (m)", "Weight (kg)"],
       "missing": [],
-      "score": 15.0
+      "score": 18.0,
+      "rows": 8,
+      "match": {"member_ref": "exact", "length_mm": "prefix"}
     },
+    "tables": [{"header_row": 2, "header_rows": [2], "rows": 8, "score": 18.0}],
     "sample_rows": [["F1", "Bottom", "X", "12", "150", "16", "2350", "", ""]]
   }]
 }
 ```
 
-`row_index` is zero-based. `missing` lists required fields that were not found —
-an empty list means the sheet can be parsed without asking the user anything.
+`row_index` is zero-based. `match` says how each field was recognised (`exact`,
+`prefix`, or absent when the field is not in the file). `missing` lists required
+fields that were not found — an empty list means the sheet can be parsed without
+asking the user anything. `tables[]` is the whole worksheet, top to bottom.
 
 ### 6.3 `parse` response
 
 ```json
 {
   "ok": true,
-  "sheet": {"index": 0, "name": "Reinforcement Schedule"},
-  "header": {"row_index": 2, "columns": {"…": 0}, "headers": ["…"]},
-  "units": {"length": "mm"},
+  "sheet": {"index": 0, "name": "Reinforcement Schedule",
+            "auto_selected": true, "sheets_scanned": 1},
+  "header": {"row_index": 2, "header_rows": [2], "columns": {"…": 0},
+             "headers": ["…"], "match": {"…": "exact"}},
+  "tables": [{"header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10}],
+  "columns": {
+    "diameter_mm": {"column": 3, "header": "Dia (mm)", "match": "prefix", "unit": ""},
+    "length_mm":   {"column": 6, "header": "Cutting Length (mm)", "match": "prefix", "unit": "mm"}
+  },
+  "units": {
+    "length": "mm", "unit": "mm", "source": "header",
+    "ambiguous": false, "mixed": false, "header": "Cutting Length (mm)",
+    "candidates": [], "samples": []
+  },
+  "duplicates": {"groups": 0, "rows": 0, "pieces": 0, "details": []},
+  "attention": [{"kind": "tables", "code": "several_tables", "tables": 2, "rows": 44}],
   "rows": [{
     "source_row": 4,
     "bar_mark": "",
@@ -705,22 +824,35 @@ an empty list means the sheet can be parsed without asking the user anything.
 }
 ```
 
+`units.source` is one of `header`, `cell`, `magnitude`, `answer`, `default`.
+`attention` is a list of machine codes — `length_unit_ambiguous`,
+`duplicate_rows`, `rows_need_attention`, `several_tables`,
+`columns_interpreted` — which PHP turns into sentences
+(`app/Import/ImportAttention.php`).
+
 Rules the reader follows, and why:
 
 | Rule | Reason |
 |---|---|
-| Header row is the best-scoring text row in the first 25 | schedules have titles, notes and merged banners above the header |
-| Unknown fields are dropped, never invented | PHP maps only the fields it knows (`FIELD_ALIASES`) |
-| A unit in the header (`Cutting Length (m)`) beats the CLI default | the engineer already said what the column is in |
-| A cell that cannot be read becomes a `problems` entry, not an exception | one bad cell must not lose the other 800 rows |
+| Every sheet is read; the one with the most schedule wins | a workbook's sheet 1 is often a cover sheet |
+| The heading is the best-scoring text row in the first 40, alone or merged with the row below | schedules have titles, notes, merged banners and two-row headings |
+| Every table on the sheet is read, top to bottom | one worksheet often holds two structures |
+| A subtotal is skipped, and a run of three empty rows ends a table | a footer is not a piece, and a second table may follow one |
+| A single text cell above a heading ("FOOTING F2") names the members below it | the member is optional data, so it is a fallback, never an override |
+| Unknown fields are dropped, never invented; only diameter, cutting length and quantity are required | PHP maps only the fields it knows (`FIELD_ALIASES`) |
+| Headings are matched by name first, then by value: a "Size" column of 12/16/20 is a diameter, a "Size" column of 2350 is a length | real schedules do not use the words in the manual |
+| A unit in the header beats everything; a unit on the cell beats the header default | the engineer already said what the column is in |
+| Bare numbers under 1 000 are reported as ambiguous, not guessed | 235 mm and 235 cm are both plausible, and the plan differs |
 | A number that would exceed 25 m in its stated unit is refused (`too_large`) | 2,950 in a metre column is a unit error, not a 2.95 km bar |
-| Rows after `TOTAL`/`GRAND TOTAL` are not data | the footer is not a piece |
+| Repeated rows are reported, never removed | it may be a second pour; only the engineer can tell |
+| A cell that cannot be read becomes a `problems` entry, not an exception | one bad cell must not lose the other 800 rows |
 | `pieces` counts only rows without problems | the operator is told what is importable |
 
 Problem codes (machine-readable; the wording is PHP's, via `ErrorCatalog`):
 `empty`, `not_a_number`, `not_positive`, `too_large`, `not_a_whole_number`.
 File-level codes: `unreadable_workbook` → `E1003`, `unsupported_format` → `E1001`,
-`no_header` → `E2001`, `missing_columns`/`bad_mapping` → `E2002`.
+`no_header` → `E2001`, `missing_columns`/`bad_mapping` → `E2002` (with the columns
+that *were* found in `error.detail.found`).
 
 ### 6.4 From rows to a bar count
 

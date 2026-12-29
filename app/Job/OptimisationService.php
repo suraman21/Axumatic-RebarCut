@@ -50,8 +50,8 @@ final class OptimisationService
         $sheets = $this->reader->inspect($path);
 
         $preview = null;
-        $sheetIndex = self::intOption($options, 'sheet_index', 0);
-        if ($sheetIndex >= 0) {
+        $sheetIndex = self::sheetOption($options);
+        if ($sheetIndex === null || $sheetIndex >= 0) {
             $preview = $this->readSheet($path, $sheetIndex, $options);
         }
 
@@ -72,7 +72,18 @@ final class OptimisationService
      */
     public function plan(string $path, array $options = []): array
     {
-        $preview = $this->readSheet($path, self::intOption($options, 'sheet_index', 0), $options);
+        $preview = $this->readSheet($path, self::sheetOption($options), $options);
+        // A bare "2.45" is 2 mm or 2 450 mm, and the difference is every bar in
+        // the plan. The reader says so; the plan waits for the answer instead of
+        // quietly picking one.
+        $question = $preview->openQuestion();
+        if ($question !== null && ($question['code'] ?? '') === 'length_unit_ambiguous') {
+            throw new ImportException(
+                'E2009',
+                'The cutting lengths are plain numbers with no unit. Choose millimetres, '
+                . 'centimetres or metres, then start the optimisation again.'
+            );
+        }
         $rows = $this->acceptedRows($preview, $options);
 
         $request = JobRequest::fromInput(
@@ -129,8 +140,14 @@ final class OptimisationService
         return $rows;
     }
 
-    /** @param array<string,mixed> $options */
-    private function readSheet(string $path, int $sheetIndex, array $options): ImportPreview
+    /**
+     * ``sheet_index`` is optional on purpose: when the caller does not name a
+     * sheet the reader picks the one that holds the schedule. Only an explicit
+     * index is obeyed.
+     *
+     * @param array<string,mixed> $options
+     */
+    private function readSheet(string $path, ?int $sheetIndex, array $options): ImportPreview
     {
         $mapping = [];
         if (is_array($options['mapping'] ?? null)) {
@@ -146,9 +163,11 @@ final class OptimisationService
             $sheetIndex,
             $mapping,
             is_string($options['default_grade'] ?? null) ? $options['default_grade'] : '',
+            // A unit is only passed when a human answered the question; the
+            // reader infers it otherwise (per column, per cell).
             is_string($options['length_unit'] ?? null) && in_array($options['length_unit'], ['mm', 'cm', 'm'], true)
                 ? $options['length_unit']
-                : 'mm',
+                : null,
         );
 
         return $this->rowValidator->review($payload);
@@ -246,6 +265,21 @@ final class OptimisationService
     }
 
     /** @param array<string,mixed> $options */
+    /** @param array<string,mixed> $options */
+    private static function sheetOption(array $options): ?int
+    {
+        foreach (['sheet_index', 'sheet'] as $key) {
+            $value = $options[$key] ?? null;
+            if (is_int($value)) {
+                return $value;
+            }
+            if (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+                return (int) trim($value);
+            }
+        }
+        return null;
+    }
+
     private static function intOption(array $options, string $key, int $default): int
     {
         $value = $options[$key] ?? null;

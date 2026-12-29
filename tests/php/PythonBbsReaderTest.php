@@ -29,7 +29,7 @@ return [
         $call = $runner->lastCall();
         Assert::notNull($call);
         Assert::same(
-            ['-m', 'optimizer.bbs', 'parse', '--file', '/tmp/schedule.xlsx', '--sheet', '0', '--out', '-', '--grade', 'B500BWR', '--map', 'length_mm=6'],
+            ['-m', 'optimizer.bbs', 'parse', '--file', '/tmp/schedule.xlsx', '--out', '-', '--sheet', '0', '--grade', 'B500BWR', '--map', 'length_mm=6'],
             $call['arguments'],
             'the module path must be part of the invocation'
         );
@@ -49,6 +49,119 @@ return [
             // no sheets in the payload: the argv is what this test is about
         }
         Assert::same(['-m', 'optimizer.bbs', 'inspect'], array_slice($runner2->lastCall()['arguments'], 0, 3));
+    },
+
+    'the reader passes the interpretation through: columns, units, notes, duplicates' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'sheet' => ['index' => 1, 'name' => 'BBS', 'auto_selected' => true, 'sheets_scanned' => 3],
+                'header' => ['row_index' => 2, 'header_rows' => [2, 3], 'columns' => ['length_mm' => 2], 'headers' => []],
+                'tables' => [
+                    ['header_row' => 2, 'rows' => 6, 'first_data_row' => 3, 'last_data_row' => 8],
+                    ['header_row' => 12, 'rows' => 4],
+                ],
+                'columns' => [
+                    'length_mm' => ['column' => 2, 'header' => 'Cutting Length', 'match' => 'prefix', 'unit' => 'm'],
+                    'diameter_mm' => ['column' => 0, 'header' => 'Dia', 'match' => 'exact'],
+                ],
+                'units' => [
+                    'length' => 'm',
+                    'unit' => 'm',
+                    'source' => 'magnitude',
+                    'ambiguous' => true,
+                    'header' => 'Cutting Length',
+                    'candidates' => ['m', 'mm', 'furlong'],
+                    'samples' => [
+                        ['raw' => '2.45', 'readings' => ['mm' => 2, 'cm' => 24, 'm' => 2450]],
+                        ['raw' => 3.2, 'readings' => ['m' => 3200]],
+                    ],
+                ],
+                'duplicates' => [
+                    'groups' => 1,
+                    'rows' => 2,
+                    'pieces' => 4,
+                    'details' => [['source_rows' => [5, 6], 'diameter_mm' => 12, 'length_mm' => 2350, 'quantity' => 4]],
+                ],
+                'attention' => [
+                    ['code' => 'length_unit_ambiguous', 'kind' => 'unit', 'samples' => 'not-an-array'],
+                    ['code' => '', 'kind' => 'unit'],
+                    ['code' => 'several_tables', 'kind' => 'tables', 'tables' => 2, 'rows' => 10],
+                ],
+                'rows' => [],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same(1, $payload['sheet']['index']);
+        Assert::true($payload['sheet']['auto_selected']);
+        Assert::same(3, $payload['sheet']['sheets_scanned']);
+        Assert::same([2, 3], $payload['header']['header_rows']);
+
+        Assert::same(2, count($payload['tables']));
+        Assert::same(3, $payload['tables'][0]['first_data_row']);
+
+        Assert::same('prefix', $payload['columns']['length_mm']['match']);
+        Assert::same('m', $payload['columns']['length_mm']['unit']);
+        Assert::same('exact', $payload['columns']['diameter_mm']['match']);
+        Assert::same('', $payload['columns']['diameter_mm']['unit'], 'a diameter carries no unit');
+
+        Assert::same('m', $payload['units']['unit']);
+        Assert::same(['m', 'mm'], $payload['units']['candidates'], 'an unknown unit is dropped');
+        Assert::same(2450, $payload['units']['samples'][0]['readings']['m']);
+        Assert::same(0, $payload['units']['samples'][1]['readings']['mm'], 'a missing reading is zero');
+
+        Assert::same(1, $payload['duplicates']['groups']);
+        Assert::same([5, 6], $payload['duplicates']['details'][0]['source_rows']);
+
+        Assert::same(2, count($payload['attention']), 'a note without a code is dropped');
+        Assert::same('length_unit_ambiguous', $payload['attention'][0]['code']);
+        Assert::same('unit', $payload['attention'][0]['kind']);
+        Assert::same(2, $payload['attention'][1]['tables']);
+        Assert::same(10, $payload['attention'][1]['rows']);
+    },
+
+    'a missing column comes back with the columns that were found' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(2, json_encode([
+                'ok' => false,
+                'error' => [
+                    'code' => 'missing_columns',
+                    'message' => 'could not find these columns: quantity; map them by hand',
+                    'detail' => [
+                        'missing' => ['quantity'],
+                        'found' => ['diameter_mm' => ['column' => 0, 'header' => 'Dia']],
+                        'header' => ['row_index' => 2],
+                    ],
+                ],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $thrown = Assert::throws(static fn () => (new PythonBbsReader($runner))->parse('/tmp/x.xlsx'));
+
+        Assert::same('E2002', $thrown->errorCode);
+        Assert::same(['quantity'], $thrown->context['missing']);
+        Assert::same('Dia', $thrown->context['found']['diameter_mm']['header']);
+        Assert::same('missing_columns', $thrown->context['reader_code']);
+    },
+
+    'the sheet is only named on the command line when one was chosen' => static function (): void {
+        $payload = json_encode(['ok' => true, 'rows' => []], JSON_THROW_ON_ERROR);
+
+        $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);
+        (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+        Assert::false(
+            in_array('--sheet', $runner->lastCall()['arguments'], true),
+            'no sheet flag means the reader chooses'
+        );
+        Assert::false(in_array('--length-unit', $runner->lastCall()['arguments'], true));
+
+        $runner2 = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);
+        (new PythonBbsReader($runner2))->parse('/tmp/x.xlsx', 2, [], '', 'cm');
+        $arguments = $runner2->lastCall()['arguments'];
+        Assert::same('2', $arguments[array_search('--sheet', $arguments, true) + 1]);
+        Assert::same('cm', $arguments[array_search('--length-unit', $arguments, true) + 1]);
     },
 
     'inspect returns sheets with a proposed header' => static function (): void {

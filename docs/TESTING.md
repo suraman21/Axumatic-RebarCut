@@ -22,11 +22,11 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 225 tests / 1 572 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 237 tests / 1 668 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 44 tests | solver invariants, the health-probe contract, or the schedule reader broke |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 58 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
@@ -120,6 +120,25 @@ Rules: **under 1 MB each**, anonymised (no real project or client names), each
 accompanied by an expected-JSON golden file when used for golden tests. Add a new
 fixture whenever a real file breaks the importer — that is how the importer
 becomes robust.
+
+The automatic-import cases ([ADR-0018](ADR/0018-automatic-import-first.md)) are
+**built in the test** with openpyxl (`AutomaticImportTests`), not committed, so
+each one states its own layout where a reader will see it:
+
+| Case | Asserts |
+|---|---|
+| `120 cm` + `2.45 m` + `2450` in one column | units are read per value (`units.source = cell`) |
+| bare `2.45` / `3.2` | `units.source = magnitude`, `ambiguous = true`, `samples` offer mm/cm/m |
+| the same workbook answered `cm` | `source = answer`, values rescaled, question closed |
+| a `(cm)` heading | `source = header`, no question |
+| two identical rows | both kept, `duplicates.rows = 2`, `duplicate_rows` note |
+| two rows differing only in an unmapped column | **not** called duplicates |
+| two tables + a `TOTAL` between them | 2 tables, subtotal skipped, title above each becomes `member_ref` |
+| a two-row merged heading | `header_rows = [0, 1]`, all five columns mapped |
+| cover / BBS / notes sheets | `best_sheet = 1`, `auto_selected = true`, explicit sheet still obeyed |
+| `Size / Len / Count`, `Bar Ø / L / Q'ty` | understood from the headings and the values |
+| `Dia + Cutting Length` and no quantity | `missing_columns` with `detail.missing = ["quantity"]` — never invented |
+| titles and a notes block | no row is invented from prose |
 
 ---
 

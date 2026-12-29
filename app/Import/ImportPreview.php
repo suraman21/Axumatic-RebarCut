@@ -15,13 +15,21 @@ final class ImportPreview
      * @param list<ScheduleRow> $rows
      * @param array<string,mixed> $sheet
      * @param array<string,mixed> $header
-     * @param array<string,string> $units
+     * @param array<string,mixed> $units
+     * @param array<string,array<string,mixed>> $columns
+     * @param list<array<string,mixed>> $notes
+     * @param array<string,mixed> $duplicates
+     * @param list<array<string,mixed>> $tables
      */
     private function __construct(
         public readonly array $sheet,
         public readonly array $header,
         public readonly array $units,
         public readonly array $rows,
+        public readonly array $columns = [],
+        public readonly array $notes = [],
+        public readonly array $duplicates = [],
+        public readonly array $tables = [],
     ) {
     }
 
@@ -29,10 +37,22 @@ final class ImportPreview
      * @param list<ScheduleRow> $rows
      * @param array<string,mixed> $sheet
      * @param array<string,mixed> $header
-     * @param array<string,string> $units
+     * @param array<string,mixed> $units
+     * @param array<string,array<string,mixed>> $columns
+     * @param list<array<string,mixed>> $notes
+     * @param array<string,mixed> $duplicates
+     * @param list<array<string,mixed>> $tables
      */
-    public static function from(array $sheet, array $header, array $units, array $rows): self
-    {
+    public static function from(
+        array $sheet,
+        array $header,
+        array $units,
+        array $rows,
+        array $columns = [],
+        array $notes = [],
+        array $duplicates = [],
+        array $tables = [],
+    ): self {
         return new self(
             $sheet,
             $header,
@@ -40,9 +60,44 @@ final class ImportPreview
                 'length' => in_array($units['length'] ?? 'mm', ['mm', 'cm', 'm'], true)
                     ? (string) ($units['length'] ?? 'mm')
                     : 'mm',
+                'unit' => in_array($units['unit'] ?? 'mm', ['mm', 'cm', 'm'], true)
+                    ? (string) ($units['unit'] ?? 'mm')
+                    : 'mm',
+                'source' => (string) ($units['source'] ?? 'default'),
+                'ambiguous' => (bool) ($units['ambiguous'] ?? false),
+                'mixed' => (bool) ($units['mixed'] ?? false),
+                'header' => (string) ($units['header'] ?? ''),
+                'candidates' => is_array($units['candidates'] ?? null) ? array_values($units['candidates']) : [],
+                'samples' => is_array($units['samples'] ?? null) ? array_values($units['samples']) : [],
             ],
             array_values($rows),
+            $columns,
+            $notes,
+            $duplicates,
+            array_values($tables),
         );
+    }
+
+    /** The question that has to be answered before the plan is built, if any. */
+    public function openQuestion(): ?array
+    {
+        foreach ($this->notes as $note) {
+            if (($note['state'] ?? '') === 'check') {
+                return $note;
+            }
+        }
+        return null;
+    }
+
+    public function needsAttention(): int
+    {
+        $count = 0;
+        foreach ($this->notes as $note) {
+            if (($note['state'] ?? '') !== 'ok') {
+                $count++;
+            }
+        }
+        return $count;
     }
 
     /** @return list<ScheduleRow> */
@@ -109,6 +164,8 @@ final class ImportPreview
             'pieces' => $this->importablePieces(),
             'total_length_mm' => $this->importableLengthMm(),
             'by_diameter' => $this->byDiameter(),
+            'needs_attention' => $this->needsAttention(),
+            'open_question' => $this->openQuestion(),
         ];
     }
 
@@ -119,6 +176,11 @@ final class ImportPreview
             'sheet' => $this->sheet,
             'header' => $this->header,
             'units' => $this->units,
+            'columns' => $this->columns,
+            'fields' => ImportAttention::fields($this->columns, $this->units, $this->notes),
+            'notes' => $this->notes,
+            'duplicates' => $this->duplicates,
+            'tables' => $this->tables,
             'rows' => array_map(static fn (ScheduleRow $row): array => $row->toArray(), $this->rows),
             'summary' => $this->summary(),
         ];
