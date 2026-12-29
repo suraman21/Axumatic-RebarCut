@@ -969,6 +969,178 @@ class AdversarialWorkbookTests(unittest.TestCase):
         self.assertEqual(1, stats["with_problems"])
         self.assertEqual(4, stats["pieces_flagged"])
 
+    # (f) a workbook that explains itself inside the table, and repeats its header.
+    def test_f_notes_and_a_short_repeated_header_are_understood(self) -> None:
+        payload = self.read(
+            {
+                "Workshop Register": [
+                    ["WORKSHOP REGISTER - MESSY IMPORT TEST"],
+                    ["Each numbered line below is a case this file contains."],
+                    [],
+                    ["Bar mark", "Bar dia", "Length", "Qty"],
+                    ["A-01", "16 mm", "2 435", "16 pcs"],
+                    ["A-02", "D-16", "3.035 m", "12"],
+                    [],
+                    # a repeated header that dropped the Qty heading
+                    ["Bar mark", "Bar dia", "Length"],
+                    [],
+                    ["A-03", "16 mm", 2435, 16],
+                    ["A-04", "D-16", 3035, 12],
+                    ["SUB TOTAL", None, None, 28],
+                    ["SUB TOTAL", None, None, 56],
+                    ["GRAND TOTAL", None, None, 56],
+                    [],
+                    ["1) Lengths are not all in the same unit."],
+                    ['2) Quantities may contain text such as "pcs".'],
+                    ["3) A repeated header appears before the second block."],
+                    ["Subtotal and grand-total lines are included so the reader must skip them."],
+                ]
+            }
+        )
+        self.assert_nothing_guessed(payload, "self-describing workbook")
+        stats = payload["stats"]
+        # Four bars. The legend lines are not bars, the totals are not bars, and the
+        # prose line about totals is not a total.
+        self.assertEqual(4, stats["rows"])
+        self.assertEqual(56, stats["pieces"])
+        self.assertEqual(0, stats["with_problems"])
+        self.assertEqual(0, stats["questions"])
+        self.assertEqual(8 * 0 + 16 + 12 + 16 + 12, stats["pieces"])
+
+        reasons = [entry["reason"] for entry in payload["skipped"]]
+        self.assertEqual(["summary", "summary", "summary", "note", "note", "note", "note"], reasons)
+        # …in spreadsheet order, so the list reads like the sheet.
+        self.assertEqual(
+            sorted(entry["source_row"] for entry in payload["skipped"]),
+            [entry["source_row"] for entry in payload["skipped"]],
+        )
+        note_labels = [entry["label"] for entry in payload["skipped"] if entry["reason"] == "note"]
+        self.assertTrue(any("Lengths are not all in the same unit" in label for label in note_labels))
+        self.assertTrue(any(label.startswith("Subtotal and grand-total") for label in note_labels))
+        # No bar carries the legend text as a problem: those rows are not bars at all.
+        for row in payload["rows"]:
+            for problem in row["problems"]:
+                self.assertNotIn("unit.", str(problem.get("value") or ""))
+
+        # The short repeated header took its heading from the block above, out
+        # loud, and the values had to agree.
+        self.assertEqual("Qty", payload["columns"]["quantity"]["header"])
+        borrowed = [entry for entry in payload["attention"] if entry["code"] == "columns_borrowed"]
+        self.assertEqual(1, len(borrowed))
+        self.assertEqual(["quantity"], borrowed[0]["fields"])
+        self.assertEqual(4, borrowed[0]["borrowed"][0]["from_row"])
+        # One story per column: a borrowed heading is not also "read from values".
+        interpreted = [entry for entry in payload["attention"] if entry["code"] == "columns_interpreted"]
+        self.assertEqual([], interpreted)
+
+    def test_a_note_line_is_prose_and_a_measurement_is_not(self) -> None:
+        self.assertTrue(bbs._prose("1) Lengths are not all in the same unit."))
+        self.assertFalse(bbs._prose("SUB TOTAL 76"))
+        self.assertFalse(bbs._prose("Cutting Length (mm)"))  # a heading, not a sentence
+        self.assertTrue(bbs.heading_names_field("diameter_mm", "Bar dia"))
+        self.assertTrue(bbs.heading_names_field("diameter_mm", "Dia (mm)"))
+        self.assertFalse(bbs.heading_names_field("diameter_mm", "Col 3"))
+        self.assertFalse(bbs.heading_names_field("quantity", "Remarks"))
+
+    def test_a_heading_the_values_contradict_is_a_question_not_a_verdict(self) -> None:
+        payload = self.read(
+            {
+                "S": [
+                    ["Bar mark", "Bar dia", "Length", "Qty"],
+                    ["A1", "150 c/c", 2350, 8],
+                    ["A2", "200 c/c", 2950, 4],
+                ]
+            }
+        )
+        self.assert_nothing_guessed(payload, "contradicted heading")
+        question = next(
+            entry for entry in payload["attention"] if entry.get("question")
+        )
+        self.assertEqual("diameter_mm", question["field"])
+        self.assertNotEqual("high", question["confidence"])
+        # The reader says the heading names the column, because it does.
+        self.assertTrue(question["heading_known"])
+        self.assertIn("Bar dia", question["header"])
+
+    def test_two_columns_that_would_both_do_are_a_question_with_both(self) -> None:
+        payload = self.read(
+            {
+                "S": [
+                    ["Footing", "Mark", "Cutting Length", "No. of Bars", "X", "Y"],
+                    ["F1", "A1", 2400, 8, "16", "16"],
+                    ["F2", "A2", 3000, 4, "12", "12"],
+                ]
+            }
+        )
+        self.assert_nothing_guessed(payload, "two diameter columns")
+        question = next(entry for entry in payload["attention"] if entry.get("question"))
+        self.assertEqual("column_conflict", question["code"])
+        self.assertEqual("diameter_mm", question["field"])
+        # Both columns are offered, the chosen one first, each with its heading and
+        # the values that made it a candidate.
+        self.assertEqual([0, 1], [option["column"] - 4 for option in question["options"]])
+        self.assertEqual(["X", "Y"], [option["header"] for option in question["options"]])
+        self.assertTrue(question["options"][0]["chosen"])
+        # And the sheet is not also told the diameter was read — it is not decided.
+        codes = [entry["code"] for entry in payload["attention"]]
+        self.assertNotIn("columns_interpreted", codes)
+
+    def test_a_legend_below_a_table_is_counted_wherever_it_sits(self) -> None:
+        # Same three lines, three layouts: inside the block, one blank row under it,
+        # and after a totals row. None of them may vanish, and none may become a bar.
+        layouts = {
+            "inside": [
+                ["Bar mark", "Bar dia", "Length", "Qty"],
+                ["A-01", "16 mm", 2435, 16],
+                ["A-02", "12 mm", 3035, 12],
+                ["1) Lengths are not all in the same unit."],
+            ],
+            "one_row_below": [
+                ["Bar mark", "Bar dia", "Length", "Qty"],
+                ["A-01", "16 mm", 2435, 16],
+                ["A-02", "12 mm", 3035, 12],
+                [],
+                ["1) Lengths are not all in the same unit."],
+            ],
+            "under_a_total": [
+                ["Bar mark", "Bar dia", "Length", "Qty"],
+                ["A-01", "16 mm", 2435, 16],
+                ["A-02", "12 mm", 3035, 12],
+                ["SUB TOTAL", None, None, 28],
+                ["Mark", "Dia"],
+                ["1) Lengths are not all in the same unit."],
+            ],
+        }
+        for name, rows in layouts.items():
+            with self.subTest(layout=name):
+                payload = self.read({"S": rows})
+                self.assert_nothing_guessed(payload, name)
+                self.assertEqual(2, payload["stats"]["rows"])
+                self.assertEqual(0, payload["stats"]["with_problems"])
+                notes = [entry for entry in payload["skipped"] if entry["reason"] == "note"]
+                self.assertEqual(1, len(notes), f"{name}: the legend line must be listed")
+                self.assertIn("Lengths are not all in the same unit", notes[0]["label"])
+
+    def test_a_total_row_is_not_the_top_half_of_the_next_table_header(self) -> None:
+        payload = self.read(
+            {
+                "S": [
+                    ["Bar mark", "Bar dia", "Length", "Qty"],
+                    ["A-01", "16 mm", 2435, 16],
+                    ["SUB TOTAL", None, None, 16],
+                    ["Mark", "Dia"],
+                    ["B-1", 12],
+                ]
+            }
+        )
+        incomplete = payload["tables_incomplete"]
+        self.assertEqual(1, len(incomplete))
+        # The table starts on its own heading row, not on the totals row above it —
+        # and it is not given a column headed "16".
+        self.assertEqual(4, incomplete[0]["header_row"])
+        self.assertIn("diameter_mm", incomplete[0]["has"])
+        self.assertEqual(["length_mm", "quantity"], incomplete[0]["missing"])
+
     # The same book read twice with an answer must stop asking and use the answer.
     def test_answering_a_question_removes_it_and_is_carried_forward(self) -> None:
         sheets = {

@@ -253,11 +253,37 @@ final class SchedulesApi
     /** @return array<string,mixed> */
     public function uploads(): array
     {
-        $uploads = [];
+        // One row per file, not per upload: the same bytes uploaded again is the
+        // same schedule, and a list that shows it three times makes the operator
+        // wonder which copy the quotes came from. The copies are counted, not
+        // hidden, and every id stays reachable.
+        $groups = [];
         foreach ($this->store->listUploads() as $record) {
-            $plans = $this->store->listPlans((string) $record['id'], 1);
-            $uploads[] = self::uploadView($record) + [
-                'bars_needed' => isset($plans[0]['summary']['bars_needed']) ? (int) $plans[0]['summary']['bars_needed'] : null,
+            $content = (string) ($record['sha256'] ?? '');
+            $key = $content !== '' ? 'sha:' . $content : 'id:' . (string) ($record['id'] ?? '');
+            if (!isset($groups[$key])) {
+                $groups[$key] = ['record' => $record, 'ids' => []];
+            }
+            $groups[$key]['ids'][] = (string) $record['id'];
+        }
+
+        $uploads = [];
+        foreach ($groups as $group) {
+            // The plan may belong to any of the copies — the operator ran it on one
+            // of them — so the bar count is looked for across the whole file, not
+            // just the copy that happens to be first in the list.
+            $bars = null;
+            foreach ($group['ids'] as $id) {
+                $plans = $this->store->listPlans($id, 1);
+                if (isset($plans[0]['summary']['bars_needed'])) {
+                    $bars = (int) $plans[0]['summary']['bars_needed'];
+                    break;
+                }
+            }
+            $uploads[] = self::uploadView($group['record']) + [
+                'bars_needed' => $bars,
+                'copies' => count($group['ids']),
+                'copy_ids' => $group['ids'],
             ];
         }
         return ['uploads' => $uploads];

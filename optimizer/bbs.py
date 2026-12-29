@@ -112,6 +112,11 @@ def _clean(cell: Any) -> str:
     return str(cell).strip()
 
 
+def _fold(value: Any) -> str:
+    """A heading, comparable: case, spacing and punctuation removed."""
+    return re.sub(r"[^a-z0-9]+", " ", _clean(value).lower()).strip()
+
+
 def _normalise_header(text: str) -> str:
     text = _clean(text).lower()
     text = text.replace("ø", " dia ").replace("φ", " dia ")
@@ -219,7 +224,7 @@ def unit_from_header(text: str) -> str | None:
 def _looks_numeric(value: Any) -> bool:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return True
-    text = _clean(value).replace(",", "")
+    text = _clean(value).replace(",", "").replace(" ", "")
     return bool(re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text))
 
 
@@ -867,7 +872,10 @@ def _header_variants(
         # A row with one text cell ("FOOTING F2") is a section title, not the
         # top half of a merged heading: it names the members below, so it is
         # picked up as the table's group label instead.
-        if parent_ok and child_ok and _single_text(rows[index]) == '':
+        if parent_ok and child_ok and _single_text(rows[index]) == '' and not _is_footer(rows[index]):
+            # "SUB TOTAL 28" above "Mark | Dia" is arithmetic under a table, not
+            # the top half of a heading: merging it would invent a column headed
+            # "28" and report the next table as starting on the totals row.
             parents = _forward_fill(cells)
             children = _cell_text(second)
             child_labels = [_clean(c) for c in second]
@@ -1000,7 +1008,7 @@ def footer_label(row: Sequence[Any]) -> str:
         text = _clean(cell)
         if not text:
             continue
-        if FOOTER_PATTERN.match(text):
+        if FOOTER_PATTERN.match(text) and _is_label(text):
             return text[:60]
         checked += 1
         if checked >= 3:
@@ -1008,8 +1016,54 @@ def footer_label(row: Sequence[Any]) -> str:
     return ""
 
 
+def _is_label(text: str) -> bool:
+    """``SUB TOTAL 76`` and ``GRAND TOTAL (ALL FOOTINGS)`` are labels; a sentence
+    that merely starts with the word "Subtotal" is prose, and prose is not
+    arithmetic."""
+    return len(text.split()) <= 6 and len(text) <= 48
+
+
 def _is_footer(row: Sequence[Any]) -> bool:
     return footer_label(row) != ""
+
+
+PROSE_MIN_WORDS = 4
+PROSE_MIN_CHARS = 15
+
+
+def _prose(value: Any) -> str:
+    """The sentence a cell carries when it is commentary, not a measurement.
+
+    ``1) Lengths are not all in the same unit.`` is four words or more of words; a
+    diameter, a cutting length and a count never are. The threshold is on words
+    rather than characters because a heading ("CUTTING LENGTH (MM)") is allowed to
+    be long, and a measurement is never a sentence.
+    """
+    text = _clean(value)
+    if len(text) < PROSE_MIN_CHARS or len(text.split()) < PROSE_MIN_WORDS:
+        return ""
+    if re.search(r"\d", text) and _looks_numeric(text.split()[-1]):
+        return ""  # "SUB TOTAL 76" is arithmetic, not a sentence
+    if not re.search(r"[A-Za-z\u00c0-\u024f]", text):
+        return ""
+    return text
+
+
+def _note_row(row: Sequence[Any], columns: dict[str, int]) -> str:
+    """The sentence in a row that is commentary printed inside a table.
+
+    A legend line sits in the same columns a bar uses — the words under ``Bar dia``
+    are still in the diameter column — so it has to be recognised by what is in the
+    cells. A row with no number in it anywhere, and at least one sentence, is a
+    note: not a bar with three empty fields, and not something to ask the operator
+    to fix.
+    """
+    if any(_looks_numeric(cell) for cell in row):
+        return ""
+    sentence = ""
+    for cell in row:
+        sentence = sentence or _prose(cell)
+    return sentence
 
 
 BLANK_GAP = 3  # consecutive empty rows end a table
@@ -1260,6 +1314,100 @@ def _problem(row: int, field_name: str, code: str, value: Any) -> dict[str, Any]
     }
 
 
+def _table_column_values(
+    rows: Sequence[Sequence[Any]], table: HeaderProposal, column: int
+) -> list[Any]:
+    first = table.row_index + table.span
+    last = table.last_data_row if table.last_data_row else len(rows) - 1
+    values = []
+    for index in range(first, min(len(rows), last + 1)):
+        row = rows[index]
+        if _blank(row) or _is_footer(row):
+            continue
+        if column < len(row) and _clean(row[column]):
+            values.append(row[column])
+    return values
+
+
+def borrow_headings(
+    rows: Sequence[Sequence[Any]], tables: Sequence[HeaderProposal]
+) -> list[dict[str, Any]]:
+    """A repeated header that dropped a heading, repaired from the block above.
+
+    Schedules often repeat their column headings before each block, and the repeat
+    is sometimes short: ``Bar mark | Bar dia | Length`` over rows that still carry
+    a count in the fourth column. The heading is not invented — it is in the same
+    worksheet, in the same column, one block up — but the values below must still
+    agree with it, and the repair is announced rather than silently applied.
+    """
+    evidence_for = {
+        "diameter_mm": _diameter_evidence,
+        "length_mm": _length_evidence,
+        "quantity": _quantity_evidence,
+    }
+    borrowed: list[dict[str, Any]] = []
+    for position, table in enumerate(tables):
+        for name in REQUIRED_FIELDS:
+            column = table.columns.get(name)
+            if column is not None and column < len(table.headers) and _clean(table.headers[column]):
+                continue  # this block has a heading of its own
+            for above in reversed(tables[:position]):
+                candidate = above.columns.get(name)
+                if candidate is None:
+                    continue
+                if column is not None and candidate != column:
+                    continue  # read from a different column: not the same heading
+                if candidate >= len(above.headers) or not _clean(above.headers[candidate]):
+                    continue
+                values = _table_column_values(rows, table, candidate)
+                if evidence_for[name](values) < 1.3:
+                    continue
+                # The two blocks must be the same schedule in the same columns,
+                # otherwise the heading belongs to something else.
+                aligned = sum(
+                    1
+                    for other, other_column in above.columns.items()
+                    if other_column < len(table.headers)
+                    and other != name
+                    and _clean(table.headers[other_column])
+                    and _fold(table.headers[other_column]) == _fold(above.headers[other_column])
+                )
+                if aligned < 2:
+                    continue
+                headers = list(table.headers)
+                while len(headers) <= candidate:
+                    headers.append("")
+                headers[candidate] = above.headers[candidate]
+                table.headers = headers
+                table.columns[name] = candidate
+                table.quality[name] = "assumed"
+                table.confidence[name] = "high"
+                table.evidence[name] = {
+                    "column": candidate,
+                    "evidence": round(evidence_for[name](values), 2),
+                    "confidence": "high",
+                    "match": "assumed",
+                    "samples": [_clean(value)[:24] for value in values[:4]],
+                    "rivals": [],
+                    "alternatives": [],
+                    "contested": False,
+                    "borrowed_from_row": above.row_index + 1,
+                }
+                borrowed.append(
+                    {
+                        "sheet_index": None,
+                        "field": name,
+                        "column": candidate,
+                        "header": headers[candidate],
+                        "header_row": table.row_index + 1,
+                        "from_row": above.row_index + 1,
+                        "samples": table.evidence[name]["samples"],
+                    }
+                )
+                break
+    return borrowed
+
+
 def resolve_columns(proposal: HeaderProposal, override: dict[str, int] | None = None) -> dict[str, int]:
     """Detected columns with any user-supplied override applied on top.
 
@@ -1307,8 +1455,10 @@ def parse_rows(
             continue
         if _is_footer(row):
             continue
+        if _note_row(row, columns):
+            continue  # a legend line printed inside the table, not a bar
         if not _carries_bar(row, columns):
-            continue  # a title or a note inside the table's span, not a bar
+            continue  # a title or a caption inside the table's span, not a bar
 
         def cell(field_name: str) -> Any:
             column = columns.get(field_name)
@@ -1790,6 +1940,15 @@ def parse_file(
     readable: list[HeaderProposal] = []
     incomplete: list[dict[str, Any]] = []
     table_sheet: dict[int, dict[str, Any]] = {}
+    # A repeated header that dropped a heading is repaired from the block above
+    # before anything is judged: the heading is in the same worksheet, in the same
+    # column, and the values below it still have to agree with it.
+    borrowed: list[dict[str, Any]] = []
+    for source in sources:
+        for entry in borrow_headings(source["rows"], source["tables"]):
+            entry["sheet_index"] = source["index"]
+            entry["sheet_name"] = source["name"]
+            borrowed.append(entry)
     for source in sources:
         sheet_read = 0
         for table in source["tables"]:
@@ -1804,6 +1963,7 @@ def parse_file(
                         "sheet_name": source["name"],
                         "header_row": table.row_index + 1,
                         "missing": table_missing,
+                        "has": [name for name in REQUIRED_FIELDS if name in table_columns],
                         "inferred": _inferred_fields(table),
                         "segment": list(table.segment) if table.segment else None,
                     }
@@ -1883,6 +2043,11 @@ def parse_file(
                     sheet=source,
                 )
             )
+        for table in source_readable:
+            skipped.extend(
+                _note_rows(source_rows, table, resolved[id(table)], sheet=source)
+            )
+        skipped.extend(_gap_notes(source_rows, source_readable, sheet=source))
         skipped.extend(
             _summary_rows(
                 source_rows,
@@ -1890,6 +2055,18 @@ def parse_file(
                 sheet=source,
             )
         )
+        # One line per spreadsheet row: a note that also matched a footer label is
+        # arithmetic, and arithmetic is what the summary list is for.
+        seen_rows: set[int] = set()
+        unique: list[dict[str, Any]] = []
+        for entry in skipped:
+            key = int(entry["source_row"])
+            if key in seen_rows:
+                continue
+            seen_rows.add(key)
+            unique.append(entry)
+        skipped = unique
+        skipped.sort(key=lambda entry: (int(entry.get("sheet_index", 0)), int(entry["source_row"])))
 
     parsed.sort(key=lambda row: (row.sheet_index, row.source_row))
     repeats = _cross_sheet_repeats(parsed)
@@ -1931,6 +2108,7 @@ def parse_file(
         questions=questions,
         sheet_repeats=sheet_repeats,
         kept_repeats=kept_repeats,
+        borrowed=borrowed,
     )
 
     return {
@@ -2066,6 +2244,83 @@ def _repeat_payload(repeats: Sequence[Sequence[ParsedRow]]) -> dict[str, Any]:
     }
 
 
+def _note_entry(
+    index: int,
+    row: Sequence[Any],
+    sentence: str,
+    sheet: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """One line of the sheet's own commentary, as the preview lists it."""
+    return {
+        "sheet_index": int((sheet or {}).get("index", 0)),
+        "sheet": str((sheet or {}).get("name", "")),
+        "source_row": index + 1,
+        "reason": "note",
+        "label": sentence[:60],
+        "text": " ".join(str(value) for value in row if _clean(value))[:120],
+        "value": None,
+    }
+
+
+def _note_rows(
+    rows: Sequence[Sequence[Any]],
+    table: HeaderProposal,
+    columns: dict[str, int],
+    sheet: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Legend lines printed inside a table's span, named instead of misread.
+
+    A workbook often explains itself in the middle of the schedule — "1) Lengths
+    are not all in the same unit." Those lines must not become bars with three
+    empty fields, and they must not vanish either: the operator is told which
+    lines were left out and why.
+    """
+    found: list[dict[str, Any]] = []
+    first = table.row_index + table.span
+    last = table.last_data_row if table.last_data_row else len(rows) - 1
+    for index in range(first, min(len(rows), last + 1)):
+        row = rows[index]
+        if _blank(row) or _is_footer(row):
+            continue
+        sentence = _note_row(row, columns)
+        if sentence:
+            found.append(_note_entry(index, row, sentence, sheet))
+    return found
+
+
+def _gap_notes(
+    rows: Sequence[Sequence[Any]],
+    tables: Sequence[HeaderProposal],
+    sheet: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Commentary that sits *between* tables: a legend printed under a block.
+
+    ``_note_rows`` reads the lines inside a table's own span. A legend printed one
+    blank row below the last bar is outside every table, so it needs its own pass —
+    otherwise the same file reports "4 note lines skipped" in one layout and says
+    nothing at all in another, which is exactly the kind of silence this reader is
+    not allowed.
+    """
+    if not tables:
+        return []
+    covered: set[int] = set()
+    first = min(table.row_index for table in tables)
+    for table in tables:
+        last = table.last_data_row if table.last_data_row is not None else table.row_index
+        covered.update(range(table.row_index, last + 1))
+    found: list[dict[str, Any]] = []
+    for index in range(first, len(rows)):
+        if index in covered:
+            continue
+        row = rows[index]
+        if _blank(row) or _is_footer(row):
+            continue
+        sentence = _note_row(row, {})
+        if sentence:
+            found.append(_note_entry(index, row, sentence, sheet))
+    return found
+
+
 def _summary_rows(
     rows: Sequence[Sequence[Any]],
     start: int = 0,
@@ -2182,12 +2437,26 @@ def _column_questions(
             if held is None or severity[str(info["confidence"])] > severity[str(held["confidence"])]:
                 worst[field_name] = info
 
+    def heading_at(column: int) -> str:
+        """A heading for this column from any table on the sheet.
+
+        The block a question came from may be the one that lost its heading; the
+        block above often still has it, and a person answering "which column?"
+        needs the name, not "column B".
+        """
+        for table in readable:
+            if column < len(table.headers) and _clean(table.headers[column]):
+                return table.headers[column]
+        return ""
+
     questions: list[dict[str, Any]] = []
     for field_name in REQUIRED_FIELDS:
         info = worst.get(field_name)
         if info is None or info["confidence"] == "high":
             continue
         conflict = bool(info.get("rivals")) or bool(info.get("contested"))
+        if not info["header"]:
+            info["header"] = heading_at(int(info["column"]))
         held = merged.get(field_name)
         alternatives = []
         for entry in info["alternatives"]:
@@ -2206,7 +2475,12 @@ def _column_questions(
                 "confidence": info["confidence"],
                 "match": info["match"],
                 "column": info["column"],
-                "header": info["header"],
+                "header": info["header"] or heading_at(int(info["column"])),
+                # Whether the heading itself says the field; the sentence the
+                # operator reads depends on it.
+                "heading_known": heading_names_field(
+                    field_name, info["header"] or heading_at(int(info["column"]))
+                ),
                 "samples": info["samples"],
                 # The question in words: the payload should be answerable by a
                 # person reading the JSON, not only by the screen that renders it.
@@ -2228,6 +2502,32 @@ def _column_questions(
             }
         )
     return questions
+
+
+def heading_names_field(field_name: str, header: str) -> bool:
+    """Does this heading say this field, in words the reader knows?
+
+    "Dia (mm)" does; "Col 3" does not; "Bar dia" does. The answer changes the
+    sentence the operator reads: a column read from its values under a heading the
+    reader *did* recognise is a doubt about the values, and saying otherwise would
+    be a false statement about the operator's own sheet.
+    """
+    cell = _normalise_header(header)
+    if not cell:
+        return False
+    for alias in FIELD_ALIASES.get(field_name, ()):
+        normalised = _normalise_header(alias)
+        if not normalised:
+            continue
+        if (
+            cell == normalised
+            or cell.startswith(normalised + " ")
+            or cell.startswith(normalised + "(")
+            or cell.startswith(normalised + " (")
+            or cell.startswith(normalised + "/")
+        ):
+            return True
+    return False
 
 
 def _inferred_fields(table: HeaderProposal) -> list[str]:
@@ -2257,6 +2557,7 @@ def _attention(
     questions: Sequence[dict[str, Any]] = (),
     sheet_repeats: dict[str, Any] | None = None,
     kept_repeats: dict[str, Any] | None = None,
+    borrowed: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -2328,7 +2629,9 @@ def _attention(
                 "severity": "info",
                 "tables": len(tables),
                 "sheets": sheet_count,
-                "rows": sum(max(0, t.last_data_row - t.first_data_row + 1) for t in tables),
+                # Rows actually read, not the span the tables cover: a table's span
+                # includes its subtotals and its notes.
+                "rows": len(rows),
             }
         )
     if incomplete:
@@ -2340,22 +2643,52 @@ def _attention(
                 "tables": list(incomplete),
             }
         )
-    if skipped:
+    if borrowed:
+        attention.append(
+            {
+                "kind": "columns",
+                "code": "columns_borrowed",
+                "severity": "info",
+                "fields": sorted({str(entry["field"]) for entry in borrowed}),
+                "borrowed": list(borrowed)[:6],
+                "rows": len(borrowed),
+            }
+        )
+    summary_lines = [entry for entry in skipped if entry.get("reason") != "note"]
+    note_lines = [entry for entry in skipped if entry.get("reason") == "note"]
+    if summary_lines:
         attention.append(
             {
                 "kind": "skipped",
                 "code": "summary_rows_skipped",
                 "severity": "info",
-                "rows": len(skipped),
-                "details": list(skipped),
+                "rows": len(summary_lines),
+                "details": summary_lines,
             }
         )
+    if note_lines:
+        attention.append(
+            {
+                "kind": "skipped",
+                "code": "note_rows_skipped",
+                "severity": "info",
+                "rows": len(note_lines),
+                "details": note_lines,
+            }
+        )
+    # A heading borrowed from the block above is not a reading of the values, and
+    # it has its own note; saying both would be two stories about one column.
+    borrowed_fields = {str(entry["field"]) for entry in borrowed}
+    # A field with an open question is not decided either: "Columns read from the
+    # values … the diameter came from X" beside "Check the diameter column" is
+    # the preview contradicting its own question.
+    asked = {str(question["field"]) for question in questions}
     guessed = sorted(
         {
             field_name
             for table in tables
             for field_name, quality in table.quality.items()
-            if quality != "exact"
+            if quality != "exact" and field_name not in borrowed_fields and field_name not in asked
         }
     )
     if guessed:

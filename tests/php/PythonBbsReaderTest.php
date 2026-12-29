@@ -161,6 +161,11 @@ return [
         $payload = (new PythonBbsReader($runner))->parse('/tmp/book.xlsx', null, ['quantity' => 2], '', 'mm', 'drop');
 
         Assert::same('Col 3', $payload['columns']['diameter_mm']['header']);
+        // The heading travels with each option: "column E or column F" is not a
+        // question anybody can answer.
+        Assert::same('Qty', $payload['attention'][0]['options'][1]['header']);
+        Assert::same(true, $payload['attention'][0]['options'][0]['chosen']);
+        Assert::same(false, $payload['attention'][0]['options'][1]['chosen']);
         Assert::same('low', $payload['columns']['diameter_mm']['confidence']);
         Assert::same(1, $payload['columns']['diameter_mm']['table_row']);
         Assert::same('confirmed', $payload['columns']['quantity']['match']);
