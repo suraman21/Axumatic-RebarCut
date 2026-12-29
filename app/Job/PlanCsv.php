@@ -40,6 +40,10 @@ final class PlanCsv
         $lines[] = self::row(['Reusable offcut (mm)', (string) (int) ($totals['reusable_offcut_mm'] ?? 0)]);
         $lines[] = self::row(['Scrap (mm)', (string) (int) ($totals['scrap_mm'] ?? 0)]);
         $lines[] = self::row(['Optimality', implode(' / ', is_array($plan['optimality'] ?? null) ? $plan['optimality'] : [])]);
+        $coverage = PlanText::coverageNote($plan);
+        if ($coverage !== '') {
+            $lines[] = self::row(['Coverage', $coverage]);
+        }
         $lines[] = '';
         $lines[] = self::row([
             'Diameter (mm)',

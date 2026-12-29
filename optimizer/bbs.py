@@ -782,8 +782,10 @@ def judge_columns(
         stated = match in ("exact", "prefix")
 
         if stated:
-            # The sheet named the column; the values only have to not contradict it.
-            agreed = _fit_score(field_name, _column_values(rows, start, column)) > 0
+            # The sheet named the column; the values only have to not contradict it
+            # — *its own* values, inside this table. Reading on past the block finds
+            # the next table's text and calls a perfectly good column uncertain.
+            agreed = _fit_score(field_name, values or _column_values(rows, start, column)) > 0
             confidence = "high" if agreed else "medium"
         elif evidence >= CONFIDENCE_HIGH:
             confidence = "high"
@@ -1885,6 +1887,7 @@ def parse_file(
     mapping_override: dict[str, int] | None = None,
     dedupe: str = "ask",
     scan: int = 400,
+    incomplete_answer: str | None = None,
 ) -> dict[str, Any]:
     """Read a workbook into typed rows — every table on every schedule sheet.
 
@@ -1895,9 +1898,15 @@ def parse_file(
     same question being asked again. ``dedupe`` says what to do when the same bar
     appears on two worksheets: ``ask`` (the default — the plan waits for the
     answer), ``drop`` (keep the first copy) or ``keep`` (import every copy).
+    ``incomplete_answer`` is the operator saying, in so many words, that a block
+    the reader could not read may be left out of the plan (``include_rest``).
+    Without that answer the block is a question, not a warning: a plan built over
+    part of a schedule must never look like a plan over all of it.
     """
     if dedupe not in ("ask", "drop", "keep"):
         raise BbsError("bad_dedupe", "dedupe must be ask, drop or keep")
+    if incomplete_answer not in (None, "include_rest"):
+        raise BbsError("bad_incomplete", "incomplete must be include_rest")
 
     limit = scan if sheet_index is None else MAX_ROWS
     sheets = read_sheets(path, row_limit=limit)
@@ -2109,6 +2118,7 @@ def parse_file(
         sheet_repeats=sheet_repeats,
         kept_repeats=kept_repeats,
         borrowed=borrowed,
+        incomplete_answer=incomplete_answer,
     )
 
     return {
@@ -2158,6 +2168,7 @@ def parse_file(
             "mapping": dict(sorted((mapping_override or {}).items())),
             "dedupe": None if dedupe == "ask" else dedupe,
             "length_unit": units["unit"] if unit_answered else None,
+            "incomplete": incomplete_answer,
         },
         "units": units,
         "rows": [row.as_dict() for row in parsed],
@@ -2166,6 +2177,9 @@ def parse_file(
         "stats": {
             "rows": len(parsed),
             "tables": len(readable),
+            # Blocks that were found and could not be read. Anything above zero
+            # means the plan covers part of the workbook, and says so.
+            "blocks_unread": len(incomplete),
             "sheets": len(sources),
             "skipped": len(skipped),
             "clean": sum(1 for row in parsed if not row.problems),
@@ -2174,14 +2188,11 @@ def parse_file(
             "with_problems": sum(1 for row in parsed if row.problems),
             "excluded_rows": sum(1 for row in parsed if row.problems),
             # A question is something a person has to answer before the plan is
-            # built; a warning is something a person has to see. Notes ("2 summary
-            # rows skipped") are neither.
+            # built; a warning is something a person has to see (rows kept out, a
+            # block they agreed to leave out). Notes ("2 summary rows skipped") are
+            # neither.
             "questions": sum(1 for entry in attention if entry.get("question")),
-            "warnings": sum(
-                1
-                for entry in attention
-                if entry.get("severity") == "action" and not entry.get("question")
-            ),
+            "warnings": sum(1 for entry in attention if entry.get("severity") == "warn"),
             # Pieces that can be cut if every believable row is kept; flagged
             # pieces are the ones the operator still has to look at.
             "pieces": sum(row.quantity or 0 for row in parsed if not row.problems),
@@ -2558,6 +2569,7 @@ def _attention(
     sheet_repeats: dict[str, Any] | None = None,
     kept_repeats: dict[str, Any] | None = None,
     borrowed: Sequence[dict[str, Any]] = (),
+    incomplete_answer: str | None = None,
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -2635,12 +2647,35 @@ def _attention(
             }
         )
     if incomplete:
+        # A block that could not be read is a question, not a warning. The rest of
+        # the schedule is plannable — but a plan that quietly leaves 76 pieces out
+        # of a 104-piece workbook is worse than no plan, because it still says
+        # "optimal". So the operator says, once, that the rest may be planned.
+        answered = incomplete_answer == "include_rest"
         attention.append(
             {
                 "kind": "tables",
                 "code": "table_incomplete",
-                "severity": "action",
+                "severity": "warn" if answered else "action",
                 "tables": list(incomplete),
+                "answerable": not answered,
+                **(
+                    {}
+                    if answered
+                    else {
+                        "question": (
+                            "Nothing can be planned from a block that could not be read. "
+                            "Plan the rest of the schedule without it?"
+                        ),
+                        "options": [
+                            {
+                                "value": "include_rest",
+                                "label": "Plan the rest of the schedule",
+                                "sample": "",
+                            }
+                        ],
+                    }
+                ),
             }
         )
     if borrowed:
@@ -2773,6 +2808,13 @@ def main(argv: list[str] | None = None) -> int:
         choices=("ask", "drop", "keep"),
         help="same bar on two worksheets: ask (default), drop the repeat, or keep both",
     )
+    parse_cmd.add_argument(
+        "--incomplete",
+        dest="incomplete",
+        default=None,
+        choices=("include_rest",),
+        help="answer to a block that could not be read: plan the rest without it",
+    )
     parse_cmd.add_argument("--out", default="-")
 
     args = parser.parse_args(argv)
@@ -2789,6 +2831,7 @@ def main(argv: list[str] | None = None) -> int:
             unit_answered=args.length_unit is not None,
             mapping_override=_parse_map(args.mapping),
             dedupe=args.dedupe,
+            incomplete_answer=args.incomplete,
         )
         emit(payload, args.out)
         return 0

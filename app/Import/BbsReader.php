@@ -43,5 +43,6 @@ interface BbsReader
         string $defaultGrade = '',
         ?string $lengthUnit = null,
         ?string $dedupe = null,
+        ?string $incomplete = null,
     ): array;
 }

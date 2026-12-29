@@ -205,29 +205,44 @@ return [
         Assert::same('Read from the values, not the heading “Item”', $diameter['note']);
     },
 
-    'a table with no quantity column is named, not silently dropped' => static function (): void {
+    'a block with no quantity column is a question, because leaving it out is a decision' => static function (): void {
         $payload = fixture('parsed.json');
         $payload['tables_incomplete'] = [
-            ['header_row' => 14, 'missing' => ['quantity'], 'inferred' => []],
+            ['header_row' => 14, 'missing' => ['quantity'], 'has' => ['diameter_mm', 'length_mm'], 'inferred' => []],
         ];
         $payload['attention'] = [[
             'code' => 'table_incomplete',
             'kind' => 'tables',
             'severity' => 'action',
             'tables' => $payload['tables_incomplete'],
+            'question' => 'Nothing can be planned from a block that could not be read. '
+                . 'Plan the rest of the schedule without it?',
+            'options' => [['value' => 'include_rest', 'label' => 'Plan the rest of the schedule']],
         ]];
 
         $preview = (new RowValidator())->review($payload);
         $array = $preview->toArray();
+        $note = $array['notes'][0];
 
-        Assert::same(1, $array['summary']['needs_attention']);
-        Assert::same('table_incomplete', $array['notes'][0]['code']);
-        // A block that could not be read is worth a look, but it must not hold
-        // the plan: only an answerable question does that.
-        Assert::same('warn', $array['notes'][0]['state']);
-        Assert::contains('row 14', $array['notes'][0]['detail']);
-        Assert::contains('quantity', $array['notes'][0]['detail']);
+        Assert::same('table_incomplete', $note['code']);
+        // Blocking: a plan that covers 28 of 104 pieces must not be able to say
+        // "confirmed" without the operator knowing.
+        Assert::same('check', $note['state']);
+        Assert::notNull($preview->openQuestion());
+        Assert::same('include_rest', $note['options'][0]['value']);
+        Assert::contains('row 14', $note['detail']);
+        Assert::contains('quantity', $note['detail']);
+        Assert::contains('diameter, cutting length', $note['detail']);
         Assert::same(104, $preview->importablePieces(), 'the complete table is still imported');
+
+        // Answered, the same payload is a warning: the plan may go ahead and the
+        // record says it covers part of the workbook.
+        $payload['attention'][0]['severity'] = 'warn';
+        $payload['attention'][0]['question'] = '';
+        $answered = (new RowValidator())->review($payload);
+        Assert::same('warn', $answered->toArray()['notes'][0]['state']);
+        Assert::null($answered->openQuestion());
+        Assert::same(1, $answered->summary()['blocks_unread']);
     },
 
     'a contested column is a question with the columns as answers' => static function (): void {

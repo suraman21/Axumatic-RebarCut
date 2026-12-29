@@ -148,6 +148,13 @@ final class CuttingPlanWorkbook
 
         $row = self::diameterTable($sheet, $plan, $totals, 11);
 
+        // A plan built from part of a workbook says so in the workbook too.
+        $coverageNote = PlanText::coverageNote($plan);
+        if ($coverageNote !== '') {
+            self::line($sheet, $row, 'Partial  ' . $coverageNote, ['size' => 9, 'color' => '#B42318', 'wrap' => true], 34);
+            $row++;
+        }
+
         // A missing grade is an assumption about the drawing, not a layout
         // detail: it gets its own line, and only when there is something to say.
         $gradeNote = PlanText::gradeNote($plan);

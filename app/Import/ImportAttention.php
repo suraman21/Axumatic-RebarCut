@@ -382,19 +382,39 @@ final class ImportAttention
                 is_array($table['has'] ?? null) ? $table['has'] : []
             );
             $row = (int) ($table['header_row'] ?? 0);
-            $bits[] = 'the table starting on row ' . $row
+            $bits[] = 'the block starting on row ' . $row
                 . ($missing === [] ? '' : ' has no ' . implode(' or ', $missing) . ' column')
                 . ($has === [] ? '' : ' (it has ' . implode(', ', $has) . ')');
+        }
+
+        // Asked, not warned about. A block that could not be read is left out of
+        // the plan, and a plan that quietly covers 28 of a workbook's 104 pieces
+        // still says "optimal" — so the operator is the one who decides it may be
+        // left out, and the answer travels with the plan.
+        $question = (string) ($item['question'] ?? '');
+        $options = [];
+        foreach (is_array($item['options'] ?? null) ? $item['options'] : [] as $option) {
+            if (!is_array($option) || ($option['value'] ?? '') !== 'include_rest') {
+                continue;
+            }
+            $options[] = [
+                'value' => 'include_rest',
+                'label' => (string) ($option['label'] ?? 'Plan the rest of the schedule'),
+                'sample' => '',
+            ];
         }
 
         return [
             'code' => 'table_incomplete',
             'kind' => 'tables',
-            'state' => 'warn',
-            'title' => self::plural(count($tables), 'table', 'tables') . ' could not be read',
-            'detail' => ($bits === [] ? 'A table on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
-                . ' The complete tables on the sheet were imported; map this one by hand if it '
-                . 'holds bars the plan needs.',
+            'state' => $question === '' ? 'warn' : 'check',
+            'title' => self::plural(count($tables), 'block', 'blocks') . ' could not be read',
+            'detail' => ($bits === [] ? 'A block on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
+                . ($question === ''
+                    ? ' The complete tables on the sheet were imported, as you asked.'
+                    : ' Nothing from it is in the plan, and nothing is guessed at it.'),
+            'question' => $question,
+            'options' => $options,
             'tables' => array_slice($tables, 0, 10),
         ];
     }

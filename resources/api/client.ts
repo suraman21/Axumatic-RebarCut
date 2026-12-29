@@ -347,6 +347,8 @@ export type Preview = {
     mapping: Record<string, number>;
     dedupe: 'drop' | 'keep' | null;
     length_unit: 'mm' | 'cm' | 'm' | null;
+    /** "Plan the rest of the schedule" — an answer to an unread block. */
+    incomplete: 'include_rest' | null;
   };
   rows: PreviewRow[];
   summary: PreviewSummary;
@@ -402,6 +404,8 @@ export type MappingOverride = {
   length_unit?: 'mm' | 'cm' | 'm' | null;
   /** Only send this when a human answered the repeats question. */
   dedupe?: 'drop' | 'keep' | null;
+  /** Only send this when a human said the rest may be planned without an unread block. */
+  incomplete?: 'include_rest' | null;
 };
 
 export async function previewSchedule(uploadId: string, body: MappingOverride): Promise<PreviewResponse> {
@@ -486,6 +490,19 @@ export type PlanSummaryView = {
   answer: string;
   optimality: string[];
   /**
+   * What the plan was built from. `blocks_unread` above zero means the sheet
+   * held a block the reader could not read: the plan covers the pieces that
+   * were read, and says so, because "optimal" over part of a schedule is not
+   * "optimal" over the drawings.
+   */
+  coverage?: {
+    rows: number;
+    flagged_rows: number;
+    blocks_unread: number;
+    tables: number;
+    pieces: number;
+  };
+  /**
    * Three levels, deliberately kept apart: arithmetic can be perfect while the
    * drawing the lengths came from is wrong (docs/ADR/0011).
    */
@@ -511,6 +528,8 @@ export type RunRequest = {
   default_grade?: string;
   length_unit?: 'mm' | 'cm' | 'm';
   dedupe?: 'drop' | 'keep';
+  /** The operator's answer to "may the rest be planned without the unread block?" */
+  incomplete?: 'include_rest';
   stock_len_mm: number;
   kerf_mm: number;
   trim_mm: number;

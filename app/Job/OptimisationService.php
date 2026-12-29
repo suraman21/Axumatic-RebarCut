@@ -176,6 +176,10 @@ final class OptimisationService
             is_string($options['dedupe'] ?? null) && in_array($options['dedupe'], ['drop', 'keep'], true)
                 ? $options['dedupe']
                 : null,
+            // "Plan the rest of the schedule without the block you could not read."
+            // Only an answer; unanswered, the block is still a question and the
+            // plan is refused before it gets this far.
+            ($options['incomplete'] ?? null) === 'include_rest' ? 'include_rest' : null,
         );
 
         return $this->rowValidator->review($payload);

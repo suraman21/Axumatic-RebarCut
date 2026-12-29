@@ -40,6 +40,31 @@ return [
         Assert::same([], PlanText::ungradedDiameters([]));
     },
 
+    'a plan over part of a workbook says so, in one sentence, everywhere' => static function (): void {
+        // Nothing to say about a complete schedule.
+        Assert::same('', PlanText::coverageNote(['coverage' => ['blocks_unread' => 0, 'pieces' => 104]]));
+        Assert::same('', PlanText::coverageNote([]));
+
+        $partial = PlanText::coverageNote(['coverage' => [
+            'blocks_unread' => 1,
+            'pieces' => 28,
+            'rows' => 2,
+            'flagged_rows' => 0,
+            'tables' => 1,
+        ]]);
+
+        // It names what was left out, what was planned, and what "optimal" means
+        // here — the sentence the PDF, the workbook and the CSV all print.
+        Assert::contains('Partial schedule', $partial);
+        Assert::contains('one block', $partial);
+        Assert::contains('28 pieces', $partial);
+        Assert::contains('Optimality applies to those pieces only', $partial);
+
+        $two = PlanText::coverageNote(['coverage' => ['blocks_unread' => 2, 'pieces' => 1, 'flagged_rows' => 0]]);
+        Assert::contains('2 blocks', $two);
+        Assert::contains('1 piece', $two);
+    },
+
     'the warning names the diameters and says why it matters' => static function (): void {
         $plan = ['groups' => [
             ['diameter' => 12, 'grade' => ''],

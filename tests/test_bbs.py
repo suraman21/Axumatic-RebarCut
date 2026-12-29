@@ -676,12 +676,22 @@ class ValueReadingTests(unittest.TestCase):
         self.assertEqual(1, len(result["tables_incomplete"]))
         self.assertEqual(["quantity"], result["tables_incomplete"][0]["missing"])
         self.assertEqual(4, result["tables_incomplete"][0]["header_row"])
-        # A block that cannot be read is a warning to look at, not a question to
-        # answer: the rows of the complete table can still be planned.
-        self.assertEqual(0, result["stats"]["questions"])
-        self.assertEqual(1, result["stats"]["warnings"])
-        codes = [item["code"] for item in result["attention"]]
-        self.assertIn("table_incomplete", codes)
+        # A block that cannot be read is a question, not a warning: planning the
+        # complete table alone produces a plan that looks complete and is not.
+        self.assertEqual(1, result["stats"]["questions"])
+        question = next(entry for entry in result["attention"] if entry.get("question"))
+        self.assertEqual("table_incomplete", question["code"])
+        self.assertEqual(["include_rest"], [option["value"] for option in question["options"]])
+
+        answered = bbs.parse_file(path, incomplete_answer="include_rest")
+        self.assertEqual(0, answered["stats"]["questions"], "the operator said the rest may be planned")
+        self.assertEqual(1, answered["stats"]["rows"])
+        self.assertEqual("include_rest", answered["answers"]["incomplete"])
+        self.assertEqual(1, answered["stats"]["blocks_unread"])
+        # Answered, it is a warning to look at; unanswered, it is the question that
+        # stops the plan.
+        self.assertEqual(0, result["stats"]["warnings"])
+        self.assertEqual(1, answered["stats"]["warnings"])
 
     def test_a_caption_below_the_headings_is_not_a_bar(self) -> None:
         path = self.workbook(
@@ -1167,6 +1177,115 @@ class AdversarialWorkbookTests(unittest.TestCase):
         self.assertEqual("high", answered["columns"][question["field"]]["confidence"])
         self.assertEqual({question["field"]: column}, answered["answers"]["mapping"])
         self.assertEqual(12, answered["stats"]["pieces"])
+
+
+class ReportedWorkbookTests(unittest.TestCase):
+    """The workbook behind the "104 pieces vs 28 pieces" report.
+
+    An operator mapped the columns by hand and got 104 pieces / 23 bars; the
+    automatic import of the same file gave 28 pieces / 7 bars, because the second
+    block repeats its heading with the quantity name lost and was left out
+    altogether. A plan over part of a schedule that still says "optimal" is the
+    defect this file exists to prevent, so the whole schedule has to come through
+    the automatic path — and the plan built from it has to be the manual plan.
+
+    The layout is reproduced from the report (title, two blocks, a repeated short
+    header, two subtotals, the legend lines printed under the table), not taken
+    from the file itself, so the fix generalises.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-reported-")
+        self.path = workbook(
+            {
+                "Workshop Register": [
+                    ["WORKSHOP REGISTER \u00ae"],
+                    ["Axumatic-RebarCut-Messy-Import-Test.xlsx"],
+                    [],
+                    ["Bar mark", "Bar dia", "Length", "Qty"],
+                    ["A-01", "16 mm", "2 435", "16"],
+                    ["A-02", "D-16", "3 035", "12"],
+                    ["SUB TOTAL", None, None, 28],
+                    [],
+                    # the repeated header, with the quantity name lost
+                    ["Bar mark", "Bar dia", "Length"],
+                    ["B-01", "12 mm", "2 350", "64"],
+                    ["B-02", "D-12", "2 950", "12"],
+                    ["SUB TOTAL", None, None, 76],
+                    [],
+                    ["1) Lengths are not all in the same unit."],
+                    ['2) Quantities may contain text such as "pcs".'],
+                    ["3) A repeated header appears before the second block."],
+                    ["Subtotal and grand-total lines are included so the reader must skip them."],
+                ]
+            },
+            os.path.join(self.tmp, "messy.xlsx"),
+        )
+
+    def test_the_whole_schedule_survives_the_automatic_import(self) -> None:
+        payload = bbs.parse_file(self.path)
+
+        # The manual-mapping numbers, from the automatic import.
+        self.assertEqual(4, payload["stats"]["rows"])
+        self.assertEqual(104, payload["stats"]["pieces"])
+        self.assertEqual(261_180, payload["stats"]["total_length_mm"])
+        self.assertEqual(0, payload["stats"]["questions"])
+        self.assertEqual(0, payload["stats"]["blocks_unread"], "no block may be left out of the plan")
+        self.assertEqual(0, payload["stats"]["with_problems"])
+
+        # Ø12: 64 × 2 350 and 12 × 2 950; Ø16: 16 × 2 435 and 12 × 3 035.
+        pieces: dict[int, int] = {}
+        length_mm: dict[int, int] = {}
+        for row in payload["rows"]:
+            diameter = row["diameter_mm"]
+            pieces[diameter] = pieces.get(diameter, 0) + row["quantity"]
+            length_mm[diameter] = length_mm.get(diameter, 0) + row["length_mm"] * row["quantity"]
+        self.assertEqual({12: 76, 16: 28}, pieces)
+        self.assertEqual({12: 185_800, 16: 75_380}, length_mm)
+
+        # The quantity of the second block was not guessed: the heading four rows
+        # above it was used, and the preview says so.
+        self.assertEqual("Qty", payload["columns"]["quantity"]["header"])
+        borrowed = [entry for entry in payload["attention"] if entry["code"] == "columns_borrowed"]
+        self.assertEqual(["quantity"], borrowed[0]["fields"])
+
+        # The legend lines are commentary and are listed as such; the two subtotals
+        # are arithmetic. Neither is a bar and neither is a question.
+        self.assertEqual(
+            [(7, "summary"), (12, "summary"), (14, "note"), (15, "note"), (16, "note"), (17, "note")],
+            [(entry["source_row"], entry["reason"]) for entry in payload["skipped"]],
+        )
+
+    def test_the_plan_from_the_automatic_import_is_the_manual_plan(self) -> None:
+        from optimizer.solver import solve_job
+
+        payload = bbs.parse_file(self.path)
+        lengths: dict[tuple[int, str], dict[int, int]] = {}
+        for row in payload["rows"]:
+            if row["problems"]:
+                continue
+            key = (row["diameter_mm"], row["grade"] or "")
+            bucket = lengths.setdefault(key, {})
+            bucket[row["length_mm"]] = bucket.get(row["length_mm"], 0) + (row["quantity"] or 0)
+
+        groups = [
+            {
+                "diameter": diameter,
+                "grade": grade,
+                "lengths": sorted(bucket),
+                "quantities": [bucket[length] for length in sorted(bucket)],
+            }
+            for (diameter, grade), bucket in sorted(lengths.items())
+        ]
+        result = solve_job(groups, stock_len=12_000, kerf=5, trim=20, min_reusable=1_000)
+
+        # 23 bars: Ø12 16, Ø16 7 — the manual plan, to the bar.
+        self.assertEqual(23, result["totals"]["bars_used"])
+        per_diameter = {group["diameter"]: group["bars_used"] for group in result["groups"]}
+        self.assertEqual({12: 16, 16: 7}, per_diameter)
+        self.assertAlmostEqual(94.63, result["totals"]["utilisation_pct"], places=2)
+        for group in result["groups"]:
+            self.assertEqual("PROVEN_OPTIMAL", group["optimality"])
 
 
 class ChildProcessTests(unittest.TestCase):

@@ -191,7 +191,8 @@ Re-reads the stored workbook. Every field is optional; an empty body `{}` means
   "mapping": { "diameter_mm": 3, "length_mm": 6, "quantity": 5 },
   "default_grade": "B500BWR",
   "length_unit": "m",
-  "dedupe": "drop"
+  "dedupe": "drop",
+  "incomplete": "include_rest"
 }
 ```
 
@@ -209,6 +210,11 @@ Re-reads the stored workbook. Every field is optional; an empty body `{}` means
 * `dedupe` — **an answer, not a default.** Omit it (or send `ask`) and bars that
   read the same on two worksheets are a question; `drop` imports the first copy
   and lists the second as skipped; `keep` counts both and says so.
+* `incomplete` — **an answer, not a default.** When a block on the sheet could
+  not be read, omitting it leaves `table_incomplete` a question (`check`) and the
+  plan is refused; `include_rest` says "plan the rest of the schedule without
+  it", which turns the note into a `warn` and stamps the plan's `coverage` with
+  the block count. Nothing is ever read from that block either way.
 
 Response `200` — the preview plus the updated upload record:
 
@@ -239,7 +245,7 @@ Response `200` — the preview plus the updated upload record:
                     { "sheet": "Footings", "source_row": 13, "reason": "note",
                       "label": "1) Lengths are not all in the same unit.",
                       "text": "1) Lengths are not all in the same unit.", "value": null } ],
-      "answers": { "mapping": {}, "dedupe": null, "length_unit": null },
+      "answers": { "mapping": {}, "dedupe": null, "length_unit": null, "incomplete": null },
       "columns": {
         "diameter_mm": { "column": 0, "header": "Item", "match": "inferred",
                          "confidence": "low", "unit": "", "table_row": 4 },
@@ -316,16 +322,17 @@ Response `200` — the preview plus the updated upload record:
   `duplicate_across_sheets`, `repeats_kept`, `duplicate_rows`,
   `rows_need_attention` (warn), `several_tables`, `columns_interpreted`,
   `columns_borrowed`, `summary_rows_skipped`, `note_rows_skipped`,
-  `table_incomplete` (warn). `open_question` is the first `check` note — the one
+  `table_incomplete` (check until answered, then warn). `open_question` is the first `check` note — the one
   question the screen is waiting for.
 * **A question is answerable from the payload.** `notes[].options[]` carries the
   values to send back (`value`), a label for a person (`label`, e.g. the column
   heading) and `sample` (the numbers that made it a candidate). Answer a column
   question by sending `mapping: { "<field>": <column> }`; answer the repeats
-  question by sending `dedupe`; the unit question by sending `length_unit`.
+  question by sending `dedupe`; the unit question by sending `length_unit`; the
+  unread-block question by sending `incomplete: "include_rest"`.
 * **`answers`** echoes the decisions in force — `mapping`, `dedupe`,
-  `length_unit` — so the next preview and the plan request can carry them instead
-  of asking again. Send it back verbatim.
+  `length_unit`, `incomplete` — so the next preview and the plan request can carry
+  them instead of asking again. Send it back verbatim.
 * `columns[field].match` is `exact`, `prefix`, `assumed`, **`inferred`** — the
   heading did not say what the column is and the **values** did
   ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)) — or
@@ -343,7 +350,13 @@ Response `200` — the preview plus the updated upload record:
   `sheet_name` so a table on the third worksheet is not mistaken for the first.
   `confidence` per required field, and `tables_incomplete[]` names a block the
   reader would not guess at — it has no diameter, cutting length or quantity
-  column of its own — with the sheet it is on; those blocks are left out.
+  column of its own — with the sheet it is on, what it is `missing` and what it
+  `has`. **A block that cannot be read is a question, not a warning**
+  ([ADR-0022](ADR/0022-a-plan-says-what-it-covers.md)): `table_incomplete`
+  arrives as `check` with a `question` and the answer `include_rest`, so a plan
+  over part of a schedule cannot be built — let alone look complete — until a
+  person says the rest may go ahead without it. `stats.blocks_unread` counts
+  them either way.
 * `sheet.sheets[]` is the whole workbook: every worksheet with its `tables`,
   `tables_read` and `rows`, and which one was `selected`. A sheet with no table is
   listed with `tables_read: 0`, not omitted — a workbook that splits its bars over
@@ -398,13 +411,14 @@ There is no queue and no worker (ADR-0002).
 }
 ```
 
-`sheet_index`, `mapping`, `default_grade`, `length_unit`, `dedupe` and
-`accept_source_rows` are optional; omitting them means "as detected" / "the
+`sheet_index`, `mapping`, `default_grade`, `length_unit`, `dedupe`, `incomplete`
+and `accept_source_rows` are optional; omitting them means "as detected" / "the
 sheet it picked" / "every valid row". `length_unit` is the operator's **answer to
-the unit question**, `mapping` the columns they **confirmed**, and `dedupe`
-(`drop` | `keep`) their **answer about bars repeated on two worksheets** — a
-preview echoes all three back in `answers`, so the plan uses exactly what is on
-screen. `accept_source_rows` lets a screen re-run with a subset — the API
+the unit question**, `mapping` the columns they **confirmed**, `dedupe`
+(`drop` | `keep`) their **answer about bars repeated on two worksheets**, and
+`incomplete` (`include_rest`) their **answer about a block that could not be
+read** — a preview echoes all four back in `answers`, so the plan uses exactly
+what is on screen. `accept_source_rows` lets a screen re-run with a subset — the API
 re-reads the workbook, so a wrong mapping can never leak into a plan.
 
 **Any open import question refuses the plan** with **`E2009` (422)**, and the
@@ -443,6 +457,8 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
       "reusable_offcut_mm": 10900,
       "scrap_mm": 2940,
       "answer": "104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used",
+      "coverage": { "rows": 8, "flagged_rows": 0, "blocks_unread": 0,
+                    "tables": 1, "pieces": 104 },
       "optimality": ["PROVEN_OPTIMAL"],
       "verification": { "calculation": "checked", "optimisation": "proven",
                         "engineering_input": "not_checked" },
@@ -476,6 +492,14 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
   }
 }
 ```
+
+`coverage` is what the plan was built from, and it travels to every surface —
+the screen, the PDF, the Excel workbook and the CSV. `blocks_unread` above zero
+means the workbook held a block the reader could not read and a person chose to
+plan the rest anyway ([ADR-0022](ADR/0022-a-plan-says-what-it-covers.md)):
+`optimality` still says `PROVEN_OPTIMAL`, because it is proven *for the pieces in
+the plan*, and `PlanText::coverageNote()` prints the sentence that stops anyone
+reading it as a plan for the whole schedule.
 
 Every number above is recomputed from the cutting list before the plan is
 stored, and the API refuses the plan (`E3004`) when any invariant fails:

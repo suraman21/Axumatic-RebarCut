@@ -103,6 +103,8 @@ export function RunForm({
         // would be refused for a question already answered on the preview.
         mapping: preview.answers?.mapping,
         dedupe: preview.answers?.dedupe ?? undefined,
+        // "Plan the rest of the schedule without the block you could not read."
+        incomplete: preview.answers?.incomplete ?? undefined,
         stock_len_mm: params.stock,
         kerf_mm: params.kerf,
         trim_mm: params.trim,

@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** re-import `Axumatic-RebarCut-Messy-Import-Test.xlsx` on your PC — the legend lines are no longer bars, the borrowed `Qty` heading is said out loud, and the same file is one row in history — then tell me which question the preview still asks that it should have answered itself
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and restart the local app, then run the messy workbook through the **automatic** import again — on this build it reads 104 pieces / 261 180 mm and the plan is 23 bars, and if any block still cannot be read the preview asks before a plan is built instead of planning 28 of 104 pieces
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -214,6 +214,44 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-29 — agent — a plan says what it covers: the 104-piece vs 28-piece report
+
+- **The report:** the same workbook, mapped by hand, gave **104 pieces → 23 bars
+  (Ø12 16, Ø16 7) · 94.6 %**; the automatic import gave **28 pieces → 7 bars
+  (Ø16 only) · 89.7 %**, and both said **"Proven optimal"**. The Ø12 block — two
+  rows, 76 pieces, 185.8 m — was absent from the automatic plan and nothing on the
+  plan said so.
+- **Reproduced, then fixed on the current build.** The workbook's shape is
+  rebuilt in `tests/test_bbs.py::ReportedWorkbookTests` (title, two blocks, the
+  second with its quantity heading lost, two subtotals, the legend lines). The
+  automatic path now reads **4 rows / 104 pieces / 261 180 mm, 0 questions,
+  0 blocks unread**, and running the real optimiser over those rows gives
+  **23 bars, Ø12 16 / Ø16 7, 94.63 %** — the manual plan, to the bar. The Ø12
+  block is recovered by the borrowed heading of ADR-0021 (the `Qty` heading four
+  rows above, same column, values agree), not by a guess.
+- **A block that cannot be read is now a question, not a warning.** Before, it
+  produced a `warn`, the plan was built from the rest and still said "optimal".
+  Now `table_incomplete` arrives with a question and one answer — *"Plan the rest
+  of the schedule without it?"* (`include_rest`) — and `E2009` refuses the plan
+  until it is answered. The answer travels in `answers.incomplete`; nothing is
+  ever read from the block. `stats.blocks_unread` counts them.
+- **The plan records what it covers, and says it everywhere.** `coverage`
+  (rows, flagged rows, tables, pieces, `blocks_unread`) is stored with the plan
+  and returned by the API; the screen shows *"Proven optimal for the pieces read"*
+  and a banner; `PlanText::coverageNote()` writes the same sentence into the PDF,
+  the Excel workbook and the CSV. `optimality` stays `PROVEN_OPTIMAL`, because it
+  is proven — for the pieces that are in the plan.
+- **A stated heading is judged on its own column.** `judge_columns()` compared a
+  named column's values with the next 12 rows of the sheet, so a second block
+  below could turn a good `Length` column "medium" and raise a question about it.
+  It now judges the values inside the table.
+- **Verified:** **92 Python tests** (2 new: the reported workbook, and its plan),
+  **257 PHP tests / 1 827 assertions / 0 failures** (5 new: the answering
+  question, the `--incomplete` flag, the E2009 refusal and the stored coverage,
+  the coverage sentence in `PlanText` and in the CSV), `tsc --noEmit` clean,
+  `npm run build` clean, `check_frontend.py` 0, `check_docs.py` 0. The footing
+  baseline is unchanged (8 rows / 104 pieces / 261 180 mm / 0 questions).
 
 ### 2026-12-28 — agent — the messy workbook: notes are not bars, headings are complete, one file is one row
 

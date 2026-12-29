@@ -136,6 +136,13 @@ export function Plans({
                     <tr key={plan.id}>
                       <td>
                         <strong>{plan.filename}</strong>
+                        {(plan.coverage?.blocks_unread ?? 0) > 0 ? (
+                          // A plan over part of a workbook is marked in the list
+                          // too: "proven" alone would read as "proven for all of it".
+                          <span className="tag tag--warn" style={{ marginLeft: 8 }}>
+                            partial
+                          </span>
+                        ) : null}
                       </td>
                       <td className="num">{qty(plan.stock_len_mm)}</td>
                       <td className="num">{qty(plan.bars_needed)}</td>
