@@ -2665,3 +2665,150 @@ svg {
     content: '';
   }
 }
+
+/* 21. The one flow: where you are, and the one button that moves you ------- */
+/* Four steps, read left to right, one current. Shown on every state of the
+   workspace, because the question the old five-section sidebar answered was
+   "which page is this?" and the question an operator actually has is
+   "where am I in the job?". */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.progress__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted-2);
+  font-size: 0.78rem;
+  font-weight: 560;
+}
+
+.progress__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--canvas-2);
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.progress__label {
+  white-space: nowrap;
+}
+
+.progress__item.is-current {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--ink);
+  box-shadow: 0 0 0 3px rgb(43 76 255 / 8%);
+}
+
+.progress__item.is-current .progress__mark {
+  background: var(--brand);
+  color: #fff;
+}
+
+.progress__item.is-done {
+  color: var(--muted);
+}
+
+.progress__item.is-done .progress__mark {
+  background: var(--success-soft);
+  color: #0a7d6e;
+}
+
+/* The heading of a step: one sentence of what this step is for, and the one
+   action that leaves it. */
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.flow-head h1 {
+  margin: 0 0 4px;
+  font-size: 1.42rem;
+  letter-spacing: -0.02em;
+}
+
+.flow-head p {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.flow-head > :last-child {
+  margin-left: auto;
+}
+
+/* The end of the job: what is left to do (nothing) and where to go next. */
+.flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.flow-actions p {
+  margin: 0;
+}
+
+.flow-actions .row {
+  margin-left: auto;
+}
+
+/* History is closed by default: it is a way back, not the job. */
+.panel--quiet {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.panel__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  cursor: pointer;
+  font-weight: 580;
+  font-size: 0.9rem;
+  color: var(--muted);
+  list-style: none;
+}
+
+.panel__summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel__summary .pill {
+  margin-left: 2px;
+}
+
+.panel--quiet[open] .panel__summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}

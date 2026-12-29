@@ -60,6 +60,24 @@ return [
         Assert::contains('28 pieces', $partial);
         Assert::contains('Optimality applies to those pieces only', $partial);
 
+        // The second half of the same promise, for a file whose totals did not
+        // add up: the sheet's number and the number that was read.
+        $short = PlanText::coverageNote(['coverage' => [
+            'blocks_unread' => 0,
+            'pieces' => 28,
+            'totals_agree' => false,
+            'totals_expected' => ['label' => 'GRAND TOTAL', 'value' => 104.0, 'read' => 28.0, 'source_row' => 18],
+        ]]);
+        Assert::contains('Partial schedule', $short);
+        Assert::contains('the sheet says 104 pieces', $short);
+        Assert::contains('28 pieces could be read', $short);
+        Assert::contains('before ordering steel', $short);
+
+        // Nothing to check, or everything checks: no sentence at all. A sheet that
+        // printed no totals must not read as a sheet that failed them.
+        Assert::same('', PlanText::coverageNote(['coverage' => ['blocks_unread' => 0, 'totals_agree' => true]]));
+        Assert::same('', PlanText::coverageNote(['coverage' => ['blocks_unread' => 0, 'totals_agree' => null]]));
+
         $two = PlanText::coverageNote(['coverage' => ['blocks_unread' => 2, 'pieces' => 1, 'flagged_rows' => 0]]);
         Assert::contains('2 blocks', $two);
         Assert::contains('1 piece', $two);

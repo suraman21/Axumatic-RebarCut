@@ -103,6 +103,9 @@ final class RowValidator
             is_array($payload['skipped'] ?? null) ? array_values($payload['skipped']) : [],
             is_array($payload['tables_incomplete'] ?? null) ? array_values($payload['tables_incomplete']) : [],
             is_array($payload['answers'] ?? null) ? $payload['answers'] : [],
+            // The sheet's own arithmetic travels with the preview so the plan can
+            // be held against it — the one check that sees a row that never was.
+            is_array($payload['totals'] ?? null) ? $payload['totals'] : [],
         );
     }
 

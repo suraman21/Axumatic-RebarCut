@@ -235,4 +235,70 @@ return [
         Assert::null($clean->toArray()['summary']['open_question']);
         Assert::same(0, $clean->toArray()['summary']['needs_attention']);
     },
+
+    'the sheet\'s own total, when it agrees, is said once and quietly' => static function (): void {
+        $notes = ImportAttention::notes([
+            ['kind' => 'totals', 'code' => 'totals_agree', 'severity' => 'info', 'checked' => 3, 'figures' => [
+                ['label' => 'SUB TOTAL', 'value' => 76, 'diameter_mm' => 12, 'state' => 'agree', 'source_row' => 15],
+                ['label' => 'SUB TOTAL', 'value' => 28, 'diameter_mm' => 16, 'state' => 'agree', 'source_row' => 16],
+                ['label' => 'GRAND TOTAL', 'value' => 104, 'diameter_mm' => null, 'state' => 'agree', 'source_row' => 18],
+            ]],
+        ], [], []);
+
+        Assert::same('totals_agree', $notes[0]['code']);
+        Assert::same('ok', $notes[0]['state']);
+        Assert::same('3 totals checked against the sheet', $notes[0]['title']);
+        Assert::same(
+            'The rows in this import add up to the totals the sheet prints: 76 pieces of Ø12, '
+            . '28 pieces of Ø16, 104 pieces. Nothing was dropped on the way in.',
+            $notes[0]['detail']
+        );
+    },
+
+    'a total that does not add up puts both numbers in front of the operator' => static function (): void {
+        // The one defect a row-by-row review cannot see: no row is wrong, a row is
+        // missing. The note carries both sides of the comparison, because "the
+        // totals do not match" without the numbers is a puzzle, not a warning.
+        $notes = ImportAttention::notes([
+            ['kind' => 'totals', 'code' => 'totals_disagree', 'severity' => 'warn', 'figures' => [
+                ['label' => 'GRAND TOTAL', 'value' => 104, 'read' => 28.0, 'source_row' => 18,
+                 'diameter_mm' => null, 'state' => 'disagree'],
+            ]],
+        ], [], []);
+
+        Assert::same('totals_disagree', $notes[0]['code']);
+        Assert::same('totals', $notes[0]['kind']);
+        // A warning, not a question: the plan is still built, and says what it
+        // covers. A 'check' here would refuse every plan over a total the
+        // operator cannot change.
+        Assert::same('warn', $notes[0]['state']);
+        Assert::same('The sheet\'s own total does not match this import', $notes[0]['title']);
+        Assert::contains('GRAND TOTAL (row 18) says 104 pieces, this import holds 28 pieces.', $notes[0]['detail']);
+        Assert::contains('check the workbook before ordering steel', $notes[0]['detail']);
+    },
+
+    'a misspelt heading is described as misspelt, not as a guess at the values' => static function (): void {
+        $notes = ImportAttention::notes([
+            ['kind' => 'columns', 'code' => 'columns_interpreted', 'severity' => 'info',
+             'fields' => ['diameter_mm'], 'inferred' => []],
+        ], [
+            'diameter_mm' => ['column' => 1, 'header' => 'Daimeter', 'match' => 'fuzzy', 'confidence' => 'high'],
+        ], []);
+
+        Assert::same('Misspelt headings understood', $notes[0]['title']);
+        Assert::same(['diameter_mm'], $notes[0]['misspelt']);
+        Assert::contains('“Daimeter” was read as the diameter', $notes[0]['detail']);
+        Assert::contains('a letter or two from the name', $notes[0]['detail']);
+    },
+
+    'a fuzzy heading column that needs a decision says which way it read the word' => static function (): void {
+        $notes = ImportAttention::notes([
+            ['kind' => 'columns', 'code' => 'column_conflict', 'field' => 'diameter_mm', 'column' => 1,
+             'header' => 'Daimeter', 'match' => 'fuzzy', 'confidence' => 'low',
+             'samples' => ['12', '16'], 'rivals' => ['quantity'], 'options' => []],
+        ], ['diameter_mm' => ['column' => 1, 'header' => 'Daimeter', 'match' => 'fuzzy']], []);
+
+        Assert::contains('is a letter or two from the diameter', $notes[0]['detail']);
+        Assert::contains('could also be a quantity', $notes[0]['detail']);
+    },
 ];

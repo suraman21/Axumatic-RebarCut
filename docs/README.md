@@ -35,6 +35,7 @@ creating it.
 | `docs/ADR/NNNN-*.md` | Decision records: context, decision, consequences | Append-only; supersede, never edit history |
 | `docs/hosting-evidence/` | Raw output of the Phase 0 probe, dated | Once per server change |
 | `docs/RESEARCH.md` | Revision 1 background research (market, theory, hosting) | Frozen; superseded for decisions |
+| `docs/RESEARCH-spreadsheet-import.md` | Reading thousands of messy schedules: the libraries evaluated (hedgehog, tidysheet, fuzzytable, messytables, SpreadsheetLLM, …), what was adopted and what was deliberately not | Live; updated when a primitive is adopted or rejected |
 | `docs/benchmarks/` | Machine-readable benchmark results | When benchmarks are re-run |
 
 ### Decision records
@@ -64,6 +65,10 @@ creating it.
 | [0022](ADR/0022-a-plan-says-what-it-covers.md) | A plan says what it covers: a block that cannot be read is a question, not a warning; the answer travels; the plan records `coverage`; "proven optimal" is scoped to the pieces read on screen, in the PDF, the workbook and the CSV; a stated heading is judged on its own column |
 | [0021](ADR/0021-a-sheet-that-explains-itself.md) | A sheet that explains itself: a sentence with no measurement is a note line, not a bar; a totals row is never a heading; a heading lost by a repeated block is taken from the block above and announced; a question is written about the column, in the sheet's words; one file is one row in history |
 | [0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md) | A heading may put words in front of the name: "Required Qty" and "Rebar Dia." are the quantity and the diameter, as whole words and never out of a bar of values, a merged band or a number; a value-only row may not take a table from the heading under it; a sentence about subtotals is a note, not a subtotal |
+| [0024](ADR/0024-a-misspelt-heading-is-still-a-heading.md) | A misspelt heading is still a heading: a `fuzzy` tier below `contains` reads "Quanity", "Daimeter", "Lenght"; a near-tie between two fields leaves the column unmapped and asks; the typo test never runs on a cell with a number in it |
+| [0025](ADR/0025-the-sheets-own-total-is-a-checksum.md) | The sheet's own total is a checksum: counts and lengths are reconciled against the rows read (±0.5 % or ±0.51); weights and prices are `unchecked`, never `disagree`; a mismatch is a warning, not a question, and every export says what the plan covers |
+| [0026](ADR/0026-the-app-recognises-its-own-plan.md) | The app recognises its own plan: a workbook with our `Summary`/`Cutting plan`/`Offcuts` sheets is refused by name (`E1010`) instead of being read as a schedule |
+| [0027](ADR/0027-one-job-one-screen.md) | One job, one screen: five sidebar sections become one flow of four steps with a progress line and one action per state; the dead placeholder pages are deleted; system status moves off the path of the job |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

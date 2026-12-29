@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  fetchPlan,
   listPlans,
   listUploads,
-  type HealthResponse,
   type HealthState,
   type PlanDetail,
   type PlanSummaryView,
@@ -12,43 +12,33 @@ import { engineVerdict, useHealth } from '../lib/useHealth';
 import { isProven, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
-import { Optimisations } from './Optimisations';
-import { Plans } from './Plans';
+import { PlanView } from '../components/PlanView';
+import { RunForm } from '../components/RunForm';
 import { Schedules, type ImportState } from './Schedules';
-import {
-  IconAlert,
-  IconBars,
-  IconCheck,
-  IconClock,
-  IconGrid,
-  IconPlus,
-  IconScissors,
-  IconSettings,
-  IconUpload,
-} from '../components/Icons';
+import { IconAlert, IconBars, IconCheck, IconPlus, IconScissors, IconSettings } from '../components/Icons';
 
-type Section = {
-  path: string;
-  label: string;
-  icon: typeof IconGrid;
-  badge?: string;
-};
+/**
+ * One job, one screen.
+ *
+ * A schedule goes in and a cutting list comes out. Everything the workspace used
+ * to spread over five sections — schedules, optimisations, plans, settings and an
+ * overview full of KPI tiles — was five answers to the question "where am I?",
+ * and none of them answered "what do I do next?". So there is one section now,
+ * one flow of four steps, and one button at the end of each step.
+ *
+ * The old paths still work: they open this flow, because a bookmark to
+ * `/app/plans` means "the plans", and the plans are here.
+ */
+const FLOW_PATHS = ['/app', '/app/uploads', '/app/optimisations', '/app/plans'];
 
-const NAV: Section[] = [
-  { path: '/app', label: 'Overview', icon: IconGrid },
-  { path: '/app/uploads', label: 'Schedules', icon: IconUpload },
-  { path: '/app/optimisations', label: 'Optimisations', icon: IconScissors },
-  { path: '/app/plans', label: 'Cutting plans', icon: IconBars },
-  { path: '/app/settings', label: 'Settings', icon: IconSettings },
-];
+const STEPS = [
+  { key: 'schedule', label: 'Schedule' },
+  { key: 'check', label: 'Check' },
+  { key: 'plan', label: 'Plan' },
+  { key: 'download', label: 'Download' },
+] as const;
 
-const TITLES: Record<string, string> = {
-  '/app': 'Overview',
-  '/app/uploads': 'Schedules',
-  '/app/optimisations': 'Optimisations',
-  '/app/plans': 'Cutting plans',
-  '/app/settings': 'Settings',
-};
+type Stage = 'check' | 'run';
 
 /** Client-side navigation inside the workspace (no full page reloads). */
 function go(path: string): void {
@@ -58,332 +48,82 @@ function go(path: string): void {
   window.scrollTo({ top: 0 });
 }
 
-function NavItem({ item, active }: { item: Section; active: boolean }) {
-  const Icon = item.icon;
+/** Where the operator is, in four words. */
+function Steps({ current }: { current: number }) {
   return (
-    <a
-      className={`nav-item${active ? ' nav-item--active' : ''}`}
-      href={item.path}
-      aria-current={active ? 'page' : undefined}
-      onClick={(event) => {
-        event.preventDefault();
-        go(item.path);
-      }}
-    >
-      <Icon />
-      {item.label}
-      {item.badge ? <span className="nav-item__badge">{item.badge}</span> : null}
-    </a>
+    <ol className="progress" aria-label="Progress">
+      {STEPS.map((step, index) => {
+        const done = index < current;
+        return (
+          <li
+            key={step.key}
+            className={`progress__item${index === current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+            aria-current={index === current ? 'step' : undefined}
+          >
+            <span className="progress__mark" aria-hidden="true">
+              {done ? <IconCheck width={12} height={12} /> : index + 1}
+            </span>
+            <span className="progress__label">{step.label}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
-function healthTone(data: HealthResponse | undefined): 'ok' | 'warn' | 'danger' {
-  if (!data) return 'warn';
-  return data.status === 'ok' ? 'ok' : 'warn';
-}
-
-function Kpi({
-  label,
-  value,
-  hint,
-  suffix,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  suffix?: string;
-}) {
-  return (
-    <div className="kpi">
-      <span className="kpi__label">{label}</span>
-      <span className="kpi__value">
-        {value}
-        {suffix ? <small>{suffix}</small> : null}
-      </span>
-      <span className="kpi__hint">{hint}</span>
-    </div>
-  );
-}
-
-function StatusRows({ state }: { state: HealthState }) {
-  const engine = engineVerdict(state);
-  const data = state.kind === 'ready' ? state.data : undefined;
-  const db = data?.database;
-  const php = data?.app?.php;
-
-  return (
-    <div className="status-list">
-      <div className="status-row">
-        <VerdictIcon tone={engine.tone} />
-        <div>
-          <strong>{engine.label}</strong>
-          <small>{engine.detail}</small>
-        </div>
-        <code>{data?.engine?.python ? `py ${data.engine.python}` : '—'}</code>
-      </div>
-
-      <div className="status-row">
-        <VerdictIcon tone={db ? (db.ok ? 'ok' : 'danger') : state.kind === 'loading' ? 'idle' : 'warn'} />
-        <div>
-          <strong>Database</strong>
-          <small>
-            {db
-              ? db.ok
-                ? `Connected${db.server ? ` · ${db.server}` : ''}`
-                : (db.error ?? 'Connection failed')
-              : state.kind === 'loading'
-                ? 'Checking connection…'
-                : 'Not reported by the API'}
-          </small>
-        </div>
-        <code>{php ? `php ${php}` : '—'}</code>
-      </div>
-
-      <div className="status-row">
-        <VerdictIcon tone={data?.engine?.ortools ? 'ok' : state.kind === 'loading' ? 'idle' : 'warn'} />
-        <div>
-          <strong>OR-Tools</strong>
-          <small>
-            {data?.engine?.ortools
-              ? `${data.engine.ortools} · ${Object.entries(data.engine.solvers ?? {})
-                  .filter(([, available]) => available)
-                  .map(([name]) => name.toUpperCase())
-                  .join(' / ') || 'no solvers'}`
-              : state.kind === 'loading'
-                ? 'Loading…'
-                : 'Not reported'}
-          </small>
-        </div>
-        <code>{data?.engine?.time_budget_s ? `${data.engine.time_budget_s}s budget` : '—'}</code>
-      </div>
-
-      <div className="status-row">
-        <VerdictIcon tone={data ? 'ok' : 'idle'} />
-        <div>
-          <strong>Engine probe executed</strong>
-          <small>
-            {data?.engine?.executed
-              ? 'Yes — the API started Python and imported OR-Tools'
-              : 'No — the API could not run the probe'}
-          </small>
-        </div>
-        <code>{state.kind === 'ready' ? `${state.latencyMs} ms` : '—'}</code>
-      </div>
-    </div>
-  );
-}
-
-function Overview({
-  state,
-  refresh,
-  uploads,
+/** The plans already stored — one line each, and the way back into one. */
+function PastPlans({
   plans,
-  onNew,
-  onOpenPlan,
+  opening,
+  onOpen,
 }: {
-  state: HealthState;
-  refresh: () => void;
-  uploads: UploadRecord[];
   plans: PlanSummaryView[];
-  onNew: () => void;
-  onOpenPlan: (id: string) => void;
+  opening: string | null;
+  onOpen: (id: string) => void;
 }) {
-  const verdict = engineVerdict(state);
-  const data = state.kind === 'ready' ? state.data : undefined;
-  const latest = plans[0];
-
-  const checklist = [
-    { done: Boolean(data?.engine?.ok), label: 'Python engine starts and OR-Tools loads' },
-    { done: Boolean(data?.database?.ok), label: 'MariaDB is reachable and the schema is applied' },
-    { done: uploads.length > 0, label: 'Import a Bar Bending Schedule' },
-    { done: plans.length > 0, label: 'Run the first optimisation' },
-  ];
-
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>Overview</h1>
-          <p>Live state of the engine, your schedules and the plans produced from them.</p>
-        </div>
-        <div className="row">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}>
-            Re-run engine probe
-          </button>
-          <button type="button" className="btn btn--primary btn--sm" onClick={onNew}>
-            <IconPlus width={15} height={15} />
-            New optimisation
-          </button>
-        </div>
-      </div>
-
-      {verdict.tone !== 'ok' ? (
-        <div className="banner banner--warn" role="status">
-          <span className="banner__icon">
-            <IconAlert width={15} height={15} />
-          </span>
-          <div>
-            <strong>{verdict.label}.</strong>
-            <p>{verdict.detail}</p>
-          </div>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}>
-            Retry
-          </button>
-        </div>
-      ) : null}
-
-      <div className="kpis">
-        <Kpi
-          label="Schedules"
-          value={qty(uploads.length)}
-          hint={
-            uploads[0]
-              ? `Latest: ${uploads[0].filename} · ${timestamp(uploads[0].uploaded_at)}`
-              : 'No Bar Bending Schedule imported yet'
-          }
-        />
-        <Kpi
-          label="Optimisations"
-          value={qty(plans.length)}
-          hint={latest ? `Latest used ${qty(latest.stock_len_mm)} mm stock` : 'Runs are stored per schedule'}
-        />
-        <Kpi
-          label="Steel utilisation"
-          value={latest ? pct(latest.utilisation_pct) : '—'}
-          hint={latest ? `${qty(latest.bars_needed)} bars · ${qty(latest.weight_kg)} kg` : 'Reported once a plan exists'}
-        />
-        <Kpi
-          label="Engine"
-          value={data?.engine?.ok ? 'Ready' : state.kind === 'loading' ? '…' : 'Degraded'}
-          hint={
-            data?.engine?.ortools ? `OR-Tools ${data.engine.ortools}` : 'Waiting for the probe result'
-          }
-        />
-      </div>
-
-      <div className="grid-2">
-        <div className="panel">
-          <div className="panel__head">
-            <h2>Recent optimisation runs</h2>
-            <span className="pill" style={{ marginLeft: 'auto' }}>
-              <span className={`pill__dot${plans.length === 0 ? ' pill__dot--idle' : ''}`} /> {qty(plans.length)} total
-            </span>
-          </div>
-          {plans.length === 0 ? (
-            <div className="empty">
-              <span className="empty__icon">
-                <IconScissors width={18} height={18} />
-              </span>
-              <h3>No optimisation has run yet</h3>
-              <p>
-                A run needs a schedule: import a BBS, check the column mapping, then choose stock
-                length, kerf and the reusable-offcut threshold.
-              </p>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={onNew}>
-                Import a schedule
+    <details className="panel panel--quiet">
+      <summary className="panel__summary">
+        <IconBars width={15} height={15} />
+        Past plans
+        <span className="pill">{qty(plans.length)}</span>
+      </summary>
+      <div className="panel__body">
+        {plans.length === 0 ? (
+          <p className="muted small-note">Nothing yet — the first plan you build appears here.</p>
+        ) : (
+          <div className="list">
+            {plans.map((plan) => (
+              <button
+                type="button"
+                className="list__row"
+                key={plan.id}
+                disabled={opening !== null}
+                onClick={() => onOpen(plan.id)}
+              >
+                <span className="list__icon">
+                  {isProven(plan.optimality) ? <IconCheck width={15} height={15} /> : <IconScissors width={15} height={15} />}
+                </span>
+                <span className="list__main">
+                  <strong>{plan.filename}</strong>
+                  <small>
+                    {qty(plan.stock_len_mm)} mm stock · {qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used
+                  </small>
+                </span>
+                <span className="list__meta">
+                  {timestamp(plan.created_at)}
+                  <small>{opening === plan.id ? 'opening…' : 'open'}</small>
+                </span>
               </button>
-            </div>
-          ) : (
-            <div className="panel__body">
-              <div className="list">
-                {plans.slice(0, 5).map((plan) => (
-                  <button type="button" className="list__row" key={plan.id} onClick={() => onOpenPlan(plan.id)}>
-                    <span className="list__icon">
-                      {isProven(plan.optimality) ? <IconCheck width={15} height={15} /> : <IconScissors width={15} height={15} />}
-                    </span>
-                    <span className="list__main">
-                      <strong>{plan.filename}</strong>
-                      <small>
-                        {qty(plan.stock_len_mm)} mm · {qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used
-                      </small>
-                    </span>
-                    <span className="list__meta">
-                      {timestamp(plan.created_at)}
-                      <small>open</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="panel">
-          <div className="panel__head">
-            <h2>System status</h2>
-            <span className="pill" style={{ marginLeft: 'auto' }}>
-              <span
-                className={`pill__dot${healthTone(data) === 'ok' ? '' : healthTone(data) === 'warn' ? ' pill__dot--warn' : ' pill__dot--danger'}`}
-              />
-              {data?.status ?? (state.kind === 'loading' ? 'checking' : 'unknown')}
-            </span>
+            ))}
           </div>
-          <div className="panel__body">
-            <StatusRows state={state} />
-          </div>
-        </div>
+        )}
       </div>
-
-      <div className="grid-2">
-        <div className="panel">
-          <div className="panel__head">
-            <h2>Start here</h2>
-          </div>
-          <div className="panel__body">
-            <div className="checklist">
-              {checklist.map((item) => (
-                <div className={`checklist__item${item.done ? '' : ' is-todo'}`} key={item.label}>
-                  <span className={`checklist__mark${item.done ? '' : ' checklist__mark--todo'}`}>
-                    {item.done ? <IconCheck /> : <IconClock />}
-                  </span>
-                  <span>{item.label}</span>
-                  <span className="mono muted">{item.done ? 'ok' : 'todo'}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="panel">
-          <div className="panel__head">
-            <h2>How a run works</h2>
-          </div>
-          <div className="panel__body">
-            <p className="muted" style={{ fontSize: '0.87rem' }}>
-              PHP writes a job file, starts the Python CLI through <code>proc_open</code> with an
-              argument array, and validates the result JSON before anything is stored. No queue and
-              no worker: the request that asks for a plan is the request that produces it.
-            </p>
-            <div className="status-list">
-              <div className="status-row">
-                <VerdictIcon tone="idle" />
-                <div>
-                  <strong>1 · Group</strong>
-                  <small>Demand grouped by diameter and grade, stock length per group</small>
-                </div>
-              </div>
-              <div className="status-row">
-                <VerdictIcon tone="idle" />
-                <div>
-                  <strong>2 · Solve</strong>
-                  <small>Pattern generation, integer master, repair within the time budget</small>
-                </div>
-              </div>
-              <div className="status-row">
-                <VerdictIcon tone="idle" />
-                <div>
-                  <strong>3 · Verify and store</strong>
-                  <small>Result validated against invariants, then persisted with its label</small>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
+    </details>
   );
 }
 
+/** Read-only view of what the API reports. Reached from the sidebar foot. */
 function Settings({ state }: { state: HealthState }) {
   const data = state.kind === 'ready' ? state.data : undefined;
   const rows: Array<[string, string]> = [
@@ -396,13 +136,29 @@ function Settings({ state }: { state: HealthState }) {
     ['Database DSN', data?.database?.dsn ?? '—'],
     ['Database server', data?.database?.server ?? '—'],
   ];
+  const engine = engineVerdict(state);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Settings</h1>
-          <p>Read-only view of what the API reports. Editing arrives with accounts.</p>
+          <h1>System status</h1>
+          <p>Read-only view of what the API reports. Nothing here changes a plan.</p>
+        </div>
+        <div className="page-head__actions">
+          <a className="btn btn--ghost btn--sm" href="/app">
+            Back to the cutting plan
+          </a>
+        </div>
+      </div>
+
+      <div className={engine.tone === 'ok' ? 'banner banner--ok' : 'banner banner--warn'} role="status">
+        <span className="banner__icon">
+          <VerdictIcon tone={engine.tone} />
+        </span>
+        <div>
+          <strong>{engine.label}</strong>
+          <p>{engine.detail}</p>
         </div>
       </div>
 
@@ -449,14 +205,15 @@ function Settings({ state }: { state: HealthState }) {
 
 export function Workspace({ path }: { path: string }) {
   const { state, refresh } = useHealth();
-  const active = useMemo(() => (TITLES[path] ? path : '/app'), [path]);
-  const title = TITLES[active] ?? 'Overview';
+  const onSettings = path === '/app/settings';
 
   const [imported, setImported] = useState<ImportState | null>(null);
+  const [stage, setStage] = useState<Stage>('check');
   const [plan, setPlan] = useState<PlanDetail | null>(null);
   const [uploads, setUploads] = useState<UploadRecord[]>([]);
   const [plans, setPlans] = useState<PlanSummaryView[]>([]);
-  const [focusPlanId, setFocusPlanId] = useState<string | null>(null);
+  const [openingPlan, setOpeningPlan] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const engineReady = engineVerdict(state).tone === 'ok';
 
@@ -466,7 +223,7 @@ export function Workspace({ path }: { path: string }) {
       setUploads(uploadList.uploads);
       setPlans(planList.plans);
     } catch {
-      // History is a convenience: a failed list must never block the workspace.
+      // History is a convenience: a failed list must never block the flow.
     }
   }, []);
 
@@ -474,16 +231,39 @@ export function Workspace({ path }: { path: string }) {
     void loadHistory();
   }, [loadHistory]);
 
+  // A bookmark to one of the old sections is a bookmark to the job: there is
+  // only one, and this is it.
+  useEffect(() => {
+    if (!onSettings && !FLOW_PATHS.includes(path)) go('/app');
+  }, [onSettings, path]);
+
   function startOver(): void {
     setPlan(null);
     setImported(null);
-    go('/app/uploads');
+    setStage('check');
+    setOpenError(null);
+    go('/app');
   }
 
-  function openPlan(id: string): void {
-    setFocusPlanId(id);
-    go('/app/plans');
+  async function openPlan(id: string): Promise<void> {
+    setOpeningPlan(id);
+    setOpenError(null);
+    try {
+      const detail = await fetchPlan(id);
+      setPlan(detail.plan);
+      setImported(null);
+      setStage('check');
+      go('/app');
+      window.scrollTo({ top: 0 });
+    } catch {
+      setOpenError('That plan could not be opened. It may have been removed.');
+    } finally {
+      setOpeningPlan(null);
+    }
   }
+
+  const current = plan ? 3 : !imported ? 0 : stage === 'check' ? 1 : 2;
+  const title = onSettings ? 'System status' : STEPS[current].label;
 
   return (
     <div className="app">
@@ -500,36 +280,49 @@ export function Workspace({ path }: { path: string }) {
         </a>
 
         <nav className="sidebar__nav" aria-label="Workspace">
-          <span className="sidebar__group">Workspace</span>
-          {NAV.map((item) => (
-            <NavItem key={item.path} item={item} active={item.path === active} />
-          ))}
+          <a
+            className={`nav-item${onSettings ? '' : ' nav-item--active'}`}
+            href="/app"
+            aria-current={onSettings ? undefined : 'page'}
+            onClick={(event) => {
+              event.preventDefault();
+              go('/app');
+            }}
+          >
+            <IconScissors />
+            Cutting plan
+          </a>
         </nav>
 
         <div className="sidebar__foot">
           <StatusChip state={state} onClick={refresh} />
-          <span>
-            {state.kind === 'ready'
-              ? `Probe answered in ${state.latencyMs} ms`
-              : state.kind === 'loading'
-                ? 'Waiting for the probe…'
-                : 'Probe did not answer'}
-          </span>
-          <a className="link" href="/">
-            Product site
+          <a
+            className="link"
+            href="/app/settings"
+            onClick={(event) => {
+              event.preventDefault();
+              go('/app/settings');
+            }}
+          >
+            <IconSettings width={13} height={13} /> System status
           </a>
         </div>
       </aside>
 
       <div className="main">
         <div className="topbar">
-          <span className="topbar__crumb">Workspace</span>
+          <span className="topbar__crumb">Cutting plan</span>
           <span className="muted" aria-hidden="true">
             /
           </span>
           <span className="topbar__title">{title}</span>
           <div className="topbar__actions">
-            <StatusChip state={state} onClick={refresh} />
+            {!onSettings ? (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={startOver}>
+                <IconPlus width={14} height={14} />
+                New schedule
+              </button>
+            ) : null}
             <span className="avatar" aria-hidden="true">
               AR
             </span>
@@ -537,55 +330,97 @@ export function Workspace({ path }: { path: string }) {
         </div>
 
         <main className="content">
-          {active === '/app' ? (
-            <Overview
-              state={state}
-              refresh={refresh}
-              uploads={uploads}
-              plans={plans}
-              onNew={startOver}
-              onOpenPlan={openPlan}
-            />
-          ) : null}
+          {onSettings ? <Settings state={state} /> : null}
 
-          {active === '/app/uploads' ? (
-            <Schedules
-              imported={imported}
-              uploads={uploads}
-              onImported={(next) => {
-                setImported(next);
-                setPlan(null);
-                void loadHistory();
-              }}
-              onContinue={() => go('/app/optimisations')}
-            />
-          ) : null}
+          {!onSettings ? (
+            <>
+              <Steps current={current} />
 
-          {active === '/app/optimisations' ? (
-            <Optimisations
-              imported={imported}
-              plan={plan}
-              engineReady={engineReady}
-              onPlan={(result) => {
-                setPlan(result);
-                void loadHistory();
-                openPlan(result.id);
-              }}
-              onGoSchedules={() => go('/app/uploads')}
-              onRestart={() => setPlan(null)}
-            />
-          ) : null}
+              {openError ? (
+                <div className="banner banner--danger" role="alert">
+                  <span className="banner__icon">
+                    <IconAlert width={15} height={15} />
+                  </span>
+                  <div>
+                    <strong>{openError}</strong>
+                    <p>Pick another plan below, or start a new schedule.</p>
+                  </div>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => void loadHistory()}>
+                    Try again
+                  </button>
+                </div>
+              ) : null}
 
-          {active === '/app/plans' ? (
-            <Plans
-              plans={plans}
-              focusId={focusPlanId}
-              onLoaded={() => void loadHistory()}
-              onGoSchedules={() => go('/app/uploads')}
-            />
-          ) : null}
+              {plan ? (
+                <>
+                  <div className="flow-head">
+                    <div>
+                      <h1>{qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used</h1>
+                      <p className="muted">
+                        {plan.filename} · {qty(plan.stock_len_mm)} mm stock · {timestamp(plan.created_at)}
+                      </p>
+                    </div>
+                  </div>
+                  <PlanView plan={plan} />
+                  <div className="flow-actions">
+                    <p className="muted small-note">The plan is stored — there is nothing left to do here.</p>
+                    <div className="row">
+                      <button type="button" className="btn btn--ghost" onClick={() => { setPlan(null); setStage('run'); }}>
+                        Try another stock length
+                      </button>
+                      <button type="button" className="btn btn--primary" onClick={startOver}>
+                        <IconPlus width={15} height={15} />
+                        New schedule
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : null}
 
-          {active === '/app/settings' ? <Settings state={state} /> : null}
+              {!plan ? (
+                <Schedules
+                  imported={imported}
+                  uploads={uploads}
+                  onImported={(next) => {
+                    setImported(next);
+                    setStage('check');
+                    setPlan(null);
+                    void loadHistory();
+                  }}
+                  onContinue={() => setStage('run')}
+                />
+              ) : null}
+
+              {!plan && imported && imported.preview && stage === 'run' ? (
+                <>
+                  <div className="flow-head">
+                    <div>
+                      <h1>How is the steel bought?</h1>
+                      <p className="muted">
+                        {imported.upload.filename} · {qty(imported.preview.summary.pieces)} pieces of{' '}
+                        {imported.preview.summary.by_diameter.length} diameters, read and checked.
+                      </p>
+                    </div>
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setStage('check')}>
+                      Back to the check
+                    </button>
+                  </div>
+                  <RunForm
+                    upload={imported.upload}
+                    preview={imported.preview}
+                    engineReady={engineReady}
+                    onPlan={(result) => {
+                      setPlan(result);
+                      void loadHistory();
+                      window.scrollTo({ top: 0 });
+                    }}
+                  />
+                </>
+              ) : null}
+
+              <PastPlans plans={plans} opening={openingPlan} onOpen={(id) => void openPlan(id)} />
+            </>
+          ) : null}
         </main>
       </div>
     </div>

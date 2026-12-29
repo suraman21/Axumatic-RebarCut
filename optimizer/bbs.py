@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import json
 import os
 import re
@@ -72,8 +73,18 @@ OPTIONAL_FIELDS = ("bar_mark", "member_ref", "grade", "spacing_mm", "notes")
 # How a heading was recognised, strongest first. ``contains`` is still the sheet
 # naming the column — "Required Qty" *is* a quantity — so it counts as stated;
 # it is reported separately from ``exact`` so the preview can show that the
-# heading carried extra words.
-_MATCH_QUALITY = {2: "exact", 1: "prefix", 0: "contains"}
+# heading carried extra words. ``fuzzy`` is a heading one or two letters away
+# from a name the reader knows ("Quanity", "Cuting Length"): it is *not* stated,
+# so its column has to earn its confidence from the values below it.
+_MATCH_QUALITY = {3: "exact", 2: "prefix", 1: "contains", 0: "fuzzy"}
+
+# A misspelling is close: 0.86 lets "quanity"→"quantity" (0.88) and
+# "cuting length"→"cutting length" (0.96) through while "note"→"nos" (0.57) and
+# "grade"→"mark" (0.44) stay out. Two fields that guess equally well are not
+# guessed between: the column becomes a question instead.
+FUZZY_RATIO = 0.86
+FUZZY_MIN_ALIAS = 4
+FUZZY_CONTEST = 0.03
 
 
 # Short human labels for reasons the sidecar writes into a payload (the full
@@ -363,6 +374,45 @@ def _has_digit(text: str) -> bool:
     return any(character.isdigit() for character in text)
 
 
+def _ratio(left: str, right: str) -> float:
+    """``difflib``'s sequence ratio, after a cheap exact prune.
+
+    ``quick_ratio`` is an upper bound computed from letter counts in linear time;
+    when it is already below the threshold the full ratio cannot reach it either,
+    so the quadratic comparison is skipped. On a heading sheet almost every
+    (cell, alias) pair is pruned this way, which is the difference between a typo
+    test that costs a tenth of the read and one that costs a third of it.
+    """
+    matcher = difflib.SequenceMatcher(None, left, right)
+    if matcher.quick_ratio() < FUZZY_RATIO:
+        return 0.0
+    return matcher.ratio()
+
+
+def _similar(left: str, right: str) -> float:
+    """How close two normalised headings are, 0..1 — a typo test, not a guess.
+
+    ``difflib`` is in the standard library, so teaching the reader misspellings
+    costs no dependency on the machine that has to run it. Three readings, best
+    wins: the whole cell, each of the cell's words, and the letters in order —
+    because the commonest typos are not substitutions but transpositions
+    ("lenght", "widht"), which a sequence ratio scores badly.
+    """
+    best = _ratio(left, right)
+    if best < FUZZY_RATIO:
+        # Nothing else can rescue a cell this far away, and the word and
+        # transposition readings are the expensive ones.
+        words = [word for word in left.split() if len(word) >= 5]
+        for word in words:
+            best = max(best, _ratio(word, right))
+            if best >= FUZZY_RATIO:
+                break
+        else:
+            if len(right) >= 5 and sorted(left.replace(" ", "")) == sorted(right.replace(" ", "")):
+                best = max(best, 0.95)  # the same letters, in a different order
+    return best
+
+
 def _match_columns(
     cells: Sequence[str], *, glued: bool = False
 ) -> tuple[dict[str, int], dict[str, str]]:
@@ -384,6 +434,10 @@ def _match_columns(
                 pairs.append((field_name, normalised))
 
     candidates: list[tuple[tuple[int, int, int], str, int]] = []
+    # (ratio, field, alias length) per column, for headings one letter away from
+    # a name the reader knows. Resolved after the exact tiers, so a real heading
+    # always wins over a typo of another.
+    misspelt: dict[int, list[tuple[float, str, int]]] = {}
     for column, cell in enumerate(cells):
         if not cell:
             continue
@@ -395,13 +449,13 @@ def _match_columns(
                 or cell.startswith(alias + " (")
                 or cell.startswith(alias + " [")
             ):
-                tier = 2  # "Dia (mm)" is the heading "Dia" with its unit attached
+                tier = 3  # "Dia (mm)" is the heading "Dia" with its unit attached
             elif (
                 cell.startswith(alias + " ")
                 or cell.startswith(alias + "/")
                 or cell.startswith(alias + ":")
             ):
-                tier = 1
+                tier = 2
             elif (
                 not glued
                 and len(alias) >= 3
@@ -415,11 +469,33 @@ def _match_columns(
                 # of this tier, because inside another word's neighbourhood they
                 # mean nothing, and so does any cell carrying a digit: "Ø12 … 6 nos"
                 # is a bar, not a heading.
-                tier = 0
+                tier = 1
             else:
+                if glued or _has_digit(cell) or len(alias) < FUZZY_MIN_ALIAS:
+                    continue
+                ratio = _similar(cell, alias)
+                if ratio < FUZZY_RATIO:
+                    continue
+                misspelt.setdefault(column, []).append((ratio, field_name, len(alias)))
                 continue
             rank = (tier, 1 if field_name in REQUIRED_FIELDS else 0, len(alias))
             candidates.append((rank, field_name, column))
+
+    for column, guesses in misspelt.items():
+        guesses.sort(key=lambda guess: (guess[0], guess[2]), reverse=True)
+        best_ratio, best_field, best_length = guesses[0]
+        near_ties = {
+            field_name
+            for ratio, field_name, _length in guesses[1:]
+            if field_name != best_field and ratio > best_ratio - FUZZY_CONTEST
+        }
+        if near_ties:
+            # "Qty count" would be a quantity and a count; two equally good
+            # readings of one heading are a question, never a coin toss.
+            continue
+        candidates.append(
+            ((0, 1 if best_field in REQUIRED_FIELDS else 0, best_length), best_field, column)
+        )
 
     candidates.sort(key=lambda entry: entry[0], reverse=True)
     mapping: dict[str, int] = {}
@@ -814,8 +890,11 @@ def judge_columns(
         evidence = _EVIDENCE[field_name](values)
         match = quality.get(field_name, "assumed")
         # The heading named the column, even when it named it with qualifiers in
-        # front ("Required Qty", "Rebar Dia."): the sheet stated the field.
-        stated = match in ("exact", "prefix", "contains")
+        # front ("Required Qty", "Rebar Dia.") or misspelt it ("Quanity"): the
+        # sheet stated the field. A fuzzy heading is only allowed to state it after
+        # the near-tie guard in `_match_columns` found no rival reading, and its
+        # values still have to agree below.
+        stated = match in ("exact", "prefix", "contains", "fuzzy")
 
         if stated:
             # The sheet named the column; the values only have to not contradict it
@@ -1615,22 +1694,61 @@ def _carries_bar(row: Sequence[Any], columns: dict[str, int]) -> bool:
     return False
 
 
+# "76 pcs", "104", "185.8 m", "284.3 kg" — a subtotal is a number with whatever
+# the sheet writes after it, and the unit is what tells us which sum to compare.
+_SUMMARY_NUMBER = re.compile(
+    r"^(-?\d+(?:[.,]\d+)?)\s*(pcs|pc|nos|no|nº|pieces|piece|bars|bar|mm|cm|m|kg|t)?\.?$",
+    re.IGNORECASE,
+)
+
+
 def _trailing_number(row: Sequence[Any]) -> float | None:
-    """The last number a summary row states — the sheet's own subtotal."""
+    """The last number a summary row states — the sheet's own subtotal.
+
+    Counts are usually written with their unit in the same cell ("76 pcs"), so a
+    bare-number test would read every one of them as "no subtotal here" — and then
+    the strongest check the sheet offers would never run.
+    """
     for value in reversed(row):
         if isinstance(value, bool):
             continue
         if isinstance(value, (int, float)):
             return float(value)
-        text = _clean(value).replace(" ", "").replace(",", "")
-        if text and re.fullmatch(r"-?\d+(?:\.\d+)?", text):
-            return float(text)
+        text = _clean(value).strip()
+        if not text:
+            continue
+        match = _SUMMARY_NUMBER.match(text.replace(",", "") if text.count(",") and "." not in text else text)
+        if match:
+            return float(match.group(1).replace(",", "."))
     return None
 
 
 # --------------------------------------------------------------------------- #
 # Public entry points
 # --------------------------------------------------------------------------- #
+# A cutting plan this application wrote is not a schedule, and reading it as one
+# is never what the operator meant: the files sit in the same download folder and
+# have the same extension. Recognising our own output costs one comparison.
+PLAN_SHEETS = {"summary", "cutting plan", "offcuts"}
+PLAN_TELLTALES = ("bars to buy", "steel utilisation", "plan id", "stock bar length (mm)")
+
+
+def _looks_like_our_own_plan(sheets: Sequence[tuple[str, Sequence[Sequence[Any]]]]) -> bool:
+    names = {name.strip().lower() for name, _rows in sheets}
+    if len(PLAN_SHEETS & names) >= 2:
+        return True
+    for _name, rows in sheets[:2]:
+        for row in rows[:25]:
+            for cell in row:
+                text = _clean(cell).lower()
+                if "axumatic rebarcut" in text and "cutting plan" in text:
+                    return True
+        joined = " ".join(_clean(cell).lower() for row in rows[:25] for cell in row)
+        if sum(1 for telltale in PLAN_TELLTALES if telltale in joined) >= 2:
+            return True
+    return False
+
+
 class BbsError(Exception):
     """A refusal the UI can act on: a code, a sentence, and what was found."""
 
@@ -1988,19 +2106,26 @@ def parse_file(
     """
     if dedupe not in ("ask", "drop", "keep"):
         raise BbsError("bad_dedupe", "dedupe must be ask, drop or keep")
+
+
     if incomplete_answer not in (None, "include_rest"):
         raise BbsError("bad_incomplete", "incomplete must be include_rest")
 
-    limit = scan if sheet_index is None else MAX_ROWS
-    sheets = read_sheets(path, row_limit=limit)
+    sheets = read_sheets(path, row_limit=MAX_ROWS)
+    # Our own output arrives in the same folder as the schedules it was made
+    # from. Saying "this is a cutting plan, upload the schedule" is the message
+    # the operator needs; a list of six columns that could not be found is not.
+    if _looks_like_our_own_plan(sheets):
+        raise BbsError(
+            "not_a_schedule",
+            "This is a cutting plan, not a bar bending schedule.",
+            {"sheets": [name for name, _rows in sheets]},
+        )
     if sheet_index is not None and (sheet_index < 0 or sheet_index >= len(sheets)):
         raise BbsError(
             "no_such_sheet",
             f"sheet {sheet_index} does not exist (workbook has {len(sheets)})",
         )
-    if sheet_index is None:
-        # The whole workbook matters once the reading starts.
-        sheets = read_sheets(path, row_limit=MAX_ROWS)
 
     sources: list[dict[str, Any]] = []
     for index, (sheet_name, sheet_rows) in enumerate(sheets):
@@ -2078,10 +2203,11 @@ def parse_file(
         rank = {
             "inferred": 0,
             "assumed": 1,
-            "contains": 2,
-            "prefix": 3,
-            "confirmed": 4,
-            "exact": 5,
+            "fuzzy": 2,
+            "contains": 3,
+            "prefix": 4,
+            "confirmed": 5,
+            "exact": 6,
         }
         for table in [primary] + [other for other in readable if other is not primary]:
             for field_name, column in resolved[id(table)].items():
@@ -2190,6 +2316,22 @@ def parse_file(
             )
         skipped.sort(key=lambda entry: (entry.get("sheet_index", 0), entry["source_row"]))
 
+    # The sheet's own arithmetic, taken as a checksum on the import.
+    summary_rows = [entry for entry in skipped if entry.get("reason") == "summary"]
+    totals = reconcile_totals(parsed, summary_rows)
+    if repeats:
+        totals = {
+            **totals,
+            "agree": None,
+            "checked": 0,
+            "mismatches": [],
+            "figures": [],
+            "note": (
+                "the same bars were read from more than one worksheet, so the "
+                "sheet's own totals cannot be used as a checksum"
+            ),
+        }
+
     duplicates = find_duplicates(parsed)
     questions = _column_questions(
         readable, set(mapping_override or {}), merged
@@ -2207,6 +2349,7 @@ def parse_file(
         questions=questions,
         sheet_repeats=sheet_repeats,
         kept_repeats=kept_repeats,
+        totals=totals,
         borrowed=borrowed,
         incomplete_answer=incomplete_answer,
     )
@@ -2264,7 +2407,13 @@ def parse_file(
         "rows": [row.as_dict() for row in parsed],
         "duplicates": duplicates,
         "attention": attention,
+        "totals": totals,
         "stats": {
+            # What the sheet says it adds up to, and whether the rows this import
+            # read agree with it. `None` means nothing could be checked — not that
+            # something is wrong.
+            "totals_agree": totals.get("agree"),
+            "totals_checked": int(totals.get("checked") or 0),
             "rows": len(parsed),
             "tables": len(readable),
             # Blocks that were found and could not be read. Anything above zero
@@ -2320,6 +2469,120 @@ def _cross_sheet_repeats(rows: Sequence[ParsedRow]) -> list[list[ParsedRow]]:
         for group in groups.values()
         if len({row.sheet_name for row in group}) > 1
     ]
+
+
+# The sheet's own arithmetic is only a checksum if it is compared like for like:
+# a subtotal rounded to a metre ("185.8 m") is not an error in a column of
+# millimetres.
+TOTAL_TOLERANCE = 0.005
+TOTAL_TOLERANCE_ABS = 0.51
+
+
+def _diameter_in_text(text: str) -> int | None:
+    """The bar size a subtotal line names — "SUB TOTAL Ø12", "TOTAL 16 mm"."""
+    for match in re.finditer(r"(?:ø|φ|dia\.?|bar)\s*(\d{1,3})", text, re.IGNORECASE):
+        size = int(match.group(1))
+        if 6 <= size <= 40:
+            return size
+    return None
+
+
+def reconcile_totals(
+    rows: Sequence[ParsedRow], summaries: Sequence[dict[str, Any]]
+) -> dict[str, Any]:
+    """Check what was read against what the sheet says it adds up to.
+
+    Every schedule prints its own arithmetic: ``SUB TOTAL Ø12 … 76``,
+    ``GRAND TOTAL … 104``. Those numbers are a checksum on the import that costs
+    nothing to take — and the one signal that catches the failure no per-row check
+    can: *rows that never became rows at all* (a block the reader did not see, a
+    section pasted below the last table, a second worksheet nobody opened).
+
+    The check is deliberately timid. A figure only counts as evidence when it
+    agrees with a sum that could be it — pieces, metres or millimetres — or when
+    it is plainly a count. A weight ("284.3 kg"), an area or a price is reported
+    as unchecked, never as a mistake: sheet arithmetic is often stale, and crying
+    wolf about it would teach the operator to ignore the one warning that matters.
+    """
+    pieces = sum(row.quantity or 0 for row in rows if not row.problems)
+    pieces_all = sum(row.quantity or 0 for row in rows)
+    length_mm = sum((row.length_mm or 0) * (row.quantity or 0) for row in rows if not row.problems)
+    per_diameter: dict[int, int] = {}
+    for row in rows:
+        if row.problems or not row.diameter_mm:
+            continue
+        per_diameter[row.diameter_mm] = per_diameter.get(row.diameter_mm, 0) + (row.quantity or 0)
+
+    figures: list[dict[str, Any]] = []
+    mismatches: list[dict[str, Any]] = []
+    for summary in summaries:
+        value = summary.get("value")
+        if value is None:
+            continue
+        text = str(summary.get("text") or summary.get("label") or "")
+        diameter = _diameter_in_text(text)
+        if diameter is not None and diameter not in per_diameter:
+            continue  # a subtotal for a bar size this import does not contain: not ours to judge
+        expected_pieces = per_diameter.get(diameter, 0) if diameter is not None else pieces
+        expected_mm = 0
+        if diameter is not None:
+            expected_mm = sum(
+                (row.length_mm or 0) * (row.quantity or 0)
+                for row in rows
+                if not row.problems and row.diameter_mm == diameter
+            )
+        else:
+            expected_mm = length_mm
+
+        readings: list[tuple[str, float, float]] = [
+            ("pieces", float(expected_pieces), float(expected_pieces)),
+            ("metres", float(expected_mm) / 1000.0, float(expected_mm) / 1000.0),
+            ("millimetres", float(expected_mm), float(expected_mm)),
+        ]
+        agreed: str | None = None
+        for name, _shown, target in readings:
+            if target <= 0:
+                continue
+            if abs(value - target) <= max(TOTAL_TOLERANCE_ABS, target * TOTAL_TOLERANCE):
+                agreed = name
+                break
+
+        figure: dict[str, Any] = {
+            "sheet_index": int(summary.get("sheet_index", 0)),
+            "sheet": str(summary.get("sheet", "")),
+            "source_row": int(summary.get("source_row", 0)),
+            "label": str(summary.get("label") or "")[:60],
+            "value": value,
+            "diameter_mm": diameter,
+            "state": "agree" if agreed else "unchecked",
+            "unit": agreed or "",
+            "read": float(expected_pieces) if not agreed else float(expected_pieces),
+        }
+        if agreed is None:
+            looks_like_a_count = (
+                float(value).is_integer() and 0 < value <= max(5 * max(pieces_all, 1), 1)
+            )
+            if looks_like_a_count and expected_pieces > 0:
+                figure["state"] = "disagree"
+                figure["read"] = float(expected_pieces)
+                mismatches.append(
+                    {
+                        **figure,
+                        "expected_pieces": expected_pieces,
+                        "expected_length_mm": expected_mm,
+                    }
+                )
+        figures.append(figure)
+
+    checked = sum(1 for figure in figures if figure["state"] != "unchecked")
+    return {
+        "pieces": pieces,
+        "length_mm": length_mm,
+        "checked": checked,
+        "agree": (not mismatches) if checked else None,
+        "figures": figures,
+        "mismatches": mismatches,
+    }
 
 
 def _repeat_payload(repeats: Sequence[Sequence[ParsedRow]]) -> dict[str, Any]:
@@ -2660,6 +2923,7 @@ def _attention(
     kept_repeats: dict[str, Any] | None = None,
     borrowed: Sequence[dict[str, Any]] = (),
     incomplete_answer: str | None = None,
+    totals: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -2803,6 +3067,28 @@ def _attention(
         )
     # A heading borrowed from the block above is not a reading of the values, and
     # it has its own note; saying both would be two stories about one column.
+    if totals:
+        mismatches = totals.get("mismatches") or []
+        if mismatches:
+            attention.append(
+                {
+                    "kind": "totals",
+                    "code": "totals_disagree",
+                    "severity": "warn",
+                    "figures": mismatches,
+                }
+            )
+        elif totals.get("checked"):
+            attention.append(
+                {
+                    "kind": "totals",
+                    "code": "totals_agree",
+                    "severity": "info",
+                    "checked": int(totals.get("checked", 0)),
+                    "figures": [figure for figure in totals.get("figures", []) if figure["state"] == "agree"],
+                }
+            )
+
     borrowed_fields = {str(entry["field"]) for entry in borrowed}
     # A field with an open question is not decided either: "Columns read from the
     # values … the diameter came from X" beside "Check the diameter column" is

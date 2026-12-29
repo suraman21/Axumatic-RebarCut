@@ -385,6 +385,47 @@ return [
         Assert::same(1, $stored['coverage']['blocks_unread']);
     },
 
+    'a workbook whose own total does not add up carries the warning into the plan' => static function (): void {
+        // The sheet prints "GRAND TOTAL 104 pcs"; the rows that were read hold 28.
+        // Nothing in the plan is wrong — the optimiser did exactly what it was
+        // asked — but the plan covers a quarter of the schedule, and every surface
+        // that shows it has to say so.
+        $store = test_store();
+        $short = fixture('parsed.json');
+        $short['totals'] = [
+            'agree' => false,
+            'checked' => 1,
+            'figures' => [[
+                'source_row' => 12, 'label' => 'GRAND TOTAL', 'value' => 208.0, 'diameter_mm' => null,
+                'state' => 'disagree', 'unit' => 'pcs', 'read' => 104.0, 'expected_pieces' => 104,
+            ]],
+            'mismatches' => [[
+                'source_row' => 12, 'label' => 'GRAND TOTAL', 'value' => 208.0, 'diameter_mm' => null,
+                'state' => 'disagree', 'unit' => 'pcs', 'read' => 104.0, 'expected_pieces' => 104,
+            ]],
+        ];
+        $short['stats']['totals_agree'] = false;
+        $short['stats']['totals_checked'] = 1;
+
+        $api = api($store, engine_runner(), new \Tests\Support\FakeBbsReader(
+            ['format' => 'xlsx', 'sheets' => []],
+            $short,
+        ));
+        $id = $api->upload(uploaded_schedule('short.xlsx'))['upload']['id'];
+
+        $plan = $api->optimise(['upload_id' => $id])['plan'];
+
+        Assert::same(false, $plan['coverage']['totals_agree']);
+        Assert::same('GRAND TOTAL', $plan['coverage']['totals_expected']['label']);
+        Assert::same(208.0, $plan['coverage']['totals_expected']['value']);
+        Assert::same(104.0, $plan['coverage']['totals_expected']['read']);
+
+        // Stored with the plan, so the PDF, the workbook and the CSV can print it.
+        $stored = $api->plan($plan['id'])['plan'];
+        Assert::same(false, $stored['coverage']['totals_agree']);
+        Assert::contains('the sheet says 208 pieces', \App\Job\PlanText::coverageNote($stored));
+    },
+
     'a plan that does not exist is E1006' => static function (): void {
         $api = api(test_store(), engine_runner());
         $thrown = Assert::throws(static fn () => $api->plan(str_repeat('b', 32)));

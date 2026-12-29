@@ -17,6 +17,7 @@ final class ErrorCatalog
         'E1002' => ['status' => 413, 'message' => 'This file is larger than 10 MB. Split the schedule by structure or storey.'],
         'E1003' => ['status' => 422, 'message' => 'This file could not be opened as a spreadsheet.'],
         'E1004' => ['status' => 422, 'message' => 'Remove the password protection and upload again.'],
+        'E1010' => ['status' => 422, 'message' => 'That is a cutting plan this app wrote, not a bar bending schedule. Upload the schedule it was made from.'],
         'E2001' => ['status' => 422, 'message' => 'Could not find a header row. Choose the row that contains the column titles.'],
         'E2002' => ['status' => 422, 'message' => 'Map at least one length column and one quantity column.'],
         'E2003' => ['status' => 422, 'message' => 'Some rows have errors. Fix them or exclude them to continue.'],

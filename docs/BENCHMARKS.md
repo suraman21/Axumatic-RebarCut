@@ -158,23 +158,32 @@ rows, header on row 3, `Dia (mm)` / `No. of Bars` / `Cutting Length (mm)`, a
 `TOTAL` footer — with 28 distinct cut lengths across three diameters, four bars
 per footing, and a fixed seed so the file is identical on every machine.
 
-| Format | Data rows | CLI wall (a real child process, median of 5) | `parse_file` alone (warm) | Pieces |
+| Format | Data rows | CLI wall (a real child process, median of 3) | `parse_file` alone (warm) | Pieces |
 |---|---|---|---|---|
-| CSV | 500 | 67 ms (63–76) | 11 ms | 6 777 |
-| CSV | 2 000 | **118 ms** (98–157) | 39 ms | 27 722 |
-| CSV | 5 000 | 171 ms (158–202) | 97 ms | 69 414 |
-| CSV | 10 000 | 321 ms (281–361) | 164 ms | 139 519 |
-| XLSX | 500 | 261 ms (235–272) | 42 ms | 6 777 |
-| XLSX | 2 000 | **437 ms** (393–466) | 169 ms | 27 722 |
-| XLSX | 5 000 | 562 ms (555–639) | 377 ms | 69 414 |
-| XLSX | 10 000 | 1 001 ms (947–1 026) | 832 ms | 139 519 |
+| CSV | 500 | 134 ms | 87 ms | 6 777 |
+| CSV | 2 000 | **225 ms** | 152 ms | 27 722 |
+| CSV | 5 000 | 379 ms | 316 ms | 69 414 |
+| CSV | 10 000 | 685 ms | 564 ms | 139 519 |
+| XLSX | 500 | 288 ms | 161 ms | 6 777 |
+| XLSX | 2 000 | **482 ms** | 357 ms | 27 722 |
+| XLSX | 5 000 | 963 ms | 864 ms | 69 414 |
+| XLSX | 10 000 | 1 491 ms | 1 414 ms | 139 519 |
 
 Read that table as follows:
 
-* **A 2 000-row workbook costs about 0.44 s**, of which roughly 0.17 s is the
+* **A 2 000-row workbook costs about 0.48 s**, of which roughly 0.36 s is the
   importer's own work and the rest is `openpyxl` reading the file. Against the
-  60 s wall deadline in `PythonRunner` that is **0.7 %** — the parse is not the
+  60 s wall deadline in `PythonRunner` that is **0.8 %** — the parse is not the
   bottleneck, the solver is.
+* **The importer's own work grew when the reader learned to read more**
+  ([ADR-0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md),
+  [ADR-0024](ADR/0024-a-misspelt-heading-is-still-a-heading.md),
+  [ADR-0025](ADR/0025-the-sheets-own-total-is-a-checksum.md)): the heading tiers
+  score every cell against every alias. Two things keep that honest — the typo
+  test runs a `quick_ratio` bound first and skips the quadratic comparison when
+  the bound is already too low (exact prune, no behaviour change), and the
+  workbook is now read **once**; it used to be read twice when no sheet was
+  named, and the first read was thrown away.
 * **The gap between the two columns is interpreter start plus imports** (~60 ms
   for CSV, ~270 ms for XLSX where `openpyxl` has to load). It is paid on every
   request because there is no resident worker; that is the price of ADR-0002 and
@@ -187,9 +196,9 @@ Read that table as follows:
   first data row for the customer layout), which is what makes a "row 1 847 is
   flagged" message findable in the file. Asserted at 2 000 rows, not just on the
   8-row fixture.
-* **Read the numbers as an order of magnitude.** The figures are medians of five
+* **Read the numbers as an order of magnitude.** The figures are medians of three
   child processes on a shared 2-vCPU sandbox and the spread is real: repeat runs
-  of the same 2 000-row workbook have landed between 294 ms and 506 ms. The
+  of the same 2 000-row workbook have landed between 388 ms and 570 ms. The
   conclusion — about half a second for a two-thousand-row workbook, and no more
   than a couple of seconds at the 20 000-row cap — holds across every run.
 

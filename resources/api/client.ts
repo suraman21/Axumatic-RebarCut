@@ -351,6 +351,24 @@ export type Preview = {
     incomplete: 'include_rest' | null;
   };
   rows: PreviewRow[];
+  /**
+   * The sheet's own arithmetic, held against the rows that were read. Every
+   * figure keeps the row it was printed on, so the warning can point at it.
+   */
+  totals?: {
+    agree: boolean | null;
+    checked: number;
+    figures: {
+      source_row: number;
+      label: string;
+      value: number | null;
+      read: number | null;
+      diameter_mm: number | null;
+      state: 'agree' | 'disagree' | 'unchecked';
+      unit: string;
+    }[];
+    mismatches: unknown[];
+  };
   summary: PreviewSummary;
 };
 
@@ -501,6 +519,13 @@ export type PlanSummaryView = {
     blocks_unread: number;
     tables: number;
     pieces: number;
+    /**
+     * Did the rows add up to the total the sheet prints? `null` is "nothing to
+     * check", `false` is the sheet's own arithmetic disagreeing with the import
+     * (a block that was never read) — never a question, always a warning.
+     */
+    totals_agree?: boolean | null;
+    totals_expected?: { label: string; value: number; read: number; source_row: number } | null;
   };
   /**
    * Three levels, deliberately kept apart: arithmetic can be perfect while the

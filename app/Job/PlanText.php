@@ -95,7 +95,7 @@ final class PlanText
         $coverage = is_array($plan['coverage'] ?? null) ? $plan['coverage'] : [];
         $unread = (int) ($coverage['blocks_unread'] ?? 0);
         if ($unread <= 0) {
-            return '';
+            return self::totalsNote($plan);
         }
         $pieces = (int) ($coverage['pieces'] ?? 0);
         $flagged = (int) ($coverage['flagged_rows'] ?? 0);
@@ -110,6 +110,45 @@ final class PlanText
                 ? number_format($flagged) . ' row' . ($flagged === 1 ? '' : 's') . ' that could be read'
                 : 'the rows that could be read'
         );
+    }
+
+    /**
+     * The sheet's own total, when the rows did not add up to it.
+     *
+     * A plan printed on paper carries this or it carries nothing: the sheet says
+     * 104 pieces, the plan holds 28, and the fitter has to know before the steel
+     * is cut — not because the optimiser was wrong, but because the import was
+     * short of the schedule.
+     */
+    public static function totalsNote(array $plan): string
+    {
+        $coverage = is_array($plan['coverage'] ?? null) ? $plan['coverage'] : [];
+        if (($coverage['totals_agree'] ?? null) !== false) {
+            return '';
+        }
+        $claim = is_array($coverage['totals_expected'] ?? null) ? $coverage['totals_expected'] : [];
+        $claimed = (float) ($claim['value'] ?? 0);
+        $read = (float) ($claim['read'] ?? 0);
+        if ($claimed <= 0) {
+            return 'Partial schedule: the sheet\'s own totals do not match the rows that were read. '
+                . 'Check the workbook before ordering steel against this plan.';
+        }
+
+        return sprintf(
+            'Partial schedule: the sheet says %s, and %s could be read from it. '
+            . 'Optimality applies to the pieces in this plan only — check the workbook before '
+            . 'ordering steel against the whole schedule.',
+            self::count($claimed),
+            self::count($read)
+        );
+    }
+
+    private static function count(float $value): string
+    {
+        $rounded = (int) round($value);
+        $noun = $rounded === 1 ? 'piece' : 'pieces';
+
+        return number_format($rounded) . ' ' . $noun;
     }
 
     /**

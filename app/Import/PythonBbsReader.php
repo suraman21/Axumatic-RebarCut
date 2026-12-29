@@ -182,7 +182,13 @@ final class PythonBbsReader implements BbsReader
             'rows' => $cleanRows,
             'duplicates' => self::duplicates($payload['duplicates'] ?? []),
             'attention' => self::attention($payload['attention'] ?? []),
+            // The sheet's own arithmetic, checked against the rows that were
+            // read. `null` means nothing could be checked, not that something is
+            // wrong — the difference matters on every screen that shows it.
+            'totals' => self::totals($payload['totals'] ?? []),
             'stats' => [
+                'totals_agree' => is_bool($stats['totals_agree'] ?? null) ? $stats['totals_agree'] : null,
+                'totals_checked' => (int) ($stats['totals_checked'] ?? 0),
                 'rows' => (int) ($stats['rows'] ?? count($cleanRows)),
                 'pieces' => (int) ($stats['pieces'] ?? 0),
                 'pieces_flagged' => (int) ($stats['pieces_flagged'] ?? 0),
@@ -195,6 +201,47 @@ final class PythonBbsReader implements BbsReader
         ];
     }
 
+
+    /**
+     * What the sheet says it adds up to, and whether the rows agree.
+     *
+     * Only the three numbers a plan can be checked against survive the
+     * pass-through: how many pieces the sheet claims, how many were read, and
+     * the label of the line that says so.
+     *
+     * @return array<string,mixed>
+     */
+    private static function totals($value): array
+    {
+        if (!is_array($value)) {
+            return ['agree' => null, 'checked' => 0, 'figures' => [], 'mismatches' => []];
+        }
+        $figures = [];
+        foreach (array_slice(is_array($value['figures'] ?? null) ? array_values($value['figures']) : [], 0, 12) as $figure) {
+            if (!is_array($figure)) {
+                continue;
+            }
+            $state = in_array($figure['state'] ?? '', ['agree', 'unchecked', 'disagree'], true)
+                ? (string) $figure['state']
+                : 'unchecked';
+            $figures[] = [
+                'source_row' => (int) ($figure['source_row'] ?? 0),
+                'label' => self::text($figure['label'] ?? '', 60),
+                'value' => is_numeric($figure['value'] ?? null) ? (float) $figure['value'] : null,
+                'diameter_mm' => self::intOrNull($figure['diameter_mm'] ?? null),
+                'state' => $state,
+                'unit' => self::text($figure['unit'] ?? '', 12),
+                'read' => is_numeric($figure['read'] ?? null) ? (float) $figure['read'] : null,
+                'expected_pieces' => (int) ($figure['expected_pieces'] ?? 0),
+            ];
+        }
+        return [
+            'agree' => is_bool($value['agree'] ?? null) ? $value['agree'] : null,
+            'checked' => (int) ($value['checked'] ?? 0),
+            'figures' => $figures,
+            'mismatches' => array_values(array_filter($figures, static fn (array $figure): bool => $figure['state'] === 'disagree')),
+        ];
+    }
 
     /**
      * The unit question is answered by the model, not guessed by the UI: it
@@ -255,7 +302,7 @@ final class PythonBbsReader implements BbsReader
                 'header' => self::text($entry['header'] ?? '', 60),
                 'match' => in_array(
                     $entry['match'] ?? '',
-                    ['exact', 'prefix', 'contains', 'assumed', 'inferred', 'confirmed'],
+                    ['exact', 'prefix', 'contains', 'fuzzy', 'assumed', 'inferred', 'confirmed'],
                     true
                 )
                     ? (string) ($entry['match'] ?? 'assumed')
@@ -745,6 +792,9 @@ final class PythonBbsReader implements BbsReader
             'unreadable_workbook', 'missing_dependency', 'internal' => 'E1003',
             'unsupported_format' => 'E1001',
             'no_header' => 'E2001',
+            // Our own cutting plan, uploaded by mistake: the operator needs the
+            // sentence that says so, not "this file could not be read".
+            'not_a_schedule' => 'E1010',
             'no_sheets', 'no_such_sheet' => 'E1003',
             'missing_columns', 'bad_mapping' => 'E2002',
             default => 'E1003',

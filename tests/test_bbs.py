@@ -1516,6 +1516,188 @@ class HeadingWordingTests(unittest.TestCase):
         )
 
 
+class FuzzyHeadingTests(unittest.TestCase):
+    """A misspelt heading is a heading, not a reason to ask.
+
+    Schedules are typed by hand by people working quickly: "Quanity",
+    "Cuting Length", "Daimeter". Refusing those is refusing the operator's own
+    language. The allowance is bounded at both ends — a heading two letters away
+    is read, two headings that guess equally well are a question, and a cell
+    carrying a number is a bar whatever it spells.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-fuzzy-")
+
+    def read(self, rows: list[list[object]]) -> dict:
+        return bbs.parse_file(make_xlsx(rows, os.path.join(self.tmp, "fuzzy.xlsx"), sheet="BBS"))
+
+    def test_a_misspelt_heading_is_understood(self) -> None:
+        payload = self.read(
+            [
+                ["BAR BENDING SCHEDULE"],
+                ["Bar Mark", "Daimeter", "Cuting Length", "Quanity"],
+                ["A-1", 12, 2350, 64],
+                ["A-2", 16, 3035, 12],
+            ]
+        )
+
+        self.assertEqual(2, payload["stats"]["rows"])
+        self.assertEqual(76, payload["stats"]["pieces"])
+        self.assertEqual(0, payload["stats"]["questions"])
+        self.assertEqual("fuzzy", payload["columns"]["diameter_mm"]["match"])
+        self.assertEqual("fuzzy", payload["columns"]["quantity"]["match"])
+        # "Cuting Length" is a typo in the qualifier, not in the name: the word
+        # "length" is there whole, so it is read as a name with extra words.
+        self.assertEqual("contains", payload["columns"]["length_mm"]["match"])
+        # A misspelling is not a statement: the column earns its confidence from
+        # the values, and here they agree.
+        self.assertEqual("high", payload["columns"]["quantity"]["confidence"])
+
+    def test_the_typo_test_never_invents_a_column(self) -> None:
+        # A sheet of marks under one misspelt heading has no diameter, no length
+        # and no count: the reader refuses instead of reading a schedule out of
+        # whatever the fuzzy test would like the heading to be.
+        with self.assertRaises(bbs.BbsError) as caught:
+            self.read([["Bers"], ["AA-1"], ["AA-2"]])
+
+        self.assertEqual("no_header", caught.exception.code)
+
+    def test_the_numbers_stay_out_of_the_typo_test(self) -> None:
+        # "Ø12 … 6 nos" is one letter from nothing; it is a bar, and a row of
+        # bars must never be read as a heading.
+        payload = self.read(
+            [
+                ["BAR MK", "DIA", "LENGTH OF BAR", "NOS"],
+                ["B1", 12, 2350, 8],
+                ["B2", "Ø12", "3.20 m", "6 nos"],
+            ]
+        )
+
+        self.assertEqual(2, payload["stats"]["rows"])
+        self.assertEqual(14, payload["stats"]["pieces"])
+
+
+class TotalsChecksumTests(unittest.TestCase):
+    """The sheet's own arithmetic is the check that per-row validation cannot do.
+
+    A block the reader never saw is invisible to every row-level rule: there is no
+    bad row, there is a missing one. But the sheet printed its total. Comparing
+    that total with what was read catches the failure the operator is most afraid
+    of, without a single new question.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-totals-")
+
+    def read(self, rows: list[list[object]]) -> dict:
+        return bbs.parse_file(make_xlsx(rows, os.path.join(self.tmp, "totals.xlsx"), sheet="BBS"))
+
+    def test_the_operator_workbook_adds_up(self) -> None:
+        payload = bbs.parse_file(str(MESSY))
+
+        self.assertIs(True, payload["stats"]["totals_agree"])
+        self.assertEqual(3, payload["stats"]["totals_checked"])
+        figures = payload["totals"]["figures"]
+        self.assertEqual([76.0, 28.0, 104.0], [figure["value"] for figure in figures])
+        self.assertEqual(["agree", "agree", "agree"], [figure["state"] for figure in figures])
+        self.assertEqual(["totals_agree"], [entry["code"] for entry in payload["attention"] if entry["kind"] == "totals"])
+
+    def test_a_total_that_does_not_add_up_is_said_out_loud(self) -> None:
+        # The sheet says 104 pieces; only the Ø16 block is readable, so 28 pieces
+        # were imported. Nothing else in the file complains — this is the check
+        # that does.
+        payload = self.read(
+            [
+                ["Bar mark", "Bar dia", "Length", "Qty"],
+                ["A-01", "16 mm", "2 435", "16"],
+                ["A-02", "D-16", "3 035", "12"],
+                ["GRAND TOTAL", None, None, "104 pcs"],
+            ]
+        )
+
+        self.assertEqual(28, payload["stats"]["pieces"])
+        self.assertIs(False, payload["stats"]["totals_agree"])
+        note = [entry for entry in payload["attention"] if entry["code"] == "totals_disagree"][0]
+        self.assertEqual("warn", note["severity"])
+        self.assertEqual(28, note["figures"][0]["expected_pieces"])
+        self.assertEqual(104.0, note["figures"][0]["value"])
+
+    def test_a_weight_is_not_a_wrong_count(self) -> None:
+        # 284.3 kg is the sheet's own weight line. It agrees with nothing that was
+        # read, and it is not a complaint: only counts and lengths are checksums.
+        payload = self.read(
+            [
+                ["Bar mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                ["A-1", 12, 2350, 64],
+                ["SUB TOTAL", None, None, "64"],
+                ["TOTAL WEIGHT", None, None, "284.3"],
+                ["TOTAL SCRAP", None, None, "2940"],
+            ]
+        )
+
+        states = [figure["state"] for figure in payload["totals"]["figures"]]
+        self.assertEqual(["agree", "unchecked", "unchecked"], states)
+        self.assertIs(True, payload["stats"]["totals_agree"])
+
+    def test_a_stale_number_is_not_a_mistake_in_the_import(self) -> None:
+        # A total that is neither a count we could hold nor a length we could sum
+        # (a price, an area, an old revision's figure) is left alone.
+        payload = self.read(
+            [
+                ["Bar mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                ["A-1", 12, 2350, 64],
+                ["TOTAL COST", None, None, "18500.5"],
+            ]
+        )
+
+        self.assertEqual("unchecked", payload["totals"]["figures"][0]["state"])
+        self.assertIsNone(payload["stats"]["totals_agree"])
+
+
+class NotAScheduleTests(unittest.TestCase):
+    """Our own cutting plan is not a schedule, and the reader says so."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-own-plan-")
+
+    def test_the_plan_this_app_writes_is_named_and_refused(self) -> None:
+        path = workbook(
+            {
+                "Summary": [
+                    ["Axumatic RebarCut — cutting plan"],
+                    ["Schedule", "shop.xlsx"],
+                    ["Bars to buy", 23],
+                ],
+                "Cutting plan": [["Bar", "Cut list"], [1, "2 435 + 2 435"]],
+                "Offcuts": [["Length (mm)"], [2220]],
+            },
+            os.path.join(self.tmp, "cutting-plan.xlsx"),
+        )
+
+        with self.assertRaises(bbs.BbsError) as caught:
+            bbs.parse_file(path)
+
+        self.assertEqual("not_a_schedule", caught.exception.code)
+        self.assertEqual(
+            ["Summary", "Cutting plan", "Offcuts"],
+            caught.exception.detail["sheets"],
+        )
+
+    def test_a_schedule_with_the_word_plan_in_its_title_is_still_a_schedule(self) -> None:
+        path = make_xlsx(
+            [
+                ["CUTTING PLAN FOR BLOCK A"],
+                ["Bar mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                ["A-1", 12, 2350, 64],
+            ],
+            os.path.join(self.tmp, "schedule.xlsx"),
+            sheet="BBS",
+        )
+
+        self.assertEqual(64, bbs.parse_file(path)["stats"]["pieces"])
+
+
 class ChildProcessTests(unittest.TestCase):
     """The reader as PHP starts it — a real child process, not `main()` in-process.
 
