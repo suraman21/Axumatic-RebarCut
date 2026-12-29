@@ -676,7 +676,10 @@ class ValueReadingTests(unittest.TestCase):
         self.assertEqual(1, len(result["tables_incomplete"]))
         self.assertEqual(["quantity"], result["tables_incomplete"][0]["missing"])
         self.assertEqual(4, result["tables_incomplete"][0]["header_row"])
-        self.assertEqual(1, result["stats"]["questions"])
+        # A block that cannot be read is a warning to look at, not a question to
+        # answer: the rows of the complete table can still be planned.
+        self.assertEqual(0, result["stats"]["questions"])
+        self.assertEqual(1, result["stats"]["warnings"])
         codes = [item["code"] for item in result["attention"]]
         self.assertIn("table_incomplete", codes)
 
@@ -738,6 +741,260 @@ class ValueReadingTests(unittest.TestCase):
         # is nowhere else either, and nothing is invented.
         self.assertNotEqual(1, columns.get("quantity"))
         self.assertEqual(3, columns["length_mm"])
+
+
+def workbook(sheets: dict[str, list[list[object]]], path: str) -> str:
+    """A workbook with several worksheets, written row by row."""
+    openpyxl = __import__("openpyxl")
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    for name, rows in sheets.items():
+        sheet = book.create_sheet(name)
+        for row in rows:
+            sheet.append(list(row))
+    book.save(path)
+    return path
+
+
+class AdversarialWorkbookTests(unittest.TestCase):
+    """Five workbooks of the kind engineers actually send.
+
+    Every case is checked against the same two promises, because they are the
+    point of the reader and not a property of any one file:
+
+    * nothing reaches a plan from a column the reader was not sure about without
+      a question that says so; and
+    * a row that is missing a required value is counted out loud and left out of
+      the plan, never patched up with a guess.
+
+    The fixtures are built here rather than committed, so a fix generalises
+    instead of tuning the reader to one binary file.
+    """
+
+    REQUIRED = ("diameter_mm", "length_mm", "quantity")
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-adversarial-")
+
+    def read(self, sheets: dict[str, list[list[object]]], **kwargs: object) -> dict:
+        path = workbook(sheets, os.path.join(self.tmp, "book.xlsx"))
+        return bbs.parse_file(path, **kwargs)  # type: ignore[arg-type]
+
+    def assert_nothing_guessed(self, payload: dict, where: str) -> None:
+        """No uncertain column without a question; no question without options."""
+        columns = payload["columns"]
+        asked = {
+            entry["field"]
+            for entry in payload["attention"]
+            if entry.get("kind") == "columns" and entry.get("question")
+        }
+        for field_name in self.REQUIRED:
+            column = columns.get(field_name)
+            if not isinstance(column, dict):
+                continue
+            if column.get("match") == "confirmed":
+                continue
+            if column.get("confidence") != "high":
+                self.assertIn(
+                    field_name,
+                    asked,
+                    f"{where}: {field_name} is {column.get('confidence')} "
+                    f"but nothing asked about it",
+                )
+        for entry in payload["attention"]:
+            if not entry.get("question"):
+                continue
+            self.assertEqual("columns", entry.get("kind"), f"{where}: a non-column question")
+            self.assertEqual(entry.get("severity"), "action", f"{where}: a question that does not block")
+        for entry in payload["attention"]:
+            if entry.get("kind") != "columns" or not entry.get("question"):
+                continue
+            with self.subTest(code=entry.get("code"), field=entry.get("field"), where=where):
+                self.assertTrue(entry.get("question"), "a question has to be a question")
+                self.assertTrue(entry.get("options"), "a question needs answers to pick from")
+                for option in entry["options"]:
+                    self.assertIn("column", option)
+                    self.assertIsInstance(option["column"], int)
+        # Totals never claim more steel than the clean rows hold.
+        stats = payload["stats"]
+        self.assertLessEqual(stats["pieces"], sum(row["quantity"] or 0 for row in payload["rows"]))
+        self.assertEqual(stats["clean"] + stats["with_problems"], stats["rows"])
+
+    # (a) the professional file: headings, units, a subtotal, nothing to ask.
+    def test_a_a_normal_professional_schedule_is_read_without_questions(self) -> None:
+        payload = bbs.parse_file(str(REAL))
+        self.assert_nothing_guessed(payload, "footing schedule")
+        self.assertEqual(8, payload["stats"]["rows"])
+        self.assertEqual(104, payload["stats"]["pieces"])
+        self.assertEqual(261_180, payload["stats"]["total_length_mm"])
+        self.assertEqual(0, payload["stats"]["questions"])
+        self.assertEqual(1, payload["stats"]["sheets"])
+        self.assertEqual(
+            {"diameter_mm": "high", "length_mm": "high", "quantity": "high"},
+            {field: payload["columns"][field]["confidence"] for field in self.REQUIRED},
+        )
+
+    # (b) a contractor's file: shouted title, a units banner, "NOS", a total line.
+    def test_b_a_badly_formatted_file_is_still_read(self) -> None:
+        payload = self.read(
+            {
+                "BBS": [
+                    ["REINFORCEMENT SCHEDULE - BLOCK A"],
+                    ["All dimensions in mm unless noted otherwise"],
+                    [],
+                    ["BAR MK", "DIA", "LENGTH OF BAR", "NOS"],
+                    ["B1", 12, 2350, 8],
+                    [],
+                    ["B2", 16, 2950, 4],
+                    ["B3", "Ø12", "3.20 m", "6 nos"],
+                    ["TOTAL", None, None, None],
+                ]
+            }
+        )
+        self.assert_nothing_guessed(payload, "contractor file")
+        stats = payload["stats"]
+        self.assertEqual(3, stats["rows"])
+        self.assertEqual(18, stats["pieces"])
+        # 8 x 2 350 + 4 x 2 950 + 6 x 3 200
+        self.assertEqual(8 * 2350 + 4 * 2950 + 6 * 3200, stats["total_length_mm"])
+        self.assertEqual(0, stats["questions"])
+        self.assertEqual(1, stats["skipped"])
+        self.assertEqual("summary", payload["skipped"][0]["reason"])
+
+    # (c) three worksheets, two different layouts, one that is not a table.
+    def test_c_every_worksheet_with_a_table_is_read(self) -> None:
+        payload = self.read(
+            {
+                "Footings": [
+                    ["Bar Mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                    ["F1", 12, 2350, 8],
+                    ["F2", 16, 2950, 4],
+                ],
+                "Beams": [
+                    ["BEAM SCHEDULE"],
+                    ["Mark", "Bar dia", "Total length (mm)", "Number"],
+                    ["B1", 20, 4800, 2],
+                ],
+                "Cover": [["Nominal cover: 40 mm"], ["Concrete: C30/37"]],
+            }
+        )
+        self.assert_nothing_guessed(payload, "three sheets")
+        stats = payload["stats"]
+        self.assertEqual(3, stats["rows"])
+        self.assertEqual(2, stats["sheets"])
+        self.assertEqual(2, stats["tables"])
+        self.assertEqual(14, stats["pieces"])
+        self.assertEqual(8 * 2350 + 4 * 2950 + 2 * 4800, stats["total_length_mm"])
+        read_sheets = [sheet["name"] for sheet in payload["sheet"]["sheets"] if sheet["tables_read"]]
+        self.assertEqual(["Footings", "Beams"], read_sheets)
+        self.assertIn(payload["sheet"]["name"], ("Footings", "Beams"))
+
+    # (d) a missing value and a contested heading in the same table.
+    def test_d_missing_and_conflicting_values_are_never_resolved_silently(self) -> None:
+        payload = self.read(
+            {
+                "S": [
+                    ["Bar Mark", "Col 3", "Cutting Length (mm)", "Qty"],
+                    ["A1", 12, 2350, 8],
+                    ["A2", "", 2950, 4],
+                    ["A3", 20, None, 2],
+                    ["A4", 16, 1800, None],
+                ]
+            }
+        )
+        self.assert_nothing_guessed(payload, "missing and conflicting")
+        stats = payload["stats"]
+        self.assertEqual(4, stats["rows"])
+        # Three rows lack a required value; they are counted, named and excluded.
+        self.assertEqual(3, stats["with_problems"])
+        self.assertEqual(1, stats["clean"])
+        self.assertEqual(8, stats["pieces"])
+        self.assertEqual(4 + 2, stats["pieces_flagged"])
+        flagged = {row["source_row"] for row in payload["rows"] if row["problems"]}
+        self.assertEqual({3, 4, 5}, flagged)
+        fields = {problem["field"] for row in payload["rows"] for problem in row["problems"]}
+        self.assertEqual({"diameter_mm", "length_mm", "quantity"}, fields)
+        # The unlabelled column is a question, not an assumption.
+        questions = [entry for entry in payload["attention"] if entry.get("question")]
+        self.assertEqual({"diameter_mm"}, {entry.get("field") for entry in questions})
+        # Missing values are not a question — they are already out of the plan —
+        # but they are never silent either.
+        warnings = [
+            entry
+            for entry in payload["attention"]
+            if entry["severity"] == "action" and not entry.get("question")
+        ]
+        self.assertEqual(["rows_need_attention"], [entry["code"] for entry in warnings])
+        self.assertEqual(3, warnings[0]["rows"])
+
+    # (e) merged cells, a formula, subtotals, blank rows.
+    def test_e_merged_cells_formulas_and_subtotals_do_not_become_bars(self) -> None:
+        openpyxl = __import__("openpyxl")
+        path = os.path.join(self.tmp, "messy.xlsx")
+        book = openpyxl.Workbook()
+        sheet = book.active
+        sheet.title = "Schedule"
+        for row in [
+            ["REINFORCEMENT BAR BENDING SCHEDULE", None, None, None],
+            [None, None, None, None],
+            ["Member", "Bar Mark", "Dia (mm)", "Length (mm)", "Qty"],
+            ["Footing F1", "A1", 12, 2350, 8],
+            [
+                "Footing F1",
+                "A2",
+                16,
+                "=2*1450+50",
+                4,
+            ],
+            [None, None, None, None, None],
+            ["SUB TOTAL", None, None, None, "=SUM(E4:E5)"],
+            ["Column C1", "B1", 20, 4800, 2],
+        ]:
+            sheet.append(row)
+        sheet.merge_cells("A1:E1")
+        book.save(path)
+
+        payload = bbs.parse_file(path)
+        self.assert_nothing_guessed(payload, "merged and formulaic")
+        stats = payload["stats"]
+        # A1, the formula row and B1 are bars; the subtotal is not.
+        self.assertEqual(3, stats["rows"])
+        self.assertEqual(1, stats["skipped"])
+        self.assertEqual("summary", payload["skipped"][0]["reason"])
+        # The formula has no cached value, so its row is flagged rather than
+        # guessed at — and the other two rows still make a plan.
+        formula = next(row for row in payload["rows"] if row["bar_mark"] == "A2")
+        self.assertIn("length_mm", {problem["field"] for problem in formula["problems"]})
+        self.assertEqual(8 + 2, stats["pieces"])
+        self.assertEqual(1, stats["with_problems"])
+        self.assertEqual(4, stats["pieces_flagged"])
+
+    # The same book read twice with an answer must stop asking and use the answer.
+    def test_answering_a_question_removes_it_and_is_carried_forward(self) -> None:
+        sheets = {
+            "S": [
+                ["Bar Mark", "Col 3", "Cutting Length (mm)", "Qty"],
+                ["A1", 12, 2350, 8],
+                ["A2", 16, 2950, 4],
+            ]
+        }
+        path = workbook(sheets, os.path.join(self.tmp, "ask.xlsx"))
+        first = bbs.parse_file(path)
+        self.assertTrue(first["stats"]["questions"] >= 1)
+        self.assertEqual({}, first["answers"]["mapping"])
+        question = next(
+            entry
+            for entry in first["attention"]
+            if entry.get("kind") == "columns" and entry.get("question")
+        )
+        column = question["options"][0]["column"]
+
+        answered = bbs.parse_file(path, mapping_override={question["field"]: column})
+        self.assertEqual(0, answered["stats"]["questions"])
+        self.assertEqual("confirmed", answered["columns"][question["field"]]["match"])
+        self.assertEqual("high", answered["columns"][question["field"]]["confidence"])
+        self.assertEqual({question["field"]: column}, answered["answers"]["mapping"])
+        self.assertEqual(12, answered["stats"]["pieces"])
 
 
 class ChildProcessTests(unittest.TestCase):

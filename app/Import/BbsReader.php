@@ -42,5 +42,6 @@ interface BbsReader
         array $mapping = [],
         string $defaultGrade = '',
         ?string $lengthUnit = null,
+        ?string $dedupe = null,
     ): array;
 }

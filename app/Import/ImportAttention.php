@@ -81,7 +81,11 @@ final class ImportAttention
             if (is_array($column)) {
                 $state = 'confirmed';
                 $note = 'Read from “' . (string) ($column['header'] ?? '') . '”';
-                if (($column['match'] ?? 'exact') === 'inferred') {
+                if (($column['match'] ?? 'exact') === 'confirmed') {
+                    $state = 'confirmed';
+                    $note = 'You confirmed “' . (string) ($column['header'] ?? '') . '” as the '
+                        . strtolower($label);
+                } elseif (($column['match'] ?? 'exact') === 'inferred') {
                     $state = 'interpreted';
                     $note = 'Read from the values, not the heading “' . (string) ($column['header'] ?? '') . '”';
                 } elseif (($column['match'] ?? 'exact') !== 'exact') {
@@ -91,7 +95,11 @@ final class ImportAttention
                 if ($field === 'length_mm' || $field === 'spacing_mm') {
                     $unit = (string) ($column['unit'] ?? '');
                 }
+                // How sure the reader is, kept separate from what it did about
+                // it: a confirmed column is still worth a confidence chip.
+                $confidence = (string) ($column['confidence'] ?? 'high');
             }
+            $confidence = $confidence ?? 'high';
             if (isset($checking[$field])) {
                 $state = 'check';
                 $note = $checking[$field];
@@ -101,6 +109,7 @@ final class ImportAttention
                 'label' => $label,
                 'header' => is_array($column) ? (string) ($column['header'] ?? '') : '',
                 'state' => $state,
+                'confidence' => $confidence,
                 'note' => $note,
                 'unit' => $field === 'length_mm' ? (string) ($units['unit'] ?? $unit) : $unit,
             ];
@@ -125,6 +134,7 @@ final class ImportAttention
             'rows_need_attention' => [
                 'code' => 'rows_need_attention',
                 'kind' => 'rows',
+                'state' => 'warn',
                 'title' => self::plural((int) ($item['rows'] ?? 0), 'row needs', 'rows need') . ' attention',
                 'detail' => 'They stay in the preview with the reason against them, and they are '
                     . 'left out of the plan until they are fixed.',
@@ -133,14 +143,23 @@ final class ImportAttention
             'several_tables' => [
                 'code' => 'several_tables',
                 'kind' => 'tables',
-                'title' => self::plural((int) ($item['tables'] ?? 0), 'table', 'tables') . ' found on this worksheet',
+                'title' => self::plural((int) ($item['tables'] ?? 0), 'table', 'tables')
+                    . ((int) ($item['sheets'] ?? 1) > 1 ? ' found in this workbook' : ' found on this worksheet'),
                 'detail' => self::plural((int) ($item['rows'] ?? 0), 'row', 'rows')
-                    . ' were read from all of them — a schedule is often split by structure.',
+                    . ' were read from all of them'
+                    . ((int) ($item['sheets'] ?? 1) > 1
+                        ? ' (across ' . self::plural((int) $item['sheets'], 'worksheet', 'worksheets') . ')'
+                        : '')
+                    . ' — a schedule is often split by structure.',
                 'state' => 'ok',
             ],
             'columns_interpreted' => self::interpretedNote($item, $columns),
             'summary_rows_skipped' => self::skippedNote($item),
             'table_incomplete' => self::incompleteNote($item),
+            'column_uncertain' => self::columnNote($item),
+            'column_conflict' => self::columnNote($item),
+            'duplicate_across_sheets' => self::sheetRepeatNote($item),
+            'repeats_kept' => self::sheetRepeatNote($item),
             default => null,
         };
     }
@@ -164,6 +183,7 @@ final class ImportAttention
         foreach (['m', 'mm', 'cm'] as $unit) {
             $mm = (int) ($readings[$unit] ?? 0);
             $options[] = [
+                'value' => $unit,
                 'unit' => $unit,
                 'label' => self::UNIT_LABEL[$unit],
                 'sample' => $raw === '' ? '' : $raw . ' ' . $unit . ' = ' . self::mm($mm),
@@ -345,13 +365,200 @@ final class ImportAttention
         return [
             'code' => 'table_incomplete',
             'kind' => 'tables',
-            'state' => 'check',
+            'state' => 'warn',
             'title' => self::plural(count($tables), 'table', 'tables') . ' could not be read',
             'detail' => ($bits === [] ? 'A table on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
                 . ' The complete tables on the sheet were imported; map this one by hand if it '
                 . 'holds bars the plan needs.',
             'tables' => array_slice($tables, 0, 10),
         ];
+    }
+
+    /**
+     * "Is "Col 3" the diameter?" — the question that stops a guess from becoming
+     * steel. Options are the columns that would also serve the field, labelled
+     * with the values that made them candidates.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function columnNote(array $item): array
+    {
+        $field = (string) ($item['field'] ?? '');
+        $label = strtolower(self::FIELD_LABELS[$field] ?? $field);
+        $noun = self::VALUE_NOUNS[$field] ?? $label;
+        $header = (string) ($item['header'] ?? '');
+        $samples = array_map('strval', is_array($item['samples'] ?? null) ? $item['samples'] : []);
+        $rivals = is_array($item['rivals'] ?? null) ? $item['rivals'] : [];
+
+        $options = [];
+        $candidates = is_array($item['candidates'] ?? null) ? $item['candidates'] : [];
+        // The reader lists the columns that would do, the chosen one first; this
+        // only labels them for a person, so the payload stays the one source of
+        // truth for what the question is offering.
+        foreach (is_array($item['options'] ?? null) ? $item['options'] : [] as $option) {
+            if (!is_array($option)) {
+                continue;
+            }
+            $column = (int) ($option['column'] ?? 0);
+            $options[] = [
+                'value' => (string) $column,
+                'label' => self::columnLabel((string) ($option['header'] ?? ''), $column),
+                'sample' => implode(', ', array_slice(
+                    array_map('strval', is_array($option['samples'] ?? null) ? $option['samples'] : []),
+                    0,
+                    3
+                )),
+            ];
+        }
+        $chosen = (int) ($item['column'] ?? 0);
+        if ($options === []) {
+            $options[] = [
+                'value' => (string) $chosen,
+                'label' => self::columnLabel($header, $chosen),
+                'sample' => implode(', ', array_slice($samples, 0, 3)),
+            ];
+        }
+
+        $conflict = ($item['code'] ?? '') === 'column_conflict';
+        $detail = $header === ''
+            ? 'An unlabelled column of ' . self::values($samples) . ' was read as the ' . $label . '.'
+            : 'The heading “' . $header . '” does not say what the column is, and its values ('
+                . self::values($samples) . ') look like ' . $noun . '.';
+        if ($rivals !== []) {
+            $rivalLabels = array_map(
+                static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
+                $rivals
+            );
+            $detail .= ' The same numbers could also be a ' . implode(' or a ', $rivalLabels)
+                . ', so the values alone do not decide it.';
+        } elseif ($conflict) {
+            $detail .= ' Another column in the same table would serve as well.';
+        }
+        if ((string) ($item['match'] ?? '') === 'inferred') {
+            $detail .= ' Nothing in the plan is built until this is answered.';
+        }
+
+        return [
+            'code' => (string) ($item['code'] ?? 'column_uncertain'),
+            'kind' => 'columns',
+            'state' => 'check',
+            'field' => $field,
+            'title' => 'Check the ' . $label . ' column',
+            'detail' => $detail,
+            // The reader writes the question; this only says it when the payload
+            // is older than the question it is asking.
+            'question' => (string) (
+                ($item['question'] ?? '') !== ''
+                    ? $item['question']
+                    : 'Which column holds the ' . $label . '?'
+            ),
+            'suggested' => (string) $chosen,
+            'options' => $options,
+            'confidence' => (string) ($item['confidence'] ?? 'low'),
+            'column' => $chosen,
+            'candidates' => $candidates,
+            'table_row' => (int) ($item['table_row'] ?? 0),
+        ];
+    }
+
+    /**
+     * "The same bars are on two worksheets" — a summary sheet beside a schedule
+     * doubles the steel if it is imported twice, and deleting it silently is a
+     * decision only the engineer can make.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function sheetRepeatNote(array $item): array
+    {
+        $sheets = array_map('strval', is_array($item['sheets'] ?? null) ? $item['sheets'] : []);
+        $rows = (int) ($item['rows'] ?? 0);
+        $pieces = (int) ($item['pieces'] ?? 0);
+        $details = is_array($item['details'] ?? null) ? $item['details'] : [];
+        $first = is_array($details[0] ?? null) ? $details[0] : [];
+
+        $example = '';
+        if ($first !== []) {
+            $bits = [];
+            if ((int) ($first['diameter_mm'] ?? 0) > 0) {
+                $bits[] = 'Ø' . (int) $first['diameter_mm'];
+            }
+            if ((int) ($first['length_mm'] ?? 0) > 0) {
+                $bits[] = self::mm((int) $first['length_mm']);
+            }
+            if ((int) ($first['quantity'] ?? 0) > 0) {
+                $bits[] = '× ' . (int) $first['quantity'];
+            }
+            $where = array_values(array_filter(array_map(
+                static fn ($sheet): string => is_string($sheet) ? '“' . $sheet . '”' : '',
+                is_array($first['sheets'] ?? null) ? $first['sheets'] : []
+            )));
+            if ($bits !== []) {
+                $example = ' For example ' . implode(' ', $bits)
+                    . ($where === [] ? '' : ' appears on ' . implode(' and ', $where)) . '.';
+            }
+        }
+
+        $kept = ($item['code'] ?? '') === 'repeats_kept';
+
+        return [
+            'code' => (string) ($item['code'] ?? 'duplicate_across_sheets'),
+            'kind' => 'sheets',
+            'state' => $kept ? 'ok' : 'check',
+            'title' => self::plural($rows, 'bar line appears', 'bar lines appear')
+                . ' on more than one worksheet',
+            'detail' => 'The same bar lines were read from '
+                . ($sheets === [] ? 'two worksheets' : implode(' and ', array_map(
+                    static fn (string $sheet): string => '“' . $sheet . '”',
+                    $sheets
+                )))
+                . '.' . $example
+                . ($kept
+                    ? ' They were kept, as you asked, so the plan counts both copies.'
+                    : ' If one sheet summarises the other, the plan counts the steel twice.'),
+            'question' => $kept ? null : 'Import them once, or keep both copies?',
+            'suggested' => 'drop',
+            'options' => $kept ? [] : [
+                [
+                    'value' => 'drop',
+                    'label' => 'Import them once',
+                    'sample' => 'the second copy of ' . self::plural($rows, 'line', 'lines')
+                        . ' is listed as skipped',
+                ],
+                [
+                    'value' => 'keep',
+                    'label' => 'Keep both copies',
+                    'sample' => self::plural($pieces, 'piece', 'pieces') . ' counted twice',
+                ],
+            ],
+            'rows' => $rows,
+            'pieces' => $pieces,
+            'sheets' => $sheets,
+            'details' => array_slice($details, 0, 10),
+        ];
+    }
+
+    /** "“Dia (mm)”" or "column D" when the heading is blank. */
+    private static function columnLabel(string $header, int $column): string
+    {
+        if (trim($header) !== '') {
+            return '“' . $header . '”';
+        }
+        $letter = '';
+        $index = $column;
+        do {
+            $letter = chr(65 + ($index % 26)) . $letter;
+            $index = intdiv($index, 26) - 1;
+        } while ($index >= 0);
+        return 'column ' . $letter;
+    }
+
+    /** "12, 16, 20" — the values that made a column a candidate. */
+    private static function values(array $samples): string
+    {
+        $samples = array_values(array_filter(array_map('strval', $samples), static fn (string $s): bool => $s !== ''));
+        return $samples === [] ? 'unrecognised values' : implode(', ', array_slice($samples, 0, 4));
     }
 
     private static function plural(int $count, string $one, string $many): string

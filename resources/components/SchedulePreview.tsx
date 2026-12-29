@@ -113,15 +113,20 @@ function SkippedRows({ rows, incomplete }: { rows: SkippedRow[]; incomplete: Inc
 /** One field of the schedule: what was found, and whether it needs a look. */
 function FieldChip({ field }: { field: FieldStatus }) {
   const state = field.state;
-  const tone = state === 'check' ? 'chip--warn' : state === 'missing' ? 'chip--muted' : 'chip--ok';
+  const weak = state !== 'check' && state !== 'missing' && field.confidence !== undefined && field.confidence !== 'high';
+  const tone = state === 'check' ? 'chip--warn' : state === 'missing' ? 'chip--muted' : weak ? 'chip--warn' : 'chip--ok';
   const label =
     state === 'check'
-      ? 'Check units'
+      ? 'Check this column'
       : state === 'missing'
         ? 'Not in the file'
         : state === 'interpreted'
           ? 'Interpreted'
-          : 'Confirmed';
+          : weak
+            ? field.confidence === 'medium'
+              ? 'Confirmed · fair'
+              : 'Confirmed · unsure'
+            : 'Confirmed';
   return (
     <span className={`chip ${tone}`} title={field.note}>
       <strong>{field.label}</strong>
@@ -158,11 +163,11 @@ function UnitQuestion({
         <div className="row">
           {(note.options ?? []).map((option) => (
             <button
-              key={option.unit}
+              key={option.value}
               type="button"
-              className={`btn btn--sm ${option.unit === note.suggested ? 'btn--primary' : 'btn--quiet'}`}
+              className={`btn btn--sm ${option.value === note.suggested ? 'btn--primary' : 'btn--quiet'}`}
               disabled={busy}
-              onClick={() => onAnswer(option.unit)}
+              onClick={() => onAnswer(option.value as 'mm' | 'cm' | 'm')}
             >
               {option.sample || option.label}
             </button>
@@ -176,8 +181,61 @@ function UnitQuestion({
   );
 }
 
+/**
+ * The questions that are not about units — "is this the diameter column?" and
+ * "the same bars are on two worksheets; import once or twice?". Each option is a
+ * column the reader would accept, labelled with the values that made it a
+ * candidate, because "column 4" tells the operator nothing.
+ */
+function AskQuestion({
+  note,
+  busy,
+  onAnswer,
+}: {
+  note: ImportNote;
+  busy: boolean;
+  onAnswer: (note: ImportNote, value: string) => void;
+}) {
+  return (
+    <div className="banner banner--warn" role="status">
+      <span className="banner__icon">
+        <IconAlert width={15} height={15} />
+      </span>
+      <div>
+        <strong>{note.title}</strong>
+        <p>{note.detail}</p>
+        {note.question ? <p style={{ marginTop: 8 }}>{note.question}</p> : null}
+        <div className="row">
+          {(note.options ?? []).map((option) => (
+            <button
+              key={`${note.code}-${option.value}`}
+              type="button"
+              className={`btn btn--sm ${option.value === note.suggested ? 'btn--primary' : 'btn--quiet'}`}
+              disabled={busy}
+              title={option.sample}
+              onClick={() => onAnswer(note, option.value)}
+            >
+              {option.label}
+              {option.sample ? <span className="chip__muted"> · {option.sample}</span> : null}
+            </button>
+          ))}
+        </div>
+        <p className="muted small-note" style={{ marginTop: 6 }}>
+          {note.kind === 'columns'
+            ? 'Nothing is planned from a guessed column. Pick the one that holds it, or map by hand under Advanced.'
+            : 'The plan is not built until this is answered, so the steel is never counted twice by accident.'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function Notes({ notes, preview }: { notes: ImportNote[]; preview: Preview }) {
-  const rest = notes.filter((note) => note.kind !== 'unit');
+  // The open question is rendered as a question above; everything else is a
+  // statement about the file.
+  const rest = notes.filter(
+    (note) => note.kind !== 'unit' && note.state !== 'check',
+  );
   const duplicates = preview.duplicates;
   return (
     <>
@@ -267,13 +325,56 @@ export function SchedulePreview({
     }
   }
 
+  // Every answer is echoed back on the next request: the API re-reads the file
+  // from scratch each time, so an answer that is not sent again is an answer
+  // forgotten, and the question would come back for ever.
+  const answers = preview?.answers;
+  const carry = (): {
+    mapping: Record<string, number>;
+    dedupe: 'drop' | 'keep' | null;
+    length_unit: 'mm' | 'cm' | 'm' | null;
+  } => ({
+    mapping: answers?.mapping ?? {},
+    dedupe: answers?.dedupe ?? null,
+    length_unit: answers?.length_unit ?? null,
+  });
+
   const answerUnit = (unit: 'mm' | 'cm' | 'm'): void => {
-    void refresh({ sheet_index: preview?.sheet.index, length_unit: unit }, 'The unit could not be applied.');
+    void refresh(
+      { sheet_index: preview?.sheet.index, ...carry(), length_unit: unit },
+      'The unit could not be applied.',
+    );
+  };
+
+  const answerQuestion = (note: ImportNote, value: string): void => {
+    const carried = carry();
+    if (note.kind === 'columns' && note.field) {
+      void refresh(
+        {
+          sheet_index: preview?.sheet.index,
+          ...carried,
+          mapping: { ...carried.mapping, [note.field]: Number(value) },
+        },
+        'That column could not be confirmed.',
+      );
+      return;
+    }
+    if (note.kind === 'sheets') {
+      void refresh(
+        {
+          sheet_index: preview?.sheet.index,
+          ...carried,
+          dedupe: value === 'keep' ? 'keep' : 'drop',
+        },
+        'The answer about the repeated sheets could not be applied.',
+      );
+    }
   };
 
   const pickSheet = (index: number): void => {
     setSheetIndex(index);
-    void refresh({ sheet_index: index, length_unit: preview?.units.unit }, 'The sheet could not be read.');
+    // Only an answered unit travels; an inferred one is the reader's to re-read.
+    void refresh({ sheet_index: index, ...carry() }, 'The sheet could not be read.');
   };
 
   // A missing column is the one case that genuinely needs the dropdowns; open
@@ -354,6 +455,10 @@ export function SchedulePreview({
               <UnitQuestion note={question} busy={busy} onAnswer={answerUnit} />
             ) : null}
 
+            {question && question.kind !== 'unit' ? (
+              <AskQuestion note={question} busy={busy} onAnswer={answerQuestion} />
+            ) : null}
+
             <Notes notes={notes} preview={preview} />
 
             {fields.length > 0 ? (
@@ -398,7 +503,7 @@ export function SchedulePreview({
                 className="btn btn--primary"
                 disabled={!canContinue}
                 onClick={onContinue}
-                title={question ? 'Answer the unit question first' : undefined}
+                title={question ? 'Answer the question above first' : undefined}
               >
                 Confirm and optimise
               </button>

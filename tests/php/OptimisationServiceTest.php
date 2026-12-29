@@ -56,7 +56,9 @@ return [
 
         $thrown = Assert::throws(static fn () => service($runner, $reader)->plan('/x.xlsx', ['stock_len_mm' => 12000]));
         Assert::same('E2009', $thrown->errorCode);
-        Assert::contains('Choose millimetres, centimetres or metres', $thrown->detail);
+        // The refusal carries the question itself, so the operator sees the
+        // schedule's own numbers rather than a generic sentence.
+        Assert::contains('Which unit is 2.45 in?', $thrown->detail);
         Assert::same(0, count($runner->calls), 'the engine is not started on a guessed unit');
 
         // With the answer in hand the same schedule solves.
@@ -68,6 +70,68 @@ return [
             'length_unit' => 'mm',
         ]);
         Assert::same(23, $run['summary']['bars_needed']);
+    },
+
+    'a column the reader is not sure of stops the plan, in the reader\'s words' => static function (): void {
+        $parsed = fixture('parsed.json');
+        $parsed['columns']['diameter_mm']['confidence'] = 'low';
+        $parsed['attention'] = [[
+            'code' => 'column_conflict',
+            'kind' => 'columns',
+            'severity' => 'action',
+            'field' => 'diameter_mm',
+            'confidence' => 'low',
+            'match' => 'inferred',
+            'column' => 1,
+            'header' => 'Col 3',
+            'samples' => ['12', '16', '20'],
+            'question' => 'Which column holds the bar diameter?',
+            'suggested' => 1,
+            'options' => [
+                ['column' => 1, 'header' => 'Col 3', 'samples' => ['12', '16', '20'], 'chosen' => true],
+            ],
+        ]];
+
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $reader = new \Tests\Support\FakeBbsReader([], $parsed);
+
+        $thrown = Assert::throws(static fn () => service($runner, $reader)->plan('/x.xlsx', ['stock_len_mm' => 12000]));
+        Assert::same('E2009', $thrown->errorCode);
+        Assert::same('Which column holds the bar diameter?', $thrown->detail);
+        Assert::same(0, count($runner->calls), 'no steel is cut on a guessed column');
+
+        // Answering it in the same request lets the plan through.
+        $answered = $parsed;
+        $answered['attention'] = [];
+        $answered['columns']['diameter_mm']['confidence'] = 'high';
+        $answered['columns']['diameter_mm']['match'] = 'confirmed';
+        $answering = new \Tests\Support\FakeBbsReader([], $answered);
+        $run = service($runner, $answering)->plan('/x.xlsx', [
+            'stock_len_mm' => 12000,
+            'mapping' => ['diameter_mm' => 1],
+        ]);
+        Assert::same(23, $run['summary']['bars_needed']);
+        Assert::same(['diameter_mm' => 1], $answering->calls[0]['mapping']);
+    },
+
+    'the repeats answer and the mapping travel with the plan request' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+
+        service($runner, $reader)->plan('/x.xlsx', [
+            'stock_len_mm' => 12000,
+            'length_unit' => 'mm',
+            'dedupe' => 'drop',
+            'mapping' => ['quantity' => 3],
+        ]);
+        $call = $reader->calls[0];
+        Assert::same('drop', $call['dedupe']);
+        Assert::same(['quantity' => 3], $call['mapping']);
+        Assert::same('mm', $call['unit']);
     },
 
     'the sheet and the unit are only passed to the reader when asked for' => static function (): void {

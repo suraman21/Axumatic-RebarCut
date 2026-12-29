@@ -98,6 +98,11 @@ export function RunForm({
         // explicitly stops the engine re-inferring and disagreeing with the
         // numbers on the screen.
         length_unit: preview.units.unit,
+        // Columns the operator confirmed and the answer about repeats travel
+        // with the run. Without them the reader would ask again, and the plan
+        // would be refused for a question already answered on the preview.
+        mapping: preview.answers?.mapping,
+        dedupe: preview.answers?.dedupe ?? undefined,
         stock_len_mm: params.stock,
         kerf_mm: params.kerf,
         trim_mm: params.trim,

@@ -86,6 +86,123 @@ return [
         Assert::same(['quantity'], $payload['attention'][2]['tables'][0]['missing']);
     },
 
+    'a whole workbook is carried through: sheets, confidence, answers and questions' => static function (): void {
+        $raw = [
+            'ok' => true,
+            'sheet' => [
+                'index' => 0,
+                'name' => 'Footings',
+                'sheets_scanned' => 3,
+                'sheets' => [
+                    ['index' => 0, 'name' => 'Footings', 'tables' => 1, 'tables_read' => 1, 'rows' => 2, 'selected' => true],
+                    ['index' => 1, 'name' => 'Beams', 'tables' => 1, 'tables_read' => 1, 'rows' => 1, 'selected' => false],
+                    ['index' => 2, 'name' => 'Cover', 'tables' => 0, 'tables_read' => 0, 'rows' => 0, 'selected' => false],
+                ],
+            ],
+            'header' => ['row_index' => 0, 'columns' => [], 'headers' => ['Bar Mark', 'Col 3', 'Qty']],
+            'units' => ['length' => 'mm', 'unit' => 'mm'],
+            'rows' => [],
+            'columns' => [
+                'diameter_mm' => [
+                    'column' => 1,
+                    'header' => 'Col 3',
+                    'match' => 'inferred',
+                    'confidence' => 'low',
+                    'table_row' => 1,
+                ],
+                'quantity' => ['column' => 2, 'header' => 'Qty', 'match' => 'confirmed', 'confidence' => 'high'],
+            ],
+            'answers' => ['mapping' => ['quantity' => 2], 'dedupe' => 'drop', 'length_unit' => 'mm'],
+            'tables' => [[
+                'sheet_index' => 1,
+                'sheet_name' => 'Beams',
+                'header_row' => 2,
+                'rows' => 1,
+                'inferred' => [],
+                'segment' => null,
+                'confidence' => ['diameter_mm' => 'low', 'length_mm' => 'high'],
+            ]],
+            'tables_incomplete' => [
+                ['sheet_name' => 'Beams', 'header_row' => 2, 'missing' => ['quantity'], 'inferred' => []],
+            ],
+            'skipped' => [[
+                'sheet' => 'Footings',
+                'sheet_index' => 0,
+                'source_row' => 6,
+                'reason' => 'repeat',
+                'label' => 'SUB TOTAL',
+                'text' => 'SUB TOTAL 76',
+                'value' => 76,
+            ]],
+            'attention' => [[
+                'code' => 'column_uncertain',
+                'kind' => 'columns',
+                'severity' => 'action',
+                'field' => 'diameter_mm',
+                'confidence' => 'low',
+                'match' => 'inferred',
+                'column' => 1,
+                'header' => 'Col 3',
+                'samples' => ['12', '16', '20'],
+                'question' => 'Which column holds the bar diameter?',
+                'suggested' => 1,
+                'candidates' => [1, 2],
+                'rivals' => ['quantity'],
+                'table_row' => 1,
+                'options' => [
+                    ['column' => 1, 'header' => 'Col 3', 'samples' => ['12', '16', '20'], 'evidence' => 1.5, 'chosen' => true],
+                    ['column' => 2, 'header' => 'Qty', 'samples' => ['8', '4'], 'evidence' => 2.1, 'chosen' => false],
+                ],
+            ]],
+        ];
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode($raw, JSON_THROW_ON_ERROR)),
+        ]);
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/book.xlsx', null, ['quantity' => 2], '', 'mm', 'drop');
+
+        Assert::same('Col 3', $payload['columns']['diameter_mm']['header']);
+        Assert::same('low', $payload['columns']['diameter_mm']['confidence']);
+        Assert::same(1, $payload['columns']['diameter_mm']['table_row']);
+        Assert::same('confirmed', $payload['columns']['quantity']['match']);
+        Assert::same('low', $payload['tables'][0]['confidence']['diameter_mm']);
+        Assert::same('Beams', $payload['tables'][0]['sheet_name']);
+        Assert::same(1, $payload['tables'][0]['sheet_index']);
+        Assert::same('Beams', $payload['tables_incomplete'][0]['sheet_name']);
+        Assert::same('Footings', $payload['skipped'][0]['sheet']);
+        Assert::same('repeat', $payload['skipped'][0]['reason']);
+        Assert::same(['quantity' => 2], $payload['answers']['mapping']);
+        Assert::same('drop', $payload['answers']['dedupe']);
+        Assert::same('mm', $payload['answers']['length_unit']);
+
+        $sheets = $payload['sheet']['sheets'];
+        Assert::same(3, count($sheets));
+        Assert::same(['Footings', 'Beams', 'Cover'], array_column($sheets, 'name'));
+        Assert::same([1, 1, 0], array_column($sheets, 'tables_read'));
+        Assert::same([true, false, false], array_column($sheets, 'selected'));
+
+        $question = $payload['attention'][0];
+        Assert::same('Which column holds the bar diameter?', $question['question']);
+        Assert::same(['12', '16', '20'], $question['samples']);
+        Assert::same(1, $question['options'][0]['column']);
+        Assert::same(2.1, $question['options'][1]['evidence']);
+        Assert::same([1, 2], $question['candidates']);
+
+        // The answer the operator gave is the answer Python is told about: the
+        // mapping, the unit and the repeats all become argv.
+        $call = $runner->lastCall();
+        Assert::same(
+            [
+                '-m', 'optimizer.bbs', 'parse',
+                '--file', '/tmp/book.xlsx', '--out', '-',
+                '--length-unit', 'mm',
+                '--dedupe', 'drop',
+                '--map', 'quantity=2',
+            ],
+            $call['arguments'],
+            'no --sheet: the reader chooses the worksheet itself'
+        );
+    },
+
     'both subcommands are invoked as python -m optimizer.bbs' => static function (): void {
         $payload = json_encode(['ok' => true, 'rows' => [], 'sheets' => []], JSON_THROW_ON_ERROR);
         $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);

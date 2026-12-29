@@ -22,11 +22,11 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 238 tests / 1 677 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 247 tests / 1 763 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 64 tests | solver invariants, the health-probe contract, or the schedule reader broke |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 87 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
@@ -57,6 +57,15 @@ Notes that matter when reading a failure:
 * The engine probe is tested on its **failing** path too (a Python without
   OR-Tools must print `"ok":false` and exit 1) — that is the exact symptom of
   `PYTHON_BIN` pointing at the wrong interpreter.
+* **The import invariants are tested against five workbooks, not one.**
+  `tests/test_bbs.py::AdversarialWorkbookTests` builds a professional schedule, a
+  badly formatted contractor file, a three-sheet workbook with different layouts,
+  a table with missing *and* conflicting values, and one with merged cells,
+  formulas, subtotals and blank rows — and asserts the same two things on every
+  one: no column below `high` confidence without a question that names its
+  candidates, and no total that counts a flagged row. Build new cases there, not
+  as committed binaries: a fix that only works on one file is the bug this suite
+  exists to catch ([ADR-0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md)).
 * The import chain is tested twice, on purpose. `tests/test_bbs.py` proves the
   reader against the customer's real workbook and generated messy ones;
   `tests/php/*Import*,Job*,ResultValidator*,OptimisationService*` prove PHP's
