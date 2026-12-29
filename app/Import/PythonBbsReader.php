@@ -163,6 +163,8 @@ final class PythonBbsReader implements BbsReader
                 ),
             ],
             'tables' => self::tables($payload['tables'] ?? []),
+            'tables_incomplete' => self::incompleteTables($payload['tables_incomplete'] ?? []),
+            'skipped' => self::skippedRows($payload['skipped'] ?? []),
             'columns' => self::columns($payload['columns'] ?? []),
             'units' => self::units($units),
             'rows' => $cleanRows,
@@ -234,7 +236,7 @@ final class PythonBbsReader implements BbsReader
             $columns[$field] = [
                 'column' => (int) ($entry['column'] ?? 0),
                 'header' => self::text($entry['header'] ?? '', 60),
-                'match' => in_array($entry['match'] ?? '', ['exact', 'prefix', 'assumed'], true)
+                'match' => in_array($entry['match'] ?? '', ['exact', 'prefix', 'assumed', 'inferred'], true)
                     ? (string) ($entry['match'] ?? 'assumed')
                     : 'assumed',
                 'unit' => self::text($entry['unit'] ?? '', 3),
@@ -259,9 +261,75 @@ final class PythonBbsReader implements BbsReader
                 'rows' => (int) ($table['rows'] ?? 0),
                 'first_data_row' => (int) ($table['first_data_row'] ?? 0),
                 'last_data_row' => (int) ($table['last_data_row'] ?? 0),
+                // What the reader had to read from the values, and which block of
+                // a side-by-side sheet this table is.
+                'inferred' => array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    is_array($table['inferred'] ?? null) ? $table['inferred'] : []
+                ))),
+                'segment' => is_array($table['segment'] ?? null)
+                    ? array_map(static fn ($value): int => (int) $value, array_values($table['segment']))
+                    : null,
             ];
         }
         return $tables;
+    }
+
+    /**
+     * Tables the reader refused to import because they had no diameter, length
+     * or quantity column of their own.
+     *
+     * @return list<array{header_row:int,missing:list<string>,inferred:list<string>}>
+     */
+    private static function incompleteTables($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $tables = [];
+        foreach (array_slice(array_values($value), 0, 10) as $table) {
+            if (!is_array($table)) {
+                continue;
+            }
+            $tables[] = [
+                'header_row' => (int) ($table['header_row'] ?? 0),
+                'missing' => array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    is_array($table['missing'] ?? null) ? $table['missing'] : []
+                ))),
+                'inferred' => array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    is_array($table['inferred'] ?? null) ? $table['inferred'] : []
+                ))),
+            ];
+        }
+        return $tables;
+    }
+
+    /**
+     * Subtotal rows ("SUB TOTAL", "GRAND TOTAL") the reader left out: the
+     * sheet's own arithmetic, not bars.
+     *
+     * @return list<array{source_row:int,label:string,text:string,value:int|null}>
+     */
+    private static function skippedRows($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $rows = [];
+        foreach (array_slice(array_values($value), 0, 50) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $rows[] = [
+                'source_row' => (int) ($row['source_row'] ?? 0),
+                'label' => self::text($row['label'] ?? '', 40),
+                'text' => self::text($row['text'] ?? '', 120),
+                'value' => self::intOrNull($row['value'] ?? null),
+            ];
+        }
+        return $rows;
     }
 
     /** @return array<string,mixed> */
@@ -321,16 +389,28 @@ final class PythonBbsReader implements BbsReader
                     $clean[$key] = self::text($item[$key], 60);
                 }
             }
-            foreach (['rows', 'pieces', 'tables'] as $key) {
+            foreach (['rows', 'pieces'] as $key) {
                 if (isset($item[$key]) && is_numeric($item[$key])) {
                     $clean[$key] = (int) $item[$key];
                 }
             }
-            if (is_array($item['fields'] ?? null)) {
-                $clean['fields'] = array_values(array_filter(array_map(
-                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
-                    $item['fields']
-                )));
+            if (isset($item['tables']) && is_numeric($item['tables'])) {
+                $clean['tables'] = (int) $item['tables'];
+            }
+            if (is_array($item['tables'] ?? null)) {
+                // table_incomplete: which block, and what it could not supply.
+                $clean['tables'] = self::incompleteTables($item['tables']);
+            }
+            if (($clean['code'] ?? '') === 'summary_rows_skipped' && is_array($item['details'] ?? null)) {
+                $clean['details'] = self::skippedRows($item['details']);
+            }
+            foreach (['fields', 'inferred'] as $list) {
+                if (is_array($item[$list] ?? null)) {
+                    $clean[$list] = array_values(array_filter(array_map(
+                        static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                        $item[$list]
+                    )));
+                }
             }
             $items[] = $clean;
         }

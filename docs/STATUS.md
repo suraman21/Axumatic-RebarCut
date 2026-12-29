@@ -65,6 +65,7 @@ are separate risks and both are documented.
 | **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
 | **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
 | **Python tests: 35** (solver 8, health probe 5, schedule reader 22) | `tests/`, `optimizer/` |
+| **Reading the values, not only the headings** (ADR-0019): evidence functions for diameter/length/quantity, inference that may contradict a heading, per-table judgement, tables side by side split into `segment`s, subtotal rows skipped and named, attention items carrying a severity so `stats.questions` counts only what a human must answer | `optimizer/bbs.py` (`infer_columns`, `_diameter_evidence`, `_quantity_evidence`, `_length_evidence`, `split_segments`, `_summary_rows`), `docs/ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md` |
 | **SaaS front end**: product page (hero with a drawn cutting plan, capabilities, measured benchmarks, plans, FAQ) and workspace shell (sidebar, KPIs, live system status, honest empty states) | `resources/` — React 18 + TypeScript + Vite |
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
@@ -93,15 +94,16 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 237 tests / 1 668 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 241 tests / 1 704 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
-| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 45 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts |
+| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 56 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 45 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, and refuses a plan whose unit question is unanswered (`E2009`, engine not started) |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 24 tests | request validation, idempotent store, `preview_error` path, the upload reading with **no sheet and no unit**, answering the unit question, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
 | **Failure injection — engine unavailable** | **Yes** | `OptimisationServiceTest` + `ApiRequestTest`, with a fake runner replaying each real exit path of `optimizer/cli.py` | missing interpreter → `E3005` (503, `PYTHON_BIN` in the detail); killed child (exit 137) → `E3005` with the exit code; ours deadline → `E3003`; corrupt / truncated / non-object stdout → `E3004`; engine refuses the job (exit 2) → `E3001` with the engine's own sentence. The storage catch-all no longer swallows engine failures as `E4001` |
 | **Export reproducibility** | **Yes** | two separate PHP processes exporting the same stored plan (`tools/export.php --out -` twice, decoded and hashed) and `PlanWorkbookTest` in-process | identical sha256 (`a7071af0…`, 72 540 bytes) from two separate PHP processes, and from `export_check.py`'s own pair of builds; the ZIP uses a fixed DOS timestamp and `docProps/core.xml` now carries the **plan's** `created_at`, not the export clock; `export_check.py` rebuilds and compares by itself |
 | **Cutting patterns** | **Yes** | `PlanWorkbookTest`, `tools/export_check.py` (openpyxl) | 5 distinct runs cover the 23 bars at 12 m, 4 runs cover the 52 at 6 m; multiplicities are asserted to add up to the bar count the cutting sheet draws |
+| The workbook owner's verdict, end to end through the PHP layer | **Yes** | the real reader payload (`parse_file` on the reconstructed sheet) fed to `RowValidator` in wasm PHP 8.4.1 | 4 rows, 104 pieces, 261 180 mm, Ø12 76 pcs / 185.80 m and Ø16 28 pcs / 75.38 m — the owner's own numbers; `needs_attention: 0`, two summary rows listed as skipped, the two inferred columns named against the headings they came from |
 | The same path through **real HTTP + multipart** | **No** | wasm PHP has no `$_FILES`/`move_uploaded_file` | your PC: import the workbook at `/app/uploads` |
 | CSV cutting-list export | **Yes** | `PlanCsvTest` against the recorded 12 m result | 5 tests: header, one row per bar, quoting, formula-injection guard, empty plan |
 | Mass reconciliation (pieces vs bought, per diameter) | **Yes** | `ResultValidatorTest` (170.7 kg Ø12, 132.7 kg Ø16, 19.1 kg left over), `PlanWorkbookTest`, and `tools/export_check.py` which recomputes bought − cut == left over from the sheet itself | nominal d²/162 kg/m, not a weighbridge figure |
@@ -150,6 +152,7 @@ it. When you do, this table is updated with the date and the command output.
 | P2-13 | Tie-break among equally short plans (largest smallest offcut, then fewest patterns) | agent |
 | P4-11 | Plan comparison view, on top of `tools/plan_alternatives.py` | agent |
 | P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
+| P0-04e | Re-run the reported workbook at `/app/uploads`: expect 4 rows / 104 pieces from both tables, `SUB TOTAL` and `GRAND TOTAL` listed as skipped, and **no question** — then the two harder files | user |
 | P0-07 | 3–5 anonymised schedules, so the importer is measured on more than one real file | user |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
@@ -211,6 +214,60 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — the owner's verdict: the reader now reads the values, not only the headings
+
+- **The report:** the workbook came back from the engineer who owns it with a
+  written verdict — the import was "partially correct". Two tables on one sheet;
+  the first table's `Ø12` rows lost their diameter and their quantity;
+  `SUB TOTAL` was reported as an error row; 28 pieces / 75.38 m against the
+  sheet's 104 pieces / 261.18 m.
+- **Reproduced first, exactly** (`/tmp/reported.xlsx`): tables at rows 3 and 8,
+  the first table's rows read `length 2350/2950` with `diameter None`,
+  `quantity None`, `problems ['empty','empty']`, `SUB TOTAL` flagged with three
+  empty fields, totals 28 pieces / 75 380 mm. Every claim in the verdict is true.
+- **Cause:** `_match_columns()` matches **headings against a dictionary**. `Item`
+  is in the dictionary (member ref) and `Remarks` is in it (notes), so the two
+  columns that held `Ø12` and `64` were claimed by the wrong fields and never
+  looked at again. No alias list fixes that class of bug.
+- **Fix, general by construction** ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)):
+  - `_diameter_evidence`, `_length_evidence`, `_quantity_evidence` score a
+    *column of cells*; `infer_columns()` fills a missing required field (or takes
+    the column from an optional field with no evidence of its own) when the score
+    clears a per-field threshold over at least two values, and drops a required
+    heading its own values contradict.
+  - Evidence rejects what is not a bar field: a constant column (a 150 spacing),
+    a grade (`B500BWR` — `to_quantity` would have said 500), a total length
+    (`37 600`), a column of quantities offered as a length.
+  - Inference may complete a heading but never invent a table: a row needs one
+    required field recognised by a heading, or a title row above the schedule
+    would become one (it did, on the first attempt — caught by
+    `test_inspect_proposes_the_header_row`).
+  - Every table is judged on its own headings; an incomplete block is named
+    (`tables_incomplete`) and skipped. Tables **side by side** are split into
+    `segment`s and each row is given to the block it carries values for.
+  - `SUB TOTAL`, `Sub-Total`, `S/Total`, `TOTAL:`, `GRAND TOTAL`, `Σ`, `Summary`
+    are skipped **and listed** (`skipped`, with the label, the sheet row and the
+    value), not counted as errors. Attention items carry `severity`
+    (`info` = how the file was read, `action` = a human must decide) and
+    `stats.questions` counts only the second kind.
+- **Result on the verdict workbook:** 4 rows, **104 pieces, 261 180 mm**, Ø12
+  76 pcs / 185.80 m, Ø16 28 pcs / 75.38 m, **0 questions**, 2 summary rows listed
+  as skipped — and the same numbers come out of `RowValidator` in wasm PHP, with
+  notes that say *"the diameter came from the column headed “Item”, because its
+  values are bar diameters"*.
+- **Not regressed:** your own footing schedule still reads 8 rows / 104 pieces /
+  261 180 mm with every column `exact` and 0 questions.
+- Verified: **241 PHP tests / 1 704 assertions / 0 failures** (wasm 8.4.1),
+  **78 Python tests** (56 in `test_bbs.py`; new `ValueReadingTests` covers the
+  verdict, the spellings `Ø12`/`D12`/`12 mm`/`D-12`/`T16`, `64 pcs`/`12 No.`/
+  `12 each`, seven subtotal spellings, side-by-side tables, an incomplete table,
+  a caption inside a table, and the evidence thresholds in both directions);
+  `check_frontend.py` 0 problems; `tsc --noEmit` clean; `check_docs.py`
+  40 files / 6 880 lines / 0.
+- Not verified: how the new preview blocks look in a browser (no browser here),
+  and whether the evidence thresholds hold on the next five schedules — which is
+  what P0-07 is for.
 
 ### 2026-12-28 — agent — the reader was dead on the command line, and every upload said `E1003`
 

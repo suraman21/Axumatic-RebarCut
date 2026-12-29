@@ -474,7 +474,7 @@ class AutomaticImportTests(unittest.TestCase):
         result = bbs.parse_file(str(REAL))
         self.assertEqual(8, result["stats"]["rows"])
         self.assertEqual(104, result["stats"]["pieces"])
-        self.assertEqual([], result["attention"], "the customer's own file asks nothing")
+        self.assertEqual(0, result["stats"]["questions"], "the customer's own file asks nothing")
         self.assertEqual(0, result["duplicates"]["groups"])
         self.assertEqual("mm", result["units"]["unit"])
         self.assertEqual("header", result["units"]["source"])
@@ -502,6 +502,242 @@ class AutomaticImportTests(unittest.TestCase):
         self.assertEqual(2, result["stats"]["rows"])
         self.assertEqual(0, result["duplicates"]["groups"])
         self.assertEqual([], [note for note in result["attention"] if note["kind"] == "duplicate"])
+
+
+class ValueReadingTests(unittest.TestCase):
+    """The verdict of the engineer who owns the workbook.
+
+    His sheet reads
+
+        Item  | Mark | Cutting Length | Remarks
+        Ø12   | A1   | 2 350 mm       | 64
+        D12   | A2   | 2 950 mm       | 12
+        SUB TOTAL                      76
+
+    and the reader took the lengths and threw the diameters and the quantities
+    away: "Item" is not a heading it knew, and "Remarks" is not a quantity. The
+    fix is not a new alias for "Item" — it is reading the values, which say
+    "bar diameter" and "a count of bars" whether or not the heading agrees.
+    """
+
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp()
+
+    def workbook(self, rows: list[list[object]], name: str = "verdict.xlsx") -> str:
+        return make_xlsx(rows, os.path.join(self.dir, name), sheet="BBS")
+
+    def reported(self) -> str:
+        """The owner's two-table sheet, reproduced from his verdict."""
+        return self.workbook(
+            [
+                ["FOOTING REINFORCEMENT SCHEDULE"],
+                ["Footing F1 — items as listed"],
+                [],
+                ["Item", "Mark", "Cutting Length", "Remarks"],
+                ["Ø12", "A1", "2 350 mm", 64],
+                ["D12", "A2", "2 950 mm", 12],
+                ["SUB TOTAL", None, None, 76],
+                [],
+                ["Bar Mark", "Ø (mm)", "Cutting Length (mm)", "Qty"],
+                ["B1", 16, 2435, 16],
+                ["B2", 16, 3035, 12],
+                ["GRAND TOTAL", None, None, 104],
+            ]
+        )
+
+    # --- the verdict, item by item ------------------------------------------
+    def test_the_reported_sheet_reads_both_tables_completely(self) -> None:
+        result = bbs.parse_file(self.reported())
+        rows = result["rows"]
+
+        # Item 2 of the verdict: Ø12/D12 are diameters.
+        self.assertEqual([12, 12, 16, 16], [row["diameter_mm"] for row in rows])
+        # Item 3: 64 and 12 are quantities, even under "Remarks".
+        self.assertEqual([64, 12, 16, 12], [row["quantity"] for row in rows])
+        self.assertEqual([2350, 2950, 2435, 3035], [row["length_mm"] for row in rows])
+        # Item 6: 104 pieces, 261.18 m — the owner's own arithmetic.
+        self.assertEqual(104, result["stats"]["pieces"])
+        self.assertEqual(261_180, result["stats"]["total_length_mm"])
+
+    def test_the_verdict_rows_are_not_errors(self) -> None:
+        result = bbs.parse_file(self.reported())
+        self.assertEqual(4, result["stats"]["rows"])
+        self.assertEqual(4, result["stats"]["clean"])
+        self.assertEqual(0, result["stats"]["questions"], "nothing here needs a human")
+        self.assertEqual([], result["duplicates"]["details"])
+
+    def test_a_subtotal_row_is_skipped_and_named(self) -> None:
+        result = bbs.parse_file(self.reported())
+        labels = [entry["label"] for entry in result["skipped"]]
+        self.assertEqual(["SUB TOTAL", "GRAND TOTAL"], labels)
+        self.assertEqual([7, 12], [entry["source_row"] for entry in result["skipped"]])
+        self.assertEqual([76.0, 104.0], [entry["value"] for entry in result["skipped"]])
+        # Skipped, not flagged: no row-level error survives.
+        self.assertEqual(0, result["stats"]["with_problems"])
+        codes = [item["code"] for item in result["attention"]]
+        self.assertIn("summary_rows_skipped", codes)
+
+    def test_each_table_is_judged_on_its_own_headings(self) -> None:
+        result = bbs.parse_file(self.reported())
+        first, second = result["tables"][:2]
+        self.assertEqual(["diameter_mm", "quantity"], sorted(first["inferred"]))
+        self.assertEqual([], second["inferred"], "the second table has real headings")
+        self.assertEqual(2350, result["rows"][0]["length_mm"])
+        self.assertEqual(2435, result["rows"][2]["length_mm"])
+
+    def test_an_inferred_column_is_announced_not_hidden(self) -> None:
+        result = bbs.parse_file(self.reported())
+        self.assertEqual("inferred", result["columns"]["diameter_mm"]["match"])
+        self.assertEqual("inferred", result["columns"]["quantity"]["match"])
+        interpreted = next(
+            item for item in result["attention"] if item["code"] == "columns_interpreted"
+        )
+        self.assertEqual("info", interpreted["severity"])
+        self.assertEqual(["diameter_mm", "quantity"], interpreted["inferred"])
+
+    # --- the spellings engineers actually use -------------------------------
+    def test_diameter_spellings(self) -> None:
+        path = self.workbook(
+            [
+                ["Bar Mark", "Ø", "Cutting Length (mm)", "Qty"],
+                ["A1", "Ø12", 2350, 4],
+                ["A2", "D12", 2350, 4],
+                ["A3", "12 mm", 2350, 4],
+                ["A4", "D-12", 2350, 4],
+                ["A5", "T16", 2350, 4],
+                ["A6", 12, 2350, 4],
+            ]
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual([12, 12, 12, 12, 16, 12], [row["diameter_mm"] for row in result["rows"]])
+
+    def test_quantity_spellings(self) -> None:
+        path = self.workbook(
+            [
+                ["Bar Mark", "Dia", "Cutting Length", "Qty"],
+                ["A1", 12, 2350, "64"],
+                ["A2", 12, 2350, "64 pcs"],
+                ["A3", 12, 2350, "12 No."],
+                ["A4", 12, 2350, "12 each"],
+                ["A5", 12, 2350, "16"],
+            ]
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual([64, 64, 12, 12, 16], [row["quantity"] for row in result["rows"]])
+        self.assertEqual(0, result["stats"]["with_problems"])
+
+    def test_subtotal_spellings_are_all_recognised(self) -> None:
+        for label in ("SUB TOTAL", "Sub-Total", "S/Total", "TOTAL:", "GRAND TOTAL", "Σ", "Summary"):
+            with self.subTest(label=label):
+                path = self.workbook(
+                    [
+                        ["Bar Mark", "Dia", "Cutting Length", "Qty"],
+                        ["A1", 12, 2350, 4],
+                        [label, None, None, 4],
+                        ["A2", 16, 2950, 6],
+                    ]
+                )
+                result = bbs.parse_file(path)
+                self.assertEqual(2, result["stats"]["rows"], label)
+                self.assertEqual(1, len(result["skipped"]), label)
+                self.assertEqual(0, result["stats"]["with_problems"], label)
+
+    # --- other shapes on the same sheet -------------------------------------
+    def test_two_tables_side_by_side_keep_their_own_columns(self) -> None:
+        path = self.workbook(
+            [
+                ["FOOTINGS", None, None, None, "COLUMNS", None, None, None],
+                ["Bar Mark", "Ø", "Cutting Length", "Qty", "Mark", "Dia", "Length", "No. of Bars"],
+                ["A1", 12, 2350, 4, "C1", 16, 3200, 6],
+                ["A2", 16, 1800, 3, "C2", 20, 4100, 2],
+            ]
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(4, result["stats"]["rows"])
+        self.assertEqual(
+            [(12, 2350, 4), (16, 3200, 6), (16, 1800, 3), (20, 4100, 2)],
+            [(row["diameter_mm"], row["length_mm"], row["quantity"]) for row in result["rows"]],
+        )
+        self.assertEqual([1, 2], [table["segment"][0] for table in result["tables"]])
+        self.assertEqual(15, result["stats"]["pieces"])
+
+    def test_a_table_without_a_required_column_is_named_not_guessed(self) -> None:
+        path = self.workbook(
+            [
+                ["Bar Mark", "Dia", "Length", "Qty"],
+                ["A1", 12, 2350, 4],
+                [],
+                ["Bar Mark", "Dia", "Length"],
+                ["B1", 16, 1200],
+            ]
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(1, result["stats"]["rows"], "the complete table is still imported")
+        self.assertEqual(1, len(result["tables_incomplete"]))
+        self.assertEqual(["quantity"], result["tables_incomplete"][0]["missing"])
+        self.assertEqual(4, result["tables_incomplete"][0]["header_row"])
+        self.assertEqual(1, result["stats"]["questions"])
+        codes = [item["code"] for item in result["attention"]]
+        self.assertIn("table_incomplete", codes)
+
+    def test_a_caption_below_the_headings_is_not_a_bar(self) -> None:
+        path = self.workbook(
+            [
+                ["Bar Mark", "Dia", "Cutting Length", "Qty"],
+                ["A1", 12, 2350, 4],
+                ["Lap lengths to BS 8666"],
+                ["A2", 16, 2950, 6],
+            ]
+        )
+        result = bbs.parse_file(path)
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual(0, result["stats"]["with_problems"])
+
+    # --- the evidence itself ------------------------------------------------
+    def test_evidence_functions_read_columns_not_labels(self) -> None:
+        self.assertGreaterEqual(bbs._diameter_evidence(["Ø12", "D12", "Ø16"]), 1.3)
+        self.assertGreaterEqual(bbs._diameter_evidence([12, 16, 12]), 1.3)
+        self.assertLess(bbs._diameter_evidence(["B500BWR", "B500BWR"]), 1.3)
+        self.assertLess(bbs._diameter_evidence([150, 150, 150]), 1.3, "a spacing is not a bar size")
+
+        self.assertGreaterEqual(bbs._quantity_evidence([64, 12, 16]), 1.3)
+        self.assertGreaterEqual(bbs._quantity_evidence(["64 pcs", "12 No.", "12 each"]), 1.3)
+        self.assertLess(bbs._quantity_evidence([150, 150, 150]), 1.3, "a constant is a spacing")
+        self.assertLess(
+            bbs._quantity_evidence(["B500BWR", "B500BWR"]), 1.3, "a grade is not a count"
+        )
+
+        self.assertGreaterEqual(bbs._length_evidence(["2 350 mm", "2950", "1.80 m"]), 0.9)
+        self.assertLess(
+            bbs._length_evidence([37_600, 51_200]), 0.9, "a total is not a cutting length"
+        )
+
+    def test_inference_only_fills_and_only_from_evidence(self) -> None:
+        rows = [
+            ["Item", "Mark", "Length", "Remarks"],
+            ["Ø12", "A1", 2350, 64],
+            ["D12", "A2", 2950, 12],
+        ]
+        columns, quality = bbs._match_columns(bbs._cell_text(rows[0]))
+        inferred = bbs.infer_columns(rows, 1, 3, columns, quality)
+
+        self.assertEqual(["diameter_mm", "quantity"], sorted(inferred))
+        self.assertEqual({"length_mm": 2, "bar_mark": 1, "diameter_mm": 0, "quantity": 3}, columns)
+        self.assertEqual("inferred", quality["diameter_mm"])
+        self.assertEqual("exact", quality["length_mm"])
+
+    def test_a_heading_the_values_contradict_is_dropped(self) -> None:
+        rows = [
+            ["Bar Mark", "Qty", "Dia", "Length"],
+            ["A1", "2 350 mm", 12, 2350],
+            ["A2", "2 950 mm", 16, 3200],
+        ]
+        columns, quality = bbs._match_columns(bbs._cell_text(rows[0]))
+        bbs.infer_columns(rows, 1, 3, columns, quality)
+        # "Qty" holds cutting lengths, so it is not the quantity column; the count
+        # is nowhere else either, and nothing is invented.
+        self.assertNotEqual(1, columns.get("quantity"))
+        self.assertEqual(3, columns["length_mm"])
 
 
 class ChildProcessTests(unittest.TestCase):

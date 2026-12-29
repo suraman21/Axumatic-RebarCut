@@ -207,9 +207,13 @@ Response `200` — the preview plus the updated upload record:
       "sheet": { "index": 0, "name": "Reinforcement Schedule",
                  "auto_selected": true, "sheets_scanned": 1 },
       "header": { … },
-      "tables": [ { "header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10 } ],
+      "tables": [ { "header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10,
+                    "columns": { … }, "inferred": [], "segment": null } ],
+      "tables_incomplete": [ { "header_row": 14, "missing": ["quantity"], "inferred": [] } ],
+      "skipped": [ { "source_row": 12, "label": "GRAND TOTAL", "text": "GRAND TOTAL 104", "value": 104 } ],
       "columns": {
-        "diameter_mm": { "column": 3, "header": "Dia (mm)", "match": "prefix", "unit": "" },
+        "diameter_mm": { "column": 0, "header": "Item", "match": "inferred", "unit": "",
+                         "table_row": 4 },
         "length_mm":   { "column": 6, "header": "Cutting Length (mm)", "match": "prefix", "unit": "mm" },
         "quantity":    { "column": 5, "header": "No. of Bars", "match": "prefix", "unit": "" }
       },
@@ -261,9 +265,23 @@ Response `200` — the preview plus the updated upload record:
 
 * `notes[]` is what needs a decision, in the operator's words. `state: "check"`
   means the plan waits for it; `state: "ok"` is information (several tables,
-  headings understood from their values). Codes: `length_unit_ambiguous`,
-  `duplicate_rows`, `rows_need_attention`, `several_tables`,
-  `columns_interpreted`.
+  headings understood from their values, subtotal rows skipped). Codes:
+  `length_unit_ambiguous`, `duplicate_rows`, `rows_need_attention`,
+  `several_tables`, `columns_interpreted`, `summary_rows_skipped`,
+  `table_incomplete`.
+* `columns[field].match` is `exact`, `prefix`, `assumed` or **`inferred`** — the
+  last one means the heading did not say what the column is and the **values** did
+  ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)).
+  The preview prints the heading it came from, not just the field.
+* `tables[]` is one entry per table read, each with its own `columns`, the fields
+  it `inferred`, and a `segment` (`[index, total]`) when the worksheet holds
+  tables **side by side** rather than one below the other. `tables_incomplete[]`
+  names a block the reader would not guess at — it has no diameter, cutting
+  length or quantity column of its own — and those blocks are left out.
+* `skipped[]` is the sheet's own arithmetic: `SUB TOTAL`, `GRAND TOTAL`,
+  `S/Total`, `TOTAL:`, `Σ`. They are **not** rows and **not** errors; they are
+  listed with their label, their sheet row and the value they state, so the
+  operator can check the import against them.
 * `fields[]` is the same information per schedule field, in reading order —
   `confirmed`, `interpreted`, `check` or `missing`. A field the file does not
   contain is `missing` and simply not asked for: only diameter, cutting length
@@ -801,7 +819,11 @@ asking the user anything. `tables[]` is the whole worksheet, top to bottom.
             "auto_selected": true, "sheets_scanned": 1},
   "header": {"row_index": 2, "header_rows": [2], "columns": {"…": 0},
              "headers": ["…"], "match": {"…": "exact"}},
-  "tables": [{"header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10}],
+  "tables": [{"header_row": 2, "rows": 8, "first_data_row": 3, "last_data_row": 10,
+              "columns": {"…": {"column": 0, "header": "…", "match": "exact"}},
+              "inferred": [], "segment": null}],
+  "tables_incomplete": [],
+  "skipped": [{"source_row": 12, "label": "TOTAL", "text": "TOTAL", "value": null}],
   "columns": {
     "diameter_mm": {"column": 3, "header": "Dia (mm)", "match": "prefix", "unit": ""},
     "length_mm":   {"column": 6, "header": "Cutting Length (mm)", "match": "prefix", "unit": "mm"}
@@ -812,7 +834,8 @@ asking the user anything. `tables[]` is the whole worksheet, top to bottom.
     "candidates": [], "samples": []
   },
   "duplicates": {"groups": 0, "rows": 0, "pieces": 0, "details": []},
-  "attention": [{"kind": "tables", "code": "several_tables", "tables": 2, "rows": 44}],
+  "attention": [{"kind": "tables", "code": "several_tables", "severity": "info",
+                  "tables": 2, "rows": 44}],
   "rows": [{
     "source_row": 4,
     "bar_mark": "",
@@ -826,16 +849,21 @@ asking the user anything. `tables[]` is the whole worksheet, top to bottom.
     "raw": {"Footing ID": "F1", "Dia (mm)": "12"},
     "problems": []
   }],
-  "stats": {"rows": 8, "clean": 8, "with_problems": 0,
-            "pieces": 104, "pieces_flagged": 0, "total_length_mm": 261180}
+  "stats": {"rows": 8, "tables": 1, "skipped": 1, "clean": 8, "with_problems": 0,
+            "questions": 0, "pieces": 104, "pieces_flagged": 0,
+            "total_length_mm": 261180}
 }
 ```
 
 `units.source` is one of `header`, `cell`, `magnitude`, `answer`, `default`.
 `attention` is a list of machine codes — `length_unit_ambiguous`,
 `duplicate_rows`, `rows_need_attention`, `several_tables`,
-`columns_interpreted` — which PHP turns into sentences
-(`app/Import/ImportAttention.php`).
+`columns_interpreted`, `summary_rows_skipped`, `table_incomplete` — each with a
+`severity`: **`action`** (a human must resolve it: the unit, duplicates, rows with
+problems, a table that could not be read) or **`info`** (how the file was read).
+`stats.questions` counts only the first kind, so a workbook the reader understood
+completely answers `0` even when it explains itself. PHP turns the codes into
+sentences (`app/Import/ImportAttention.php`).
 
 Rules the reader follows, and why:
 
@@ -848,6 +876,13 @@ Rules the reader follows, and why:
 | A single text cell above a heading ("FOOTING F2") names the members below it | the member is optional data, so it is a fallback, never an override |
 | Unknown fields are dropped, never invented; only diameter, cutting length and quantity are required | PHP maps only the fields it knows (`FIELD_ALIASES`) |
 | Headings are matched by name first, then by value: a "Size" column of 12/16/20 is a diameter, a "Size" column of 2350 is a length | real schedules do not use the words in the manual |
+| A heading the values contradict is dropped and the field is looked for again | "Qty" over a column of cutting lengths is a mislabelled length, not a count |
+| A required field may take a column from an optional one whose values say nothing | "Item" over `Ø12`/`D12` is the diameter, whatever the label says |
+| Inference needs two supporting values and clears a per-field evidence threshold, and a constant column never counts | a spacing of 150 is not a quantity, and a grade is not the number inside it |
+| A row needs one required field recognised **by a heading** before it can be a header | a title row also has data beneath it, and is still a title |
+| Tables side by side on one heading row are split at the repeated required heading | the right-hand block was being read into the left-hand rows |
+| A caption inside a table's rows is skipped unless a heading follows it | "FOOTING F2" starts a block; "Lap lengths to BS 8666" does not |
+| Subtotal rows are skipped and listed, never flagged | they are the sheet's own arithmetic, and the plan is recalculated from rows |
 | A unit in the header beats everything; a unit on the cell beats the header default | the engineer already said what the column is in |
 | Bare numbers under 1 000 are reported as ambiguous, not guessed | 235 mm and 235 cm are both plausible, and the plan differs |
 | A number that would exceed 25 m in its stated unit is refused (`too_large`) | 2,950 in a metre column is a unit error, not a 2.95 km bar |
