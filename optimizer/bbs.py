@@ -85,7 +85,13 @@ FIELD_LABELS = {
 # to call a row "the header row".
 MIN_HEADER_HITS = 2
 
-FOOTER_PATTERN = re.compile(r"^\s*(total|grand total|subtotal|sum|summary)\b", re.IGNORECASE)
+# "SUB TOTAL", "Sub-Total", "S/Total", "GRAND TOTAL", "Total:", "Summary" and a
+# lone "Σ" all mean the same thing on a schedule: the line is arithmetic, not a bar.
+FOOTER_PATTERN = re.compile(
+    r"^\s*(?:sub[\s\-–./]*total|grand[\s\-–./]*total|s\s*/\s*total|net[\s\-–./]*total"
+    r"|total|sum(?:mary)?|\u03a3)\b",
+    re.IGNORECASE,
+)
 DIAMETER_PATTERN = re.compile(r"(?:ø|dia\.?|t|y|d)?\s*(\d{1,3})\s*(?:mm)?", re.IGNORECASE)
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
 UNIT_IN_TEXT = re.compile(r"(mm|cm|m)\s*$", re.IGNORECASE)
@@ -289,6 +295,8 @@ class HeaderProposal:
     first_data_row: int = 0
     last_data_row: int = 0
     group_label: str = ""
+    # (index, total) when two tables share a worksheet side by side
+    segment: tuple[int, int] | None = None
 
     @property
     def span(self) -> int:
@@ -312,6 +320,8 @@ class HeaderProposal:
         }
         if self.quality:
             payload["match"] = self.quality
+        if self.segment is not None:
+            payload["segment"] = [self.segment[0], self.segment[1]]
         return payload
 
 
@@ -418,9 +428,9 @@ def _fit_score(field_name: str, values: Sequence[Any]) -> float:
             continue
         if field_name == "diameter_mm":
             dia, _ = to_diameter(value)
-            if dia is None:
-                bad += 1
-            elif 6 <= dia <= 40:
+            if dia is None or not 6 <= dia <= 40:
+                bad += 1  # a diameter no bar is made in
+            else:
                 good += 1
         elif field_name == "length_mm":
             mm, problem = to_int_mm(value, unit_hint="mm")
@@ -428,11 +438,13 @@ def _fit_score(field_name: str, values: Sequence[Any]) -> float:
                 bad += 1
             elif 100 <= mm <= 12_000 or to_int_mm(value)[1] is None and 0 < mm < 13:
                 good += 1
+            else:
+                bad += 1  # 37 600 is a total length, not a cutting length
         elif field_name == "quantity":
             qty, _ = to_quantity(value)
-            if qty is None:
-                bad += 1
-            elif qty <= 1_000:
+            if qty is None or qty > 1_000:
+                bad += 1  # a count of bars in one schedule row is small
+            else:
                 good += 1
         elif field_name == "spacing_mm":
             mm, _ = to_int_mm(value)
@@ -444,6 +456,265 @@ def _fit_score(field_name: str, values: Sequence[Any]) -> float:
     if sample == 0:
         return 0.0
     return round((good - bad) / sample * 1.5 * min(1.0, sample / 3), 3)
+
+
+# --------------------------------------------------------------------------- #
+# Read the values when the heading is not a heading
+# --------------------------------------------------------------------------- #
+# The load-bearing idea of this section: a schedule column says what it is twice —
+# once in its heading, once in the values below it. When the heading is a word no
+# reader knows ("Item", "Size", "Col 3"), the values still say "bar diameter" or
+# "a count of bars", and that is enough to import a real workbook without a
+# mapping form. A column is only *inferred* when the evidence is one-sided, and
+# the preview says which ones were (match: "inferred").
+
+STOCK_DIAMETERS = frozenset({6, 8, 10, 12, 14, 16, 20, 24, 25, 28, 32, 36, 40})
+DIAMETER_PREFIX = re.compile(r"^\s*(?:ø|Ø|φ|Φ|dia\.?|ds\.?|d|t|y)\s*[-– ]?\s*\d", re.IGNORECASE)
+CELL_UNIT = re.compile(r"\b(mm|cm|m)\b\s*$", re.IGNORECASE)
+# A count is a number, optionally followed by a word for "pieces". "B500BWR" is
+# not a count of 500, and a schedule is full of numbers hiding inside words.
+COUNT_CELL = re.compile(
+    r"^\s*(\d{1,5})(?:\.0+)?\s*(?:pcs?\.?|pieces?|nos?\.?|no\.?|nrs?\.?|each|ea\.?"
+    r"|units?|bars?|qty)?\s*$",
+    re.IGNORECASE,
+)
+
+# Minimum evidence for each field: below this a column stays unmapped and the
+# preview asks, rather than importing a guess.
+INFER_THRESHOLD = {"diameter_mm": 1.3, "length_mm": 0.9, "quantity": 1.3}
+MIN_SAMPLE = 2
+
+
+def _lookahead_end(rows: Sequence[Sequence[Any]], start: int, limit: int = 200) -> int:
+    """Rows below a heading that can be sampled: stops at a gap or a subtotal."""
+    blanks = 0
+    for index in range(start, min(len(rows), start + limit)):
+        row = rows[index]
+        if _blank(row):
+            blanks += 1
+            if blanks >= BLANK_GAP:
+                return index
+            continue
+        blanks = 0
+        if _is_footer(row):
+            return index
+    return min(len(rows), start + limit)
+
+
+def _data_values(
+    rows: Sequence[Sequence[Any]], start: int, end: int, column: int, limit: int = 80
+) -> list[Any]:
+    values: list[Any] = []
+    for index in range(start, min(len(rows), end)):
+        row = rows[index]
+        if _blank(row) or _is_footer(row):
+            continue
+        value = row[column] if column < len(row) else None
+        if _clean(value) == "":
+            continue
+        values.append(value)
+        if len(values) >= limit:
+            break
+    return values
+
+
+def _diameter_evidence(values: Sequence[Any]) -> float:
+    """``Ø12``, ``D12``, ``T16``, ``12mm``, ``12`` — a diameter column, or not."""
+    parsed: list[int] = []
+    prefixed = 0
+    for value in values:
+        dia, _problem = to_diameter(value)
+        if dia is None:
+            continue
+        parsed.append(dia)
+        if isinstance(value, str) and DIAMETER_PREFIX.match(value):
+            prefixed += 1
+    if not parsed:
+        return 0.0
+    share = len(parsed) / len(values)
+    if share < 0.8:
+        return 0.0
+    score = share
+    if prefixed * 3 >= len(values):
+        score += 1.0  # "Ø" or "D" in front is the strongest signal there is
+    distinct = set(parsed)
+    if distinct <= STOCK_DIAMETERS and len(distinct) <= 8:
+        score += 0.5  # 12/16/20 are bar sizes; 64/12 are not
+    return round(score, 3)
+
+
+def _length_evidence(values: Sequence[Any]) -> float:
+    """A cutting length is 100–12 000 mm, or a small number with a unit on it."""
+    plausible = 0
+    stated = 0
+    magnitudes: list[int] = []
+    for value in values:
+        mm, problem = to_int_mm(value)
+        if mm is None or problem is not None:
+            continue
+        if isinstance(value, str) and CELL_UNIT.search(_clean(value)):
+            stated += 1
+            plausible += 1
+            magnitudes.append(mm)
+        elif 100 <= mm <= 12_000:
+            plausible += 1
+            magnitudes.append(mm)
+        elif isinstance(value, (int, float)) and 0 < float(value) < 12:
+            plausible += 1  # bare metres, the ambiguity is reported elsewhere
+            magnitudes.append(mm)
+    if not plausible:
+        return 0.0
+    share = plausible / len(values)
+    if share < 0.8:
+        return 0.0
+    score = share
+    if stated:
+        score += 0.5  # "2,350 mm" said what it was
+    if len(magnitudes) >= 3 and min(magnitudes) < max(magnitudes):
+        score += 0.3  # a column of one constant is a setting, not a schedule
+    return round(score, 3)
+
+
+def _count_of(value: Any) -> int | None:
+    """The count in ``64``, ``64 pcs``, ``16 No.``, ``12 each`` — nothing else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 < value <= 10_000 else None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and 0 < value <= 10_000 else None
+    text = _clean(value)
+    if not text:
+        return None
+    match = COUNT_CELL.match(text)
+    if not match:
+        return None
+    count = int(match.group(1))
+    return count if 0 < count <= 10_000 else None
+
+
+def _quantity_evidence(values: Sequence[Any]) -> float:
+    """``64``, ``64 pcs``, ``16 No.``, ``12 each`` — a count, not a length."""
+    counts: list[int] = []
+    for value in values:
+        count = _count_of(value)
+        if count is None:
+            continue
+        counts.append(count)
+    if not counts:
+        return 0.0
+    share = len(counts) / len(values)
+    if share < 0.9:
+        return 0.0
+    if len(set(counts)) < 2:
+        # A column of one repeated number is a setting (a 150 mm spacing), and
+        # calling it a count would multiply every bar by 150.
+        return 0.0
+    score = share + (0.6 if share == 1.0 else 0.0)
+    if max(counts) <= 1_000:
+        score += 0.3
+    score += 0.2
+    return round(score, 3)
+
+
+_EVIDENCE = {
+    "diameter_mm": _diameter_evidence,
+    "length_mm": _length_evidence,
+    "quantity": _quantity_evidence,
+}
+
+
+def infer_columns(
+    rows: Sequence[Sequence[Any]],
+    start: int,
+    end: int,
+    columns: dict[str, int],
+    quality: dict[str, str],
+    bounds: tuple[int, int] | None = None,
+) -> list[str]:
+    """Let the values correct and complete the headings.
+
+    Two passes, both only for the three fields a schedule cannot do without:
+
+    1. **Drop a heading the values contradict.** A "Qty" column full of
+       "2 350 mm" is not a quantity. One stray note under a column is not a
+       contradiction, so this only fires when most cells disagree.
+    2. **Fill a required field from the column whose values say what it is.**
+       A column may be taken from an *optional* field ("Item", "Remarks") when
+       that field has no positive evidence of its own — a required field the file
+       clearly contains beats an optional label the reader merely recognised.
+
+    Returns the field names that were inferred rather than read from a heading.
+    """
+    low, high = bounds if bounds is not None else (0, 0)
+    width = 0
+    for index in range(start, min(len(rows), end)):
+        width = max(width, len(rows[index]))
+    if bounds is not None:
+        width = min(width, high)
+    if width <= low:
+        return []
+
+    cache: dict[int, list[Any]] = {}
+
+    def values(column: int) -> list[Any]:
+        if column not in cache:
+            cache[column] = _data_values(rows, start, end, column)
+        return cache[column]
+
+    holders = {column: field for field, column in columns.items()}
+    inferred: list[str] = []
+
+    # 1. a required heading contradicted by its own column is not a mapping
+    for field_name in REQUIRED_FIELDS:
+        column = columns.get(field_name)
+        if column is None:
+            continue
+        sample = values(column)
+        if len(sample) < 2 or _fit_score(field_name, sample) >= 0:
+            continue
+        del columns[field_name]
+        quality.pop(field_name, None)
+        holders.pop(column, None)
+
+    # 2. fill what is still missing, strongest evidence first
+    for field_name in REQUIRED_FIELDS:
+        if field_name in columns:
+            continue
+        evidence = _EVIDENCE[field_name]
+        best: tuple[float, int] | None = None
+        for column in range(low, width):
+            sample = values(column)
+            # Two rows are enough to read a column when the values agree; the
+            # evidence functions reject constants, so a spacing cannot sneak in.
+            if len(sample) < MIN_SAMPLE:
+                continue
+            holder = holders.get(column)
+            if holder in REQUIRED_FIELDS:
+                continue
+            if holder is not None:
+                # An optional heading keeps its column when its own values agree
+                # with it; a bare label with nothing behind it does not.
+                if quality.get(holder) == "exact" and _fit_score(holder, sample) > 0:
+                    continue
+            score = evidence(sample)
+            if score < INFER_THRESHOLD[field_name]:
+                continue
+            if best is None or score > best[0]:
+                best = (score, column)
+        if best is None:
+            continue
+        _score, column = best
+        taken_from = holders.pop(column, None)
+        if taken_from is not None:
+            columns.pop(taken_from, None)
+            quality.pop(taken_from, None)
+        columns[field_name] = column
+        quality[field_name] = "inferred"
+        holders[column] = field_name
+        inferred.append(field_name)
+
+    return inferred
 
 
 def _header_variants(
@@ -503,45 +774,81 @@ def _header_variants(
     return variants
 
 
+def _spans(cells: Sequence[str]) -> list[tuple[int, int]]:
+    """Column windows of ``cells``: the whole row, or one per side-by-side table."""
+    starts = _segment_starts(cells)
+    if len(starts) < 2:
+        return [(0, len(cells))]
+    return [
+        (low, starts[number + 1] if number + 1 < len(starts) else len(cells))
+        for number, low in enumerate(starts)
+    ]
+
+
 def _proposal_at(
     rows: Sequence[Sequence[Any]], index: int
 ) -> HeaderProposal | None:
     """Build the best header proposal starting at exactly row ``index``."""
     best: HeaderProposal | None = None
     for header_rows, cells, labels in _header_variants(rows, index):
-        columns, quality = _match_columns(cells)
-        hits = len(columns)
-        if hits < MIN_HEADER_HITS:
-            continue
-
-        required_hits = sum(1 for name in REQUIRED_FIELDS if name in columns)
         start = header_rows[-1] + 1
-        score = required_hits * 2.0 + hits
-        fit: dict[str, float] = {}
-        for field_name, column in columns.items():
-            column_fit = _fit_score(field_name, _column_values(rows, start, column))
-            fit[field_name] = column_fit
-            score += column_fit
+        lookahead = _lookahead_end(rows, start)
+        # Two schedules side by side share a heading row; each block is scored on
+        # its own columns, never as one wide table that mixes them.
+        for low, high in _spans(cells):
+            window = cells[low:high]
+            columns, quality = _match_columns(window)
+            if not columns:
+                continue
+            columns = {name: column + low for name, column in columns.items()}
+            # The heading is only half the evidence: "Item | Mark | Cutting
+            # Length | Remarks" is a real table whose diameter and quantity are
+            # in the values.
+            inferred = infer_columns(rows, start, lookahead, columns, quality, bounds=(low, high))
+            hits = len(columns)
+            if hits < MIN_HEADER_HITS:
+                continue
 
-        reasons = [f"{required_hits}/3 required columns, {hits} recognised"]
-        contradicted = [
-            FIELD_LABELS[name] for name, column_fit in fit.items() if column_fit < 0
-        ]
-        if contradicted:
-            reasons.append("values do not look like " + ", ".join(contradicted))
+            required_hits = sum(
+                1
+                for name in REQUIRED_FIELDS
+                if columns.get(name) is not None and quality.get(name) != "inferred"
+            )
+            # Values may complete a heading, never replace it: a title row above
+            # the schedule has data beneath it too, and it is not a heading. One
+            # column the sheet itself labels is the anchor.
+            if required_hits < 1:
+                continue
+            score = required_hits * 2.0 + hits
+            fit: dict[str, float] = {}
+            for field_name, column in columns.items():
+                column_fit = _fit_score(field_name, _column_values(rows, start, column))
+                fit[field_name] = column_fit
+                score += column_fit
 
-        candidate = HeaderProposal(
-            row_index=index,
-            columns=columns,
-            headers=labels,
-            score=score,
-            reasons=reasons,
-            header_rows=list(header_rows),
-            quality=quality,
-            fit=fit,
-        )
-        if best is None or candidate.score > best.score:
-            best = candidate
+            reasons = [f"{required_hits}/3 required columns, {hits} recognised"]
+            if inferred:
+                reasons.append(
+                    "read from the values: " + ", ".join(FIELD_LABELS[name] for name in inferred)
+                )
+            contradicted = [
+                FIELD_LABELS[name] for name, column_fit in fit.items() if column_fit < 0
+            ]
+            if contradicted:
+                reasons.append("values do not look like " + ", ".join(contradicted))
+
+            candidate = HeaderProposal(
+                row_index=index,
+                columns=columns,
+                headers=labels,
+                score=score,
+                reasons=reasons,
+                header_rows=list(header_rows),
+                quality=quality,
+                fit=fit,
+            )
+            if best is None or candidate.score > best.score:
+                best = candidate
     return best
 
 
@@ -557,9 +864,27 @@ def detect_header(rows: Sequence[Sequence[Any]], scan: int = 40) -> HeaderPropos
     return best
 
 
+def footer_label(row: Sequence[Any]) -> str:
+    """``"SUB TOTAL"`` when the row is a subtotal/summary line, else ``""``.
+
+    The label is not always in the first column — "Total:" often sits under the
+    description — so the first few non-empty cells are all considered.
+    """
+    checked = 0
+    for cell in row:
+        text = _clean(cell)
+        if not text:
+            continue
+        if FOOTER_PATTERN.match(text):
+            return text[:60]
+        checked += 1
+        if checked >= 3:
+            break
+    return ""
+
+
 def _is_footer(row: Sequence[Any]) -> bool:
-    first = _clean(row[0]) if row else ""
-    return bool(FOOTER_PATTERN.match(first))
+    return footer_label(row) != ""
 
 
 BLANK_GAP = 3  # consecutive empty rows end a table
@@ -579,6 +904,23 @@ def _single_text(row: Sequence[Any]) -> str:
     if _looks_numeric(only) or len(only) > 60:
         return ""
     return only
+
+
+def _heading_below(rows: Sequence[Sequence[Any]], start: int, limit: int = 4) -> bool:
+    """Is a row of headings just below ``start``?
+
+    A block title is followed by its own headings; a caption is followed by more
+    rows of the table it sits in.
+    """
+    for index in range(start, min(len(rows), start + limit)):
+        row = rows[index]
+        if _blank(row):
+            continue
+        if not _mostly_text(row):
+            return False
+        proposal = _proposal_at(rows, index)
+        return proposal is not None and len(proposal.columns) >= 2
+    return False
 
 
 def table_bounds(rows: Sequence[Sequence[Any]], proposal: HeaderProposal) -> tuple[int, int]:
@@ -602,13 +944,87 @@ def table_bounds(rows: Sequence[Sequence[Any]], proposal: HeaderProposal) -> tup
         if _is_footer(row):
             continue
         if _single_text(row):
-            break  # "FOOTING F2" starts the next block, it is not a bar
+            # "FOOTING F2" above the next block's headings starts a new table; a
+            # caption between the rows is a note, and the table continues below.
+            if _heading_below(rows, index + 1):
+                break
+            continue
         if _mostly_text(row) and index > start:
             later = _proposal_at(rows, index)
             if later is not None and len(later.columns) >= 2:
                 break  # the next table's heading
         last = index
     return start, last
+
+
+def _segment_starts(cells: Sequence[str]) -> list[int]:
+    """Where a second schedule begins on the same heading row.
+
+    Two tables side by side write "Dia | Length | Qty | Dia | Length | Qty" into
+    one row. The repeat of a required heading is the only reliable signal, so a
+    start is placed just after the previous block's last required heading.
+    """
+    seen: set[str] = set()
+    last_required = -1
+    starts = [0]
+    for column, cell in enumerate(cells):
+        if not cell:
+            continue
+        mapping, _quality = _match_columns([_normalise_header(cell)])
+        if not mapping:
+            continue
+        (field_name,) = mapping
+        if field_name not in REQUIRED_FIELDS:
+            continue
+        if field_name in seen and last_required >= 0:
+            starts.append(last_required + 1)
+            seen = set()
+        seen.add(field_name)
+        last_required = column
+    return starts
+
+
+def split_segments(
+    rows: Sequence[Sequence[Any]], proposal: HeaderProposal
+) -> list[HeaderProposal]:
+    """One heading row, several tables: give each its own columns.
+
+    A wide sheet holds two schedules next to each other. Read as one table, the
+    left headings win and the right block is either merged in or lost, so each
+    block gets its own mapping — and a row that says nothing for a block is not
+    that block's row.
+    """
+    spans = _spans(proposal.headers)
+    if len(spans) < 2:
+        return [proposal]
+
+    first = proposal.first_data_row or proposal.row_index + proposal.span
+    last = (proposal.last_data_row or len(rows) - 1) + 1
+    segments: list[HeaderProposal] = []
+    for low, high in spans:
+        cells = [_normalise_header(cell) for cell in proposal.headers[low:high]]
+        columns, quality = _match_columns(cells)
+        columns = {name: column + low for name, column in columns.items()}
+        infer_columns(rows, first, last, columns, quality, bounds=(low, high))
+        if sum(1 for name in REQUIRED_FIELDS if name in columns) < 2:
+            return [proposal]  # not two complete tables after all
+        segments.append(
+            HeaderProposal(
+                row_index=proposal.row_index,
+                columns=columns,
+                headers=list(proposal.headers),
+                score=proposal.score,
+                reasons=list(proposal.reasons),
+                header_rows=list(proposal.header_rows),
+                quality=quality,
+                fit=dict(proposal.fit),
+                first_data_row=proposal.first_data_row,
+                last_data_row=proposal.last_data_row,
+                group_label=proposal.group_label,
+                segment=(len(segments) + 1, len(spans)),
+            )
+        )
+    return segments
 
 
 def detect_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[HeaderProposal]:
@@ -648,7 +1064,7 @@ def detect_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[Header
             break
         if found is None:
             break
-        tables.append(found)
+        tables.extend(split_segments(rows, found))
         pointer = found.last_data_row + 1
         while pointer < len(rows) and (_blank(rows[pointer]) or _is_footer(rows[pointer])):
             pointer += 1
@@ -715,7 +1131,8 @@ def parse_rows(
     length_unit: str = "mm",
     mapping_override: dict[str, int] | None = None,
 ) -> list[ParsedRow]:
-    """Turn the data rows below one heading into typed rows with per-cell problems."""
+    """Turn the data rows below one heading into typed rows with per-cell problems.
+    """
     columns = resolve_columns(proposal, mapping_override)
 
     # A header that states its unit beats the inferred/CLI one: the engineer
@@ -736,6 +1153,8 @@ def parse_rows(
             continue
         if _is_footer(row):
             continue
+        if not _carries_bar(row, columns):
+            continue  # a title or a note inside the table's span, not a bar
 
         def cell(field_name: str) -> Any:
             column = columns.get(field_name)
@@ -790,6 +1209,32 @@ def parse_rows(
         )
 
     return parsed
+
+
+def _carries_bar(row: Sequence[Any], columns: dict[str, int]) -> bool:
+    """Does this row say anything about a bar at all?
+
+    A caption, a spacer or a note sitting inside a table's span is not a bar and
+    must not become an "empty row" the operator has to look at.
+    """
+    for field_name in REQUIRED_FIELDS:
+        column = columns.get(field_name)
+        if column is not None and column < len(row) and _clean(row[column]):
+            return True
+    return False
+
+
+def _trailing_number(row: Sequence[Any]) -> float | None:
+    """The last number a summary row states — the sheet's own subtotal."""
+    for value in reversed(row):
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            return float(value)
+        text = _clean(value).replace(" ", "").replace(",", "")
+        if text and re.fullmatch(r"-?\d+(?:\.\d+)?", text):
+            return float(text)
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -1090,19 +1535,30 @@ def _describe_sheet(
 
 
 def _column_detail(
-    proposal: HeaderProposal, columns: dict[str, int], units: dict[str, Any]
+    entries: dict[str, tuple[int, HeaderProposal]], units: dict[str, Any]
 ) -> dict[str, Any]:
+    """One reading per field across every table the sheet offered.
+
+    The preview describes the import, not one table in it: where the first table
+    reads its diameter from the values and the second has a real "Dia" heading,
+    the chips say "inferred" for the first and the tables list shows which is
+    which.
+    """
     detail: dict[str, Any] = {}
     for name in (*REQUIRED_FIELDS, *OPTIONAL_FIELDS):
-        column = columns.get(name)
-        if column is None:
+        found = entries.get(name)
+        if found is None:
             continue
-        header = proposal.headers[column] if column < len(proposal.headers) else ""
+        column, table = found
+        header = table.headers[column] if column < len(table.headers) else ""
         entry: dict[str, Any] = {
             "column": column,
             "header": header,
-            "match": proposal.quality.get(name, "assumed"),
+            "match": table.quality.get(name, "assumed"),
+            "table_row": table.row_index + 1,
         }
+        if table.segment is not None:
+            entry["segment"] = list(table.segment)
         if name in ("length_mm", "spacing_mm"):
             entry["unit"] = units.get("unit", "mm")
         detail[name] = entry
@@ -1157,9 +1613,52 @@ def parse_file(
         rows = read_sheets(path, row_limit=MAX_ROWS)[selected][1]
         tables = sheet_tables(rows)
 
-    primary = max(tables, key=lambda table: table.score)
-    columns = resolve_columns(primary, mapping_override)
-    missing = [field_name for field_name in REQUIRED_FIELDS if field_name not in columns]
+    # Every table is judged on its own headings: one worksheet may hold a
+    # complete schedule and a half-written block, and the complete ones decide
+    # what can be imported. An incomplete block is reported, not guessed at.
+    resolved: dict[int, dict[str, int]] = {}
+    readable: list[HeaderProposal] = []
+    incomplete: list[dict[str, Any]] = []
+    for table in tables:
+        table_columns = resolve_columns(table, mapping_override)
+        resolved[id(table)] = table_columns
+        table_missing = [name for name in REQUIRED_FIELDS if name not in table_columns]
+        if table_missing:
+            incomplete.append(
+                {
+                    "header_row": table.row_index + 1,
+                    "missing": table_missing,
+                    "inferred": _inferred_fields(table),
+                    "segment": list(table.segment) if table.segment else None,
+                }
+            )
+            continue
+        readable.append(table)
+
+    if readable:
+        primary = max(readable, key=lambda table: table.score)
+        columns = resolved[id(primary)]
+        missing: list[str] = []
+        # One chip per field, and the chip never hides a guess: when one table
+        # reads a field from its values and another has a real heading, the
+        # weaker reading is the one a human should be told about.
+        merged: dict[str, tuple[int, HeaderProposal]] = {}
+        rank = {"inferred": 0, "assumed": 1, "prefix": 2, "exact": 3}
+        for table in [primary] + [other for other in readable if other is not primary]:
+            for field_name, column in resolved[id(table)].items():
+                held = merged.get(field_name)
+                if held is None:
+                    merged[field_name] = (column, table)
+                    continue
+                quality = table.quality.get(field_name, "assumed")
+                held_quality = held[1].quality.get(field_name, "assumed")
+                if rank.get(quality, 1) < rank.get(held_quality, 1):
+                    merged[field_name] = (column, table)
+    else:
+        merged = {}
+        primary = max(tables, key=lambda table: table.score)
+        columns = resolved[id(primary)]
+        missing = [name for name in REQUIRED_FIELDS if name not in columns]
 
     units = infer_length_unit(
         rows,
@@ -1185,7 +1684,7 @@ def parse_file(
         ).with_detail({"missing": missing, "found": found, "header": primary.as_dict()})
 
     parsed: list[ParsedRow] = []
-    for table in tables:
+    for table in readable:
         parsed.extend(
             parse_rows(
                 rows,
@@ -1197,8 +1696,9 @@ def parse_file(
         )
 
     parsed.sort(key=lambda row: row.source_row)
+    skipped = _summary_rows(rows, min(table.row_index for table in readable))
     duplicates = find_duplicates(parsed)
-    attention = _attention(units, duplicates, parsed, tables)
+    attention = _attention(units, duplicates, parsed, readable, skipped, incomplete)
 
     return {
         "ok": True,
@@ -1216,18 +1716,28 @@ def parse_file(
                 "first_data_row": table.first_data_row + 1,
                 "last_data_row": table.last_data_row + 1,
                 "rows": max(0, table.last_data_row - table.first_data_row + 1),
+                "columns": _table_columns(table),
+                "inferred": _inferred_fields(table),
+                "segment": list(table.segment) if table.segment else None,
             }
             for table in tables
         ],
-        "columns": _column_detail(primary, columns, units),
+        "tables_incomplete": incomplete,
+        "skipped": skipped,
+        "columns": _column_detail(merged, units),
         "units": units,
         "rows": [row.as_dict() for row in parsed],
         "duplicates": duplicates,
         "attention": attention,
         "stats": {
             "rows": len(parsed),
+            "tables": len(readable),
+            "skipped": len(skipped),
             "clean": sum(1 for row in parsed if not row.problems),
             "with_problems": sum(1 for row in parsed if row.problems),
+            # Notes ("2 summary rows skipped") are not questions; only an
+            # unattended ambiguity is.
+            "questions": sum(1 for entry in attention if entry.get("severity") == "action"),
             # Pieces that can be cut if every believable row is kept; flagged
             # pieces are the ones the operator still has to look at.
             "pieces": sum(row.quantity or 0 for row in parsed if not row.problems),
@@ -1239,11 +1749,53 @@ def parse_file(
     }
 
 
+def _summary_rows(
+    rows: Sequence[Sequence[Any]], start: int = 0
+) -> list[dict[str, Any]]:
+    """Subtotal rows anywhere in the sheet — arithmetic, not bars.
+
+    The preview lists them as skipped so "SUB TOTAL 76" is accounted for instead
+    of being reported as unreadable data.
+    """
+    found: list[dict[str, Any]] = []
+    for index in range(max(0, start), len(rows)):
+        row = rows[index]
+        if _blank(row) or not _is_footer(row):
+            continue
+        found.append(
+            {
+                "source_row": index + 1,
+                "label": footer_label(row),
+                "text": " ".join(str(value) for value in row if _clean(value))[:120],
+                "value": _trailing_number(row),
+            }
+        )
+    return found
+
+
+def _inferred_fields(table: HeaderProposal) -> list[str]:
+    """Fields this table read from its values rather than from a heading."""
+    return [name for name, quality in table.quality.items() if quality == "inferred"]
+
+
+def _table_columns(table: HeaderProposal) -> dict[str, dict[str, Any]]:
+    detail: dict[str, dict[str, Any]] = {}
+    for field_name, column in sorted(table.columns.items(), key=lambda item: item[1]):
+        detail[field_name] = {
+            "column": column,
+            "header": table.headers[column] if column < len(table.headers) else "",
+            "match": table.quality.get(field_name, "none"),
+        }
+    return detail
+
+
 def _attention(
     units: dict[str, Any],
     duplicates: dict[str, Any],
     rows: Sequence[ParsedRow],
     tables: Sequence[HeaderProposal],
+    skipped: Sequence[dict[str, Any]] = (),
+    incomplete: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -1252,6 +1804,7 @@ def _attention(
             {
                 "kind": "unit",
                 "code": "length_unit_ambiguous",
+                "severity": "action",
                 "field": "length_mm",
                 "unit": units["unit"],
                 "candidates": units.get("candidates", []),
@@ -1264,6 +1817,7 @@ def _attention(
             {
                 "kind": "duplicate",
                 "code": "duplicate_rows",
+                "severity": "action",
                 "rows": duplicates["rows"],
                 "pieces": duplicates["pieces"],
                 "details": duplicates["details"],
@@ -1275,6 +1829,7 @@ def _attention(
             {
                 "kind": "rows",
                 "code": "rows_need_attention",
+                "severity": "action",
                 "rows": flagged,
                 "pieces": sum(row.quantity or 0 for row in rows if row.problems),
             }
@@ -1284,21 +1839,52 @@ def _attention(
             {
                 "kind": "tables",
                 "code": "several_tables",
+                "severity": "info",
                 "tables": len(tables),
                 "rows": sum(max(0, t.last_data_row - t.first_data_row + 1) for t in tables),
             }
         )
-    guessed = [
-        field_name
-        for field_name, quality in (tables[0].quality.items() if tables else [])
-        if quality != "exact"
-    ]
+    if incomplete:
+        attention.append(
+            {
+                "kind": "tables",
+                "code": "table_incomplete",
+                "severity": "action",
+                "tables": list(incomplete),
+            }
+        )
+    if skipped:
+        attention.append(
+            {
+                "kind": "skipped",
+                "code": "summary_rows_skipped",
+                "severity": "info",
+                "rows": len(skipped),
+                "details": list(skipped),
+            }
+        )
+    guessed = sorted(
+        {
+            field_name
+            for table in tables
+            for field_name, quality in table.quality.items()
+            if quality != "exact"
+        }
+    )
     if guessed:
         attention.append(
             {
                 "kind": "columns",
                 "code": "columns_interpreted",
+                "severity": "info",
                 "fields": guessed,
+                "inferred": sorted(
+                    {
+                        field_name
+                        for table in tables
+                        for field_name in _inferred_fields(table)
+                    }
+                ),
             }
         )
     return attention

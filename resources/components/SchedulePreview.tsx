@@ -4,9 +4,11 @@ import {
   previewSchedule,
   type FieldStatus,
   type ImportNote,
+  type IncompleteTable,
   type Preview,
   type PreviewRow,
   type SheetInfo,
+  type SkippedRow,
   type UploadRecord,
 } from '../api/client';
 import { bytes, metres, qty, timestamp } from '../lib/format';
@@ -69,6 +71,45 @@ function RowTable({ preview }: { preview: Preview }) {
   );
 }
 
+/**
+ * Subtotal rows are the sheet's own arithmetic: they are left out of the import,
+ * and said to be left out. Showing them beats hiding them — "SUB TOTAL 76" is
+ * how the engineer checks the import against the sheet.
+ */
+function SkippedRows({ rows, incomplete }: { rows: SkippedRow[]; incomplete: IncompleteTable[] }) {
+  if (rows.length === 0 && incomplete.length === 0) {
+    return null;
+  }
+  return (
+    <details className="details">
+      <summary>
+        {rows.length > 0
+          ? `${qty(rows.length)} summary row${rows.length === 1 ? '' : 's'} skipped — show ${
+              rows.length === 1 ? 'it' : 'them'
+            }`
+          : `${qty(incomplete.length)} table${incomplete.length === 1 ? '' : 's'} could not be read — show ${
+              incomplete.length === 1 ? 'it' : 'them'
+            }`}
+      </summary>
+      <ul className="plain-list">
+        {rows.map((row) => (
+          <li key={`skipped-${row.source_row}`}>
+            <span className="mono">row {row.source_row}</span> {row.label || 'subtotal'}
+            {row.value === null ? '' : ` · ${qty(row.value)}`}{' '}
+            <span className="muted">— the sheet totals its own rows; recalculated from the rows above</span>
+          </li>
+        ))}
+        {incomplete.map((table) => (
+          <li key={`incomplete-${table.header_row}`}>
+            <span className="mono">row {table.header_row}</span> table has no{' '}
+            {table.missing.join(' or ')} column <span className="muted">— left out of the import</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** One field of the schedule: what was found, and whether it needs a look. */
 function FieldChip({ field }: { field: FieldStatus }) {
   const state = field.state;
@@ -79,7 +120,7 @@ function FieldChip({ field }: { field: FieldStatus }) {
       : state === 'missing'
         ? 'Not in the file'
         : state === 'interpreted'
-          ? 'Understood'
+          ? 'Interpreted'
           : 'Confirmed';
   return (
     <span className={`chip ${tone}`} title={field.note}>
@@ -293,7 +334,12 @@ export function SchedulePreview({
                   {preview.sheet.sheets_scanned && preview.sheet.sheets_scanned > 1
                     ? `${qty(preview.sheet.sheets_scanned)} worksheets scanned · `
                     : ''}
-                  {tables.length > 1 ? `${qty(tables.length)} tables · ` : ''}
+                  {tables.length > 1
+                    ? `${qty(tables.length)} ${
+                        tables.some((table) => table.segment) ? 'tables side by side' : 'tables'
+                      } · `
+                    : ''}
+                  {(summary?.skipped ?? 0) > 0 ? `${qty(summary?.skipped ?? 0)} summary rows skipped · ` : ''}
                   {qty(summary?.pieces ?? 0)} detected items
                   {preview.units.source === 'header' && preview.units.header
                     ? ` · lengths in ${preview.units.unit} (the heading says “${preview.units.header}”)`
@@ -343,6 +389,8 @@ export function SchedulePreview({
             ) : null}
 
             <RowTable preview={preview} />
+
+            <SkippedRows rows={preview.skipped ?? []} incomplete={preview.tables_incomplete ?? []} />
 
             <div className="row row--end">
               <button

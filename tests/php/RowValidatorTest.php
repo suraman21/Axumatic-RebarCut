@@ -152,6 +152,82 @@ return [
         Assert::same('E1002', $thrown->errorCode);
     },
 
+    'the verdict workbook reports 104 pieces and asks nothing' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['skipped'] = [
+            ['source_row' => 7, 'label' => 'SUB TOTAL', 'text' => 'SUB TOTAL 76', 'value' => 76],
+            ['source_row' => 12, 'label' => 'GRAND TOTAL', 'text' => 'GRAND TOTAL 104', 'value' => 104],
+        ];
+        $payload['columns'] = [
+            'diameter_mm' => ['column' => 0, 'header' => 'Item', 'match' => 'inferred'],
+            'length_mm' => ['column' => 2, 'header' => 'Cutting Length', 'match' => 'exact'],
+            'quantity' => ['column' => 3, 'header' => 'Remarks', 'match' => 'inferred'],
+        ];
+        $payload['attention'] = [
+            [
+                'code' => 'summary_rows_skipped',
+                'kind' => 'skipped',
+                'severity' => 'info',
+                'rows' => 2,
+                'details' => $payload['skipped'],
+            ],
+            [
+                'code' => 'columns_interpreted',
+                'kind' => 'columns',
+                'severity' => 'info',
+                'fields' => ['diameter_mm', 'quantity'],
+                'inferred' => ['diameter_mm', 'quantity'],
+            ],
+        ];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+
+        Assert::same(104, $preview->importablePieces());
+        Assert::same(261180, $preview->importableLengthMm());
+        Assert::same(2, $array['summary']['skipped']);
+        Assert::same('SUB TOTAL', $array['skipped'][0]['label']);
+        Assert::same(0, $array['summary']['needs_attention'], 'explaining a reading is not asking a question');
+
+        $codes = array_map(static fn (array $note): string => $note['code'], $array['notes']);
+        Assert::same(['summary_rows_skipped', 'columns_interpreted'], $codes);
+        Assert::contains('SUB TOTAL', $array['notes'][0]['title'] . $array['notes'][0]['detail']);
+        Assert::same('Columns read from the values', $array['notes'][1]['title']);
+        Assert::contains('bar diameters', $array['notes'][1]['detail']);
+
+        $diameter = null;
+        foreach ($array['fields'] as $field) {
+            if ($field['field'] === 'diameter_mm') {
+                $diameter = $field;
+            }
+        }
+        Assert::same('interpreted', $diameter['state']);
+        Assert::same('Read from the values, not the heading “Item”', $diameter['note']);
+    },
+
+    'a table with no quantity column is named, not silently dropped' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['tables_incomplete'] = [
+            ['header_row' => 14, 'missing' => ['quantity'], 'inferred' => []],
+        ];
+        $payload['attention'] = [[
+            'code' => 'table_incomplete',
+            'kind' => 'tables',
+            'severity' => 'action',
+            'tables' => $payload['tables_incomplete'],
+        ]];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+
+        Assert::same(1, $array['summary']['needs_attention']);
+        Assert::same('table_incomplete', $array['notes'][0]['code']);
+        Assert::same('check', $array['notes'][0]['state']);
+        Assert::contains('row 14', $array['notes'][0]['detail']);
+        Assert::contains('quantity', $array['notes'][0]['detail']);
+        Assert::same(104, $preview->importablePieces(), 'the complete table is still imported');
+    },
+
     'row labels identify the spreadsheet line' => static function (): void {
         $row = (new RowValidator())->review(fixture('parsed.json'))->rows[0];
         Assert::contains('F1', $row->label());

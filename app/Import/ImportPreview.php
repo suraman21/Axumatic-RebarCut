@@ -20,6 +20,8 @@ final class ImportPreview
      * @param list<array<string,mixed>> $notes
      * @param array<string,mixed> $duplicates
      * @param list<array<string,mixed>> $tables
+     * @param list<array<string,mixed>> $skipped
+     * @param list<array<string,mixed>> $tablesIncomplete
      */
     private function __construct(
         public readonly array $sheet,
@@ -30,6 +32,8 @@ final class ImportPreview
         public readonly array $notes = [],
         public readonly array $duplicates = [],
         public readonly array $tables = [],
+        public readonly array $skipped = [],
+        public readonly array $tablesIncomplete = [],
     ) {
     }
 
@@ -42,6 +46,8 @@ final class ImportPreview
      * @param list<array<string,mixed>> $notes
      * @param array<string,mixed> $duplicates
      * @param list<array<string,mixed>> $tables
+     * @param list<array<string,mixed>> $skipped
+     * @param list<array<string,mixed>> $tablesIncomplete
      */
     public static function from(
         array $sheet,
@@ -52,6 +58,8 @@ final class ImportPreview
         array $notes = [],
         array $duplicates = [],
         array $tables = [],
+        array $skipped = [],
+        array $tablesIncomplete = [],
     ): self {
         return new self(
             $sheet,
@@ -75,6 +83,8 @@ final class ImportPreview
             $notes,
             $duplicates,
             array_values($tables),
+            array_values($skipped),
+            array_values($tablesIncomplete),
         );
     }
 
@@ -164,6 +174,8 @@ final class ImportPreview
             'pieces' => $this->importablePieces(),
             'total_length_mm' => $this->importableLengthMm(),
             'by_diameter' => $this->byDiameter(),
+            'tables' => count($this->tables),
+            'skipped' => count($this->skipped),
             'needs_attention' => $this->needsAttention(),
             'open_question' => $this->openQuestion(),
         ];
@@ -181,6 +193,8 @@ final class ImportPreview
             'notes' => $this->notes,
             'duplicates' => $this->duplicates,
             'tables' => $this->tables,
+            'tables_incomplete' => $this->tablesIncomplete,
+            'skipped' => $this->skipped,
             'rows' => array_map(static fn (ScheduleRow $row): array => $row->toArray(), $this->rows),
             'summary' => $this->summary(),
         ];

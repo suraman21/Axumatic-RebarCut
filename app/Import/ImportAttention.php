@@ -29,6 +29,13 @@ final class ImportAttention
 
     private const UNIT_LABEL = ['mm' => 'millimetres', 'cm' => 'centimetres', 'm' => 'metres'];
 
+    /** What a column's cells look like, when the heading did not say. */
+    private const VALUE_NOUNS = [
+        'diameter_mm' => 'bar diameters',
+        'length_mm' => 'cutting lengths',
+        'quantity' => 'counts of bars',
+    ];
+
     /**
      * @param list<array<string,mixed>> $items reader attention items
      * @param array<string,array<string,mixed>> $columns field => detected column
@@ -74,7 +81,10 @@ final class ImportAttention
             if (is_array($column)) {
                 $state = 'confirmed';
                 $note = 'Read from “' . (string) ($column['header'] ?? '') . '”';
-                if (($column['match'] ?? 'exact') !== 'exact') {
+                if (($column['match'] ?? 'exact') === 'inferred') {
+                    $state = 'interpreted';
+                    $note = 'Read from the values, not the heading “' . (string) ($column['header'] ?? '') . '”';
+                } elseif (($column['match'] ?? 'exact') !== 'exact') {
                     $state = 'interpreted';
                     $note = '“' . (string) ($column['header'] ?? '') . '” understood as ' . strtolower($label);
                 }
@@ -129,6 +139,8 @@ final class ImportAttention
                 'state' => 'ok',
             ],
             'columns_interpreted' => self::interpretedNote($item, $columns),
+            'summary_rows_skipped' => self::skippedNote($item),
+            'table_incomplete' => self::incompleteNote($item),
             default => null,
         };
     }
@@ -229,25 +241,116 @@ final class ImportAttention
      */
     private static function interpretedNote(array $item, array $columns): array
     {
+        $inferred = array_map(
+            'strval',
+            is_array($item['inferred'] ?? null) ? $item['inferred'] : []
+        );
         $bits = [];
         foreach (is_array($item['fields'] ?? null) ? $item['fields'] : [] as $field) {
-            $column = $columns[(string) $field] ?? null;
+            $field = (string) $field;
+            $label = strtolower(self::FIELD_LABELS[$field] ?? $field);
+            $column = $columns[$field] ?? null;
             if (!is_array($column)) {
                 continue;
             }
-            $bits[] = '“' . (string) ($column['header'] ?? '') . '” → '
-                . strtolower(self::FIELD_LABELS[(string) $field] ?? (string) $field);
+            $header = (string) ($column['header'] ?? '');
+            $bits[] = in_array($field, $inferred, true)
+                ? 'the ' . $label . ' came from the column headed “' . $header
+                    . '”, because its values are ' . (self::VALUE_NOUNS[$field] ?? $label)
+                : '“' . $header . '” → ' . $label;
         }
 
         return [
             'code' => 'columns_interpreted',
             'kind' => 'columns',
             'state' => 'ok',
-            'title' => 'Columns understood from their headings',
+            'title' => $inferred === []
+                ? 'Columns understood from their headings'
+                : 'Columns read from the values',
             'detail' => $bits === []
                 ? 'Some headings were not spelled the usual way.'
-                : 'These headings were not spelled the usual way, but the values fit: '
+                : ($inferred === []
+                    ? 'These headings were not spelled the usual way, but the values fit: '
+                    : 'The heading did not say what the column is, so the values were read instead: ')
                     . implode('; ', $bits) . '.',
+            'inferred' => $inferred,
+        ];
+    }
+
+    /**
+     * Subtotal rows are the sheet's own arithmetic. They are skipped, and said to
+     * be skipped — never reported as unreadable rows.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function skippedNote(array $item): array
+    {
+        $details = is_array($item['details'] ?? null) ? $item['details'] : [];
+        $bits = [];
+        foreach (array_slice($details, 0, 6) as $detail) {
+            if (!is_array($detail)) {
+                continue;
+            }
+            $label = trim((string) ($detail['label'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $row = (int) ($detail['source_row'] ?? 0);
+            $value = $detail['value'] ?? null;
+            $bits[] = $label . ($row > 0 ? ' (row ' . $row . ')' : '')
+                . (is_numeric($value) ? ': ' . self::count((int) $value) : '');
+        }
+
+        return [
+            'code' => 'summary_rows_skipped',
+            'kind' => 'skipped',
+            'state' => 'ok',
+            'title' => self::plural((int) ($item['rows'] ?? count($details)), 'summary row', 'summary rows')
+                . ' skipped',
+            'detail' => ($bits === []
+                ? 'The sheet totals its own rows.'
+                : implode('; ', $bits) . '.')
+                . ' They are the sheet\'s arithmetic, not bars, so they are left out of the import —'
+                . ' the plan is recalculated from the rows themselves.',
+            'rows' => (int) ($item['rows'] ?? count($details)),
+            'details' => array_slice($details, 0, 10),
+        ];
+    }
+
+    /**
+     * A table on the sheet that could not be read on its own headings — a block
+     * with no quantity column, say. It is named, not silently dropped.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function incompleteNote(array $item): array
+    {
+        $tables = is_array($item['tables'] ?? null) ? $item['tables'] : [];
+        $bits = [];
+        foreach (array_slice($tables, 0, 4) as $table) {
+            if (!is_array($table)) {
+                continue;
+            }
+            $missing = array_map(
+                static fn ($field): string => strtolower(self::FIELD_LABELS[(string) $field] ?? (string) $field),
+                is_array($table['missing'] ?? null) ? $table['missing'] : []
+            );
+            $row = (int) ($table['header_row'] ?? 0);
+            $bits[] = 'the table starting on row ' . $row
+                . ($missing === [] ? '' : ' has no ' . implode(' or ', $missing) . ' column');
+        }
+
+        return [
+            'code' => 'table_incomplete',
+            'kind' => 'tables',
+            'state' => 'check',
+            'title' => self::plural(count($tables), 'table', 'tables') . ' could not be read',
+            'detail' => ($bits === [] ? 'A table on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
+                . ' The complete tables on the sheet were imported; map this one by hand if it '
+                . 'holds bars the plan needs.',
+            'tables' => array_slice($tables, 0, 10),
         ];
     }
 

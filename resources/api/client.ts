@@ -208,8 +208,38 @@ export type PreviewSummary = {
   pieces: number;
   total_length_mm: number;
   by_diameter: DiameterTotal[];
+  /** Tables that were read; a worksheet often holds more than one. */
+  tables?: number;
+  /** Subtotal rows ("SUB TOTAL") left out — the sheet's own arithmetic. */
+  skipped?: number;
   needs_attention?: number;
   open_question?: ImportNote | null;
+};
+
+/** A subtotal row: skipped, and said to be skipped rather than flagged. */
+export type SkippedRow = {
+  source_row: number;
+  label: string;
+  text: string;
+  value: number | null;
+};
+
+/** A table on the sheet the reader could not read on its own headings. */
+export type IncompleteTable = {
+  header_row: number;
+  missing: string[];
+  inferred: string[];
+};
+
+export type PreviewTable = {
+  header_row: number;
+  rows: number;
+  first_data_row: number;
+  last_data_row: number;
+  /** Fields this table read from the values instead of from a heading. */
+  inferred?: string[];
+  /** `[index, total]` when the sheet holds tables side by side. */
+  segment?: [number, number] | null;
 };
 
 /** How one field was found, in the words the preview shows. */
@@ -240,7 +270,7 @@ export type UnitReading = {
 /** A question the import asks inline instead of sending the user to a form. */
 export type ImportNote = {
   code: string;
-  kind: 'unit' | 'duplicate' | 'rows' | 'tables' | 'columns' | string;
+  kind: 'unit' | 'duplicate' | 'rows' | 'tables' | 'columns' | 'skipped' | string;
   state?: 'check' | 'ok';
   title: string;
   detail: string;
@@ -265,11 +295,16 @@ export type Preview = {
   sheet: { index: number; name: string; auto_selected?: boolean; sheets_scanned?: number };
   header: SheetHeader;
   units: UnitReading;
-  columns?: Record<string, { column: number; header: string; match: string; unit: string }>;
+  columns?: Record<
+    string,
+    { column: number; header: string; match: string; unit: string; table_row?: number }
+  >;
   fields?: FieldStatus[];
   notes?: ImportNote[];
   duplicates?: { groups: number; rows: number; pieces: number; details: DuplicateGroup[] };
-  tables?: { header_row: number; rows: number; first_data_row: number; last_data_row: number }[];
+  tables?: PreviewTable[];
+  tables_incomplete?: IncompleteTable[];
+  skipped?: SkippedRow[];
   rows: PreviewRow[];
   summary: PreviewSummary;
 };

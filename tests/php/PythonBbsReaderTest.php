@@ -36,6 +36,56 @@ return [
         Assert::same(30.0, $call['timeout']);
     },
 
+    'skipped subtotal rows, inferred columns and half tables are carried through' => static function (): void {
+        $raw = [
+            'ok' => true,
+            'sheet' => ['index' => 0, 'name' => 'BBS'],
+            'header' => ['row_index' => 3, 'columns' => [], 'headers' => ['Item', 'Mark']],
+            'units' => ['length' => 'mm', 'unit' => 'mm'],
+            'rows' => [],
+            'columns' => [
+                'diameter_mm' => ['column' => 0, 'header' => 'Item', 'match' => 'inferred'],
+            ],
+            'tables' => [
+                ['header_row' => 3, 'rows' => 2, 'inferred' => ['diameter_mm'], 'segment' => null],
+                ['header_row' => 3, 'rows' => 2, 'inferred' => [], 'segment' => [2, 2]],
+            ],
+            'tables_incomplete' => [
+                ['header_row' => 14, 'missing' => ['quantity'], 'inferred' => []],
+            ],
+            'skipped' => [
+                ['source_row' => 7, 'label' => 'SUB TOTAL', 'text' => 'SUB TOTAL 76', 'value' => 76],
+            ],
+            'attention' => [
+                [
+                    'code' => 'summary_rows_skipped',
+                    'kind' => 'skipped',
+                    'rows' => 1,
+                    'details' => [['source_row' => 7, 'label' => 'SUB TOTAL', 'text' => 'x', 'value' => 76]],
+                ],
+                ['code' => 'columns_interpreted', 'kind' => 'columns', 'fields' => ['diameter_mm'], 'inferred' => ['diameter_mm']],
+                ['code' => 'table_incomplete', 'kind' => 'tables', 'tables' => [['header_row' => 14, 'missing' => ['quantity']]]],
+            ],
+        ];
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode($raw, JSON_THROW_ON_ERROR)),
+        ]);
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/reported.xlsx');
+
+        Assert::same('inferred', $payload['columns']['diameter_mm']['match']);
+        Assert::same('SUB TOTAL', $payload['skipped'][0]['label']);
+        Assert::same(76, $payload['skipped'][0]['value']);
+        Assert::same(['diameter_mm'], $payload['tables'][0]['inferred']);
+        Assert::same([2, 2], $payload['tables'][1]['segment']);
+        Assert::same(['quantity'], $payload['tables_incomplete'][0]['missing']);
+
+        $codes = array_map(static fn (array $item): string => $item['code'], $payload['attention']);
+        Assert::same(['summary_rows_skipped', 'columns_interpreted', 'table_incomplete'], $codes);
+        Assert::same('SUB TOTAL', $payload['attention'][0]['details'][0]['label']);
+        Assert::same(['diameter_mm'], $payload['attention'][1]['inferred']);
+        Assert::same(['quantity'], $payload['attention'][2]['tables'][0]['missing']);
+    },
+
     'both subcommands are invoked as python -m optimizer.bbs' => static function (): void {
         $payload = json_encode(['ok' => true, 'rows' => [], 'sheets' => []], JSON_THROW_ON_ERROR);
         $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);

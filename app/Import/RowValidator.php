@@ -100,6 +100,8 @@ final class RowValidator
             ),
             is_array($payload['duplicates'] ?? null) ? $payload['duplicates'] : [],
             is_array($payload['tables'] ?? null) ? array_values($payload['tables']) : [],
+            is_array($payload['skipped'] ?? null) ? array_values($payload['skipped']) : [],
+            is_array($payload['tables_incomplete'] ?? null) ? array_values($payload['tables_incomplete']) : [],
         );
     }
 

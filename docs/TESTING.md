@@ -131,9 +131,11 @@ accompanied by an expected-JSON golden file when used for golden tests. Add a ne
 fixture whenever a real file breaks the importer — that is how the importer
 becomes robust.
 
-The automatic-import cases ([ADR-0018](ADR/0018-automatic-import-first.md)) are
-**built in the test** with openpyxl (`AutomaticImportTests`), not committed, so
-each one states its own layout where a reader will see it:
+The automatic-import cases ([ADR-0018](ADR/0018-automatic-import-first.md)) and
+the value-reading cases ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md))
+are **built in the test** with openpyxl (`AutomaticImportTests`,
+`ValueReadingTests`), not committed, so each one states its own layout where a
+reader will see it:
 
 | Case | Asserts |
 |---|---|
@@ -149,6 +151,22 @@ each one states its own layout where a reader will see it:
 | `Size / Len / Count`, `Bar Ø / L / Q'ty` | understood from the headings and the values |
 | `Dia + Cutting Length` and no quantity | `missing_columns` with `detail.missing = ["quantity"]` — never invented |
 | titles and a notes block | no row is invented from prose |
+
+The value-reading cases reproduce the verdict of the engineer who owns a
+workbook, and pin the evidence rules in both directions:
+
+| Case | Asserts |
+|---|---|
+| `Item / Mark / Cutting Length / Remarks`, `Ø12`/`D12`, `SUB TOTAL` | 4 rows, diameters `[12, 12, 16, 16]`, quantities `[64, 12, 16, 12]`, 104 pieces / 261 180 mm, **0 questions**, both subtotals listed as skipped |
+| the same sheet | `columns.diameter_mm.match = "inferred"`, and the note names the heading it came from |
+| `Ø12`, `D12`, `12 mm`, `D-12`, `T16` | all read as diameters (12, 12, 12, 12, 16) |
+| `64`, `64 pcs`, `12 No.`, `12 each`, `16` | all read as quantities |
+| `SUB TOTAL`, `Sub-Total`, `S/Total`, `TOTAL:`, `GRAND TOTAL`, `Σ`, `Summary` | each skipped, none flagged, the row below still read |
+| two tables **side by side** on one heading row | 4 rows, 15 pieces, each block keeps its own columns, `segment = [1, 2]` / `[2, 2]` |
+| a second table with no quantity column | the complete table is imported, the incomplete one is named (`tables_incomplete`), one question |
+| a caption between data rows (`Lap lengths to BS 8666`) | skipped, the row below it still read |
+| the evidence functions themselves | a grade (`B500BWR`), a constant spacing (`150`) and a total (`37 600`) clear no threshold; `Ø12`/`D12`, `64 pcs`, `2 350 mm` do |
+| an `infer_columns` that must not invent | a `Qty` column of `2 350 mm` loses the mapping and nothing is invented in its place |
 
 ---
 

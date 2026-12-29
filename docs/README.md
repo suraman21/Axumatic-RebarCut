@@ -59,6 +59,7 @@ creating it.
 | [0016](ADR/0016-a-pdf-without-dependencies.md) | The app writes the PDF itself — no Dompdf, no Composer |
 | [0017](ADR/0017-a-plan-names-what-the-schedule-did-not.md) | A plan names what the schedule did not: no blank grades, one wording, a warning when it matters |
 | [0018](ADR/0018-automatic-import-first.md) | Automatic import first: the reader picks the sheet, the tables and the units; uncertainty is a question in the preview, not a mapping form |
+| [0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md) | Read the values when the heading is not a heading: a schedule column says what it is twice; inference is announced, subtotals are skipped and named, tables side by side are split |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 
