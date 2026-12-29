@@ -504,6 +504,107 @@ class AutomaticImportTests(unittest.TestCase):
         self.assertEqual([], [note for note in result["attention"] if note["kind"] == "duplicate"])
 
 
+class ChildProcessTests(unittest.TestCase):
+    """The reader as PHP starts it — a real child process, not `main()` in-process.
+
+    The 2026-12-28 upload failure ("The schedule reader did not return usable
+    JSON", E1003) was a deleted `if __name__ == "__main__"` guard: every test
+    called `main()` directly, so the module ran, printed nothing and exited 0
+    only on a real machine. These tests cross that boundary.
+    """
+
+    def run_reader(self, *arguments: str, env: dict[str, str] | None = None) -> object:
+        import subprocess
+
+        environment = dict(os.environ)
+        environment.update(env or {})
+        environment.pop("PYTHONIOENCODING", None) if env is None else None
+        return subprocess.run(
+            [sys.executable, "-m", "optimizer.bbs", *arguments],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            env=environment,
+            timeout=120,
+        )
+
+    def test_inspect_prints_json_to_stdout(self) -> None:
+        result = self.run_reader("inspect", "--file", str(REAL), "--out", "-")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", result.stderr.strip(), "a reader run is silent on stderr")
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual("Reinforcement Schedule", payload["sheets"][0]["name"])
+        self.assertEqual(2, payload["sheets"][0]["header"]["row_index"])
+
+    def test_parse_prints_json_without_a_sheet_argument(self) -> None:
+        result = self.run_reader("parse", "--file", str(REAL), "--out", "-")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(104, payload["stats"]["pieces"])
+        self.assertTrue(payload["sheet"]["auto_selected"])
+
+    def test_a_refusal_is_json_on_stdout_with_exit_two(self) -> None:
+        result = self.run_reader("parse", "--file", "/nonexistent/nothing.xlsx", "--out", "-")
+
+        self.assertEqual(2, result.returncode)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual("unreadable_workbook", payload["error"]["code"])
+
+    def test_stdout_is_utf8_even_on_a_windows_console_codepage(self) -> None:
+        # A piped stdout on Windows is cp1252, where "Ø" is a lone 0xD8 byte and
+        # json_decode() fails. The bytes must be UTF-8 whatever the console says.
+        directory = tempfile.mkdtemp()
+        path = make_xlsx(
+            [
+                ["Dia", "Cutting Length (mm)", "Qty"],
+                ["Ø12", 2350, 4],
+                ["Ø16", 3035, 2],
+            ],
+            os.path.join(directory, "symbols.xlsx"),
+        )
+
+        import subprocess
+
+        result = subprocess.run(
+            [sys.executable, "-m", "optimizer.bbs", "parse", "--file", path, "--out", "-"],
+            cwd=str(ROOT),
+            capture_output=True,
+            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+            timeout=120,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr.decode("utf-8", "replace"))
+        payload = json.loads(result.stdout.decode("utf-8"))
+        self.assertEqual([12, 16], [row["diameter_mm"] for row in payload["rows"]])
+        self.assertIn("Ø12", result.stdout.decode("utf-8"), "the symbol survives the pipe")
+
+    def test_every_flag_php_sends_is_accepted(self) -> None:
+        result = self.run_reader(
+            "parse", "--file", str(REAL), "--sheet", "0",
+            "--map", "length_mm=6,quantity=5", "--grade", "B500BWR",
+            "--length-unit", "mm", "--out", "-",
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(8, payload["stats"]["rows"])
+        self.assertEqual("B500BWR", payload["rows"][0]["grade"])
+        self.assertEqual("answer", payload["units"]["source"], "a named unit is obeyed")
+
+    def test_writing_to_a_file_is_utf8_too(self) -> None:
+        out = os.path.join(tempfile.mkdtemp(), "payload.json")
+        result = self.run_reader("parse", "--file", str(REAL), "--out", out, "--grade", "B500BWR")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertEqual(104, payload["stats"]["pieces"])
+
+
 class CliTests(unittest.TestCase):
     def test_cli_writes_json_and_exit_codes(self) -> None:
         out = os.path.join(tempfile.mkdtemp(), "out.json")

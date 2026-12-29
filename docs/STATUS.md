@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** import a workbook on your PC through the new automatic preview (upload → confirm → optimise) and tell me which question it asked that it should have answered itself
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** re-import a workbook on your PC — the `E1003` you hit is fixed on this branch (the reader was never started; see the session log) — then press on to the plan and tell me what the preview asked that it should have answered itself
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -94,7 +94,8 @@ only. Claims below are exactly what was executed.
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
 | PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 237 tests / 1 668 assertions, 0 failures |
-| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 39 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts |
+| Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
+| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 45 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 45 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, and refuses a plan whose unit question is unanswered (`E2009`, engine not started) |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 24 tests | request validation, idempotent store, `preview_error` path, the upload reading with **no sheet and no unit**, answering the unit question, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
@@ -173,7 +174,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 237 tests, 1 668 assertions, ~2.4 s (wasm) | < 3 s | 30 s |
+| PHP unit suite | 238 tests, 1 677 assertions, ~2.1 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | PDF export (12 m, 23 bars) | 3 pages, 34 792 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
@@ -182,7 +183,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Plan alternatives, Ø16 group | 13 patterns, 10 minimum-bar plans, 66 ms | < 1 s | 5 s |
 | Reading a 2 000-row workbook (XLSX, as a child process) | 437 ms median (393–466; 169 ms parse + ~270 ms interpreter/openpyxl) | ≤ 2 s | 10 s |
 | Reading a 10 000-row workbook (XLSX) | 1 001 ms median | ≤ 5 s | 20 s |
-| Python unit suite | 58 tests, 3.0 s | < 5 s | 30 s |
+| Python unit suite | 64 tests, 3.0 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
 ---
@@ -210,6 +211,46 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — the reader was dead on the command line, and every upload said `E1003`
+
+- **The report:** your screenshot — *"This file could not be opened as a
+  spreadsheet. The schedule reader did not return usable JSON. E1003"* — on an
+  ordinary upload. Not your file: **any** file, on `main` as merged.
+- **Cause, mine:** when I rewrote the end of `optimizer/bbs.py` last session
+  (auto sheet, inferred unit) I replaced everything from `args = parser.parse_args`
+  to the end of the file — which included
+  `if __name__ == "__main__": sys.exit(main())`. `python -m optimizer.bbs` then
+  imported the module, ran nothing, printed nothing and **exited 0**. PHP took
+  that as "not usable JSON" → `E1003` before it ever looked at the workbook.
+- **Why the suite stayed green:** every CLI test called `bbs.main([...])` *inside
+  the test process*, so the entry point was never the thing under test. A second
+  symptom was visible and I misread it: a `--out /tmp/parse.json` run left no
+  file behind, and I put it down to a quirk instead of asking why.
+- **Fixed:** the guard is back, and `emit()` now writes **UTF-8 bytes** to stdout
+  (`sys.stdout.buffer.write`). That is the second half of the same class of bug:
+  a piped stdout on Windows is cp1252, where `Ø` is a lone `0xD8` and
+  `json_decode()` refuses the whole payload — the reader would have died on the
+  first schedule containing `Ø` even with the guard in place. Proven by running
+  the reader under `PYTHONIOENCODING=cp1252` with a workbook full of `Ø`.
+- **The gap is closed with tests that cross the boundary** — six new ones in
+  `tests/test_bbs.py::ChildProcessTests`, which start
+  `python -m optimizer.bbs` as a real child (`subprocess.run`, `cwd` = repo,
+  `text=True`) and assert: JSON on stdout for `inspect` and for `parse` with no
+  `--sheet`; a refusal as JSON with exit 2; every flag PHP sends accepted; UTF-8
+  under a cp1252 console; a `--out` file that parses. Removing the guard makes
+  all five fail — checked, not assumed.
+- **PHP says it plainly now:** a zero-byte, zero-exit run reports *"The schedule
+  reader printed nothing. Check that `python -m optimizer.bbs` runs from the
+  application folder."* instead of "did not return usable JSON", plus a test for
+  it. That sentence is what would have pointed at the cause in one minute.
+- Verified: **238 PHP tests / 1 677 assertions / 0 failures** (wasm 8.4.1),
+  **64 Python tests**, and the reader exercised as PHP starts it
+  (`inspect`, `parse`, all flags, cp1252 console, file output).
+- Not verified: the real `proc_open` path on your PC (`tools/pipeline.php`) —
+  that is still the one check this sandbox cannot make; `python -m optimizer.bbs
+  parse --file tests/fixtures/bbs/footing-schedule.xlsx --out -` printing JSON is
+  the two-second local equivalent, and it is now covered by a test.
 
 ### 2026-12-28 — agent — automatic import: the reader does the work, the preview asks the question
 

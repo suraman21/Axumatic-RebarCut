@@ -230,6 +230,19 @@ return [
         $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, 'OK')]);
         $thrown = Assert::throws(static fn () => (new PythonBbsReader($runner))->inspect('/tmp/x.xlsx'));
         Assert::same('E1003', $thrown->errorCode);
+        Assert::contains('did not return usable JSON', $thrown->detail);
+    },
+
+    'a reader that prints nothing is named as such, not as broken JSON' => static function (): void {
+        // This is what a deleted `if __name__ == "__main__"` looks like from PHP:
+        // the module imports, does nothing, exits 0 and prints no bytes.
+        foreach (['', "\n"] as $empty) {
+            $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $empty)]);
+            $thrown = Assert::throws(static fn () => (new PythonBbsReader($runner))->inspect('/tmp/x.xlsx'));
+            Assert::same('E1003', $thrown->errorCode);
+            Assert::contains('printed nothing', $thrown->detail);
+            Assert::contains('python -m optimizer.bbs', $thrown->detail);
+        }
     },
 
     'rows are sanitised: non-int numbers become null, control characters stripped' => static function (): void {
