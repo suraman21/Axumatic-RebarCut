@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** re-import `Axumatic-RebarCut-Messy-Import-Test.xlsx` on your PC — the legend lines are no longer bars, the borrowed `Qty` heading is said out loud, and the same file is one row in history — then tell me which question the preview still asks that it should have answered itself
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and restart the local app, then send the **real** `Axumatic-RebarCut-Messy-Import-Test.xlsx` through the automatic import — on this build it reads 104 pieces / 261 180 mm from both blocks with nothing to answer and plans 23 bars, and the same file is committed as a regression fixture. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -214,6 +214,101 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-29 — agent — the real messy workbook: a heading may put words in front of the name
+
+- **The file arrived, and it was a different shape of the same mess.** The
+  operator's `Axumatic-RebarCut-Messy-Import-Test.xlsx` (5 463 B, one sheet
+  `Workshop Register`, committed as `tests/fixtures/bbs/messy-import-test.xlsx`)
+  reads `Mark / Ref | Rebar Dia. | Cut Length / Required Length | Required Qty |
+  UOM | Remarks`, then a second block headed `Bar mark | Bar dia | Length |
+  Quantity | Unit | Site note`. Nothing was missing this time — the first block's
+  headings were *worded* differently — and the automatic path still read **28
+  pieces of 104** (Ø16 only, 89.7 %), the Ø12 block set aside as having no
+  quantity column.
+- **Cause, precisely:** `_match_columns()` knew `dia`, `length` and `qty` only as
+  the *first* word of a heading, so `Rebar Dia.` and `Required Qty` matched
+  nothing. The block was then `table_incomplete` — which is why the plan asked
+  rather than lied; the question was the reader not recognising words an engineer
+  writes every day.
+- **Fix: a third match strength, `contains`** ([ADR-0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md)).
+  A heading's field name may appear with words in front of it — as whole words, at
+  least three letters, never in a cell carrying digits, never in a glued band
+  (`FOUNDATION WORKS` over `Bar Mark`), and only where the values below do not
+  contradict it. `exact`/`prefix`/`contains` are all *stated*; the values only
+  have to not argue.
+- **Two smaller defects the same file exposed.** The title line "ALL REINFORCEMENT
+  QUANTITIES ARE PER ONE FOOTING" fitted the values below it and stole the table
+  from the real heading two rows down, which it then swallowed as data — a
+  candidate that names no required column now has to beat what sits within four
+  rows of it. And the legend line "Subtotal and grand-total lines are included."
+  was listed as the sheet's *arithmetic* because it begins with the word
+  "Subtotal"; a label ends with a number or a unit, a clause has a verb in it.
+- **Result on the real file:** 4 rows / **104 pieces / 261 180 mm / 0 questions /
+  0 blocks unread**; Ø12 76 (185.8 m), Ø16 28 (75.38 m); three units in one column
+  (`2.35 m`, `2,950 mm`, `243.5 cm`) and counts written with their unit
+  (`12 pcs`, `16 No.`); subtotals 15/16, grand total 18 skipped as arithmetic,
+  rows 20–24 as notes. Through PHP: `needs_attention: 0`, *"2 tables found"*,
+  *"3 summary rows skipped"*, *"5 note lines skipped … and 1 more"*, and
+  *"Columns understood from their headings: "Required Qty" → quantity"*. The plan
+  is **23 bars, Ø12 16 / Ø16 7, 94.63 %, every group `PROVEN_OPTIMAL`** — the
+  operator's own take-off.
+- **Verified:** **102 Python tests / 3 skipped** (10 new: `RealMessyWorkbookTests`
+  — the numbers, the three units, the headings, the skipped rows, the plan — and
+  `HeadingWordingTests`, pinning the allowance in both directions), **262 PHP tests / 1 856 assertions / 0 failures**
+  (4 new: `contains` surviving the pass-through, the wording for a qualified
+  heading, and the recorded payload through `RowValidator`), `check_docs.py` 0.
+  The footing baseline is unchanged (8 rows / 104 pieces / 261 180 mm /
+  0 questions), as is the reconstructed comparison workbook.
+- **Also fixed while in here:** the plan idempotency key (`SchedulesApi::requestKey()`)
+  did not include `dedupe` or `incomplete`, so two requests that differed only in
+  an *answer* shared a cache key — the second would have been handed the first
+  plan with `reused: true`. Both now travel in the canonical request, pinned by a
+  `SchedulesApiTest` case.
+- **Not claimed:** this is one file. The class of mess it proves is *heading
+  wording* and *mixed units and text counts*; abbreviation-only headings (`Qnt`),
+  a values-only sheet whose diameter alternative names the quantity column, and
+  anything needing `mapping_override` still end in a question (TASKS P4), which is
+  the outcome the reader may leave on the table — a question is recoverable, a
+  silent partial plan is not.
+
+### 2026-12-29 — agent — a plan says what it covers: the 104-piece vs 28-piece report
+
+- **The report:** the same workbook, mapped by hand, gave **104 pieces → 23 bars
+  (Ø12 16, Ø16 7) · 94.6 %**; the automatic import gave **28 pieces → 7 bars
+  (Ø16 only) · 89.7 %**, and both said **"Proven optimal"**. The Ø12 block — two
+  rows, 76 pieces, 185.8 m — was absent from the automatic plan and nothing on the
+  plan said so.
+- **Reproduced, then fixed on the current build.** The workbook's shape is
+  rebuilt in `tests/test_bbs.py::ReportedWorkbookTests` (title, two blocks, the
+  second with its quantity heading lost, two subtotals, the legend lines). The
+  automatic path now reads **4 rows / 104 pieces / 261 180 mm, 0 questions,
+  0 blocks unread**, and running the real optimiser over those rows gives
+  **23 bars, Ø12 16 / Ø16 7, 94.63 %** — the manual plan, to the bar. The Ø12
+  block is recovered by the borrowed heading of ADR-0021 (the `Qty` heading four
+  rows above, same column, values agree), not by a guess.
+- **A block that cannot be read is now a question, not a warning.** Before, it
+  produced a `warn`, the plan was built from the rest and still said "optimal".
+  Now `table_incomplete` arrives with a question and one answer — *"Plan the rest
+  of the schedule without it?"* (`include_rest`) — and `E2009` refuses the plan
+  until it is answered. The answer travels in `answers.incomplete`; nothing is
+  ever read from the block. `stats.blocks_unread` counts them.
+- **The plan records what it covers, and says it everywhere.** `coverage`
+  (rows, flagged rows, tables, pieces, `blocks_unread`) is stored with the plan
+  and returned by the API; the screen shows *"Proven optimal for the pieces read"*
+  and a banner; `PlanText::coverageNote()` writes the same sentence into the PDF,
+  the Excel workbook and the CSV. `optimality` stays `PROVEN_OPTIMAL`, because it
+  is proven — for the pieces that are in the plan.
+- **A stated heading is judged on its own column.** `judge_columns()` compared a
+  named column's values with the next 12 rows of the sheet, so a second block
+  below could turn a good `Length` column "medium" and raise a question about it.
+  It now judges the values inside the table.
+- **Verified:** **92 Python tests** (2 new: the reported workbook, and its plan),
+  **257 PHP tests / 1 827 assertions / 0 failures** (5 new: the answering
+  question, the `--incomplete` flag, the E2009 refusal and the stored coverage,
+  the coverage sentence in `PlanText` and in the CSV), `tsc --noEmit` clean,
+  `npm run build` clean, `check_frontend.py` 0, `check_docs.py` 0. The footing
+  baseline is unchanged (8 rows / 104 pieces / 261 180 mm / 0 questions).
 
 ### 2026-12-28 — agent — the messy workbook: notes are not bars, headings are complete, one file is one row
 

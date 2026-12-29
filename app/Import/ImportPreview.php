@@ -178,6 +178,10 @@ final class ImportPreview
             'total_length_mm' => $this->importableLengthMm(),
             'by_diameter' => $this->byDiameter(),
             'tables' => count($this->tables),
+            // Blocks that were found and could not be read. Non-zero means the
+            // plan covers part of the workbook — and every screen that shows the
+            // plan says so, because "optimal" over half a schedule is not optimal.
+            'blocks_unread' => count($this->tablesIncomplete),
             'skipped' => count($this->skipped),
             'sheets' => is_array($this->sheet['sheets'] ?? null) ? count($this->sheet['sheets']) : 1,
             'needs_attention' => $this->needsAttention(),
@@ -201,6 +205,8 @@ final class ImportPreview
                     : $this->answers['mapping'],
                 'dedupe' => $this->answers['dedupe'] ?? null,
                 'length_unit' => $this->answers['length_unit'] ?? null,
+                // "Plan the rest without the block you could not read."
+                'incomplete' => $this->answers['incomplete'] ?? null,
             ],
             'fields' => ImportAttention::fields($this->columns, $this->units, $this->notes),
             'notes' => $this->notes,

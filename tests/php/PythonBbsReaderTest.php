@@ -208,6 +208,57 @@ return [
         );
     },
 
+    'a named answer keeps its value; a column question keeps its column' => static function (): void {
+        $raw = [
+            'ok' => true,
+            'rows' => [],
+            'columns' => [],
+            'stats' => ['rows' => 2],
+            'attention' => [
+                [
+                    'code' => 'table_incomplete',
+                    'kind' => 'tables',
+                    'severity' => 'action',
+                    'tables' => [['header_row' => 7, 'missing' => ['quantity'], 'has' => ['diameter_mm']]],
+                    'question' => 'Plan the rest of the schedule without it?',
+                    'options' => [['value' => 'include_rest', 'label' => 'Plan the rest of the schedule', 'sample' => '']],
+                ],
+            ],
+        ];
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode($raw, JSON_THROW_ON_ERROR)),
+        ]);
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/half.xlsx');
+
+        $options = $payload['attention'][0]['options'];
+        Assert::same('include_rest', $options[0]['value']);
+        Assert::same('Plan the rest of the schedule', $options[0]['label']);
+        Assert::same(7, $payload['attention'][0]['tables'][0]['header_row']);
+    },
+
+    'the answer about an unread block becomes an argv flag and is echoed back' => static function (): void {
+        $raw = [
+            'ok' => true,
+            'rows' => [],
+            'columns' => [],
+            'answers' => ['mapping' => [], 'dedupe' => null, 'length_unit' => null, 'incomplete' => 'include_rest'],
+            'stats' => ['rows' => 28, 'blocks_unread' => 1],
+        ];
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode($raw, JSON_THROW_ON_ERROR)),
+        ]);
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/half.xlsx', null, [], '', null, null, 'include_rest');
+
+        $arguments = $runner->lastCall()['arguments'];
+        Assert::same(['--incomplete', 'include_rest'], array_slice($arguments, -2));
+        Assert::same('include_rest', $payload['answers']['incomplete']);
+
+        // Nothing else is passed as an answer: a typo must not become a decision.
+        $runner->queue(new ProcessResult(0, json_encode($raw, JSON_THROW_ON_ERROR)));
+        (new PythonBbsReader($runner))->parse('/tmp/half.xlsx', null, [], '', null, null, 'whatever');
+        Assert::same(false, in_array('--incomplete', $runner->lastCall()['arguments'], true));
+    },
+
     'both subcommands are invoked as python -m optimizer.bbs' => static function (): void {
         $payload = json_encode(['ok' => true, 'rows' => [], 'sheets' => []], JSON_THROW_ON_ERROR);
         $runner = new \Tests\Support\FakeRunner([new ProcessResult(0, $payload)]);
@@ -292,6 +343,31 @@ return [
         Assert::same('unit', $payload['attention'][0]['kind']);
         Assert::same(2, $payload['attention'][1]['tables']);
         Assert::same(10, $payload['attention'][1]['rows']);
+    },
+
+    'a heading that names the column after a qualifier survives the pass-through' => static function (): void {
+        // "Required Qty" is the quantity and "Rebar Dia." is the diameter. The
+        // reader says so with match "contains"; the field is validated against a
+        // list of matches, and a value missing from that list is silently turned
+        // into "assumed" — which turns a heading the reader understood into a
+        // column it had to guess at.
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'sheet' => ['index' => 0, 'name' => 'Workshop Register'],
+                'columns' => [
+                    'quantity' => ['column' => 3, 'header' => 'Required Qty', 'match' => 'contains', 'confidence' => 'high'],
+                    'diameter_mm' => ['column' => 1, 'header' => 'Rebar Dia.', 'match' => 'contains', 'confidence' => 'high'],
+                ],
+                'rows' => [],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same('contains', $payload['columns']['quantity']['match']);
+        Assert::same('contains', $payload['columns']['diameter_mm']['match']);
+        Assert::same('Required Qty', $payload['columns']['quantity']['header']);
     },
 
     'a missing column comes back with the columns that were found' => static function (): void {

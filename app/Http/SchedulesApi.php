@@ -164,6 +164,9 @@ final class SchedulesApi
             'default_grade' => self::stringOr($body['default_grade'] ?? ''),
             'length_unit' => self::unitOrNull($body['length_unit'] ?? null),
             'dedupe' => self::dedupeOrNull($body['dedupe'] ?? null),
+            // "Plan the rest of the schedule without the block you could not read."
+            // Carried like every other answer, so the plan request cannot re-open it.
+            'incomplete' => self::incompleteAnswerOrNull($body['incomplete'] ?? null),
         ];
         foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
             if (isset($body[$key]) && (is_int($body[$key]) || is_string($body[$key]))) {
@@ -211,6 +214,10 @@ final class SchedulesApi
                 'sheet' => $run['preview']['sheet'] ?? [],
             ],
             'preview' => $run['preview']['summary'] ?? [],
+            // What the plan covers: how much of the workbook it actually read. A
+            // plan built over part of a schedule is a legitimate answer to a
+            // question the operator answered — it is never a silent one.
+            'coverage' => self::coverage($run['preview'] ?? []),
             'summary' => $run['summary'],
         ]);
 
@@ -240,6 +247,12 @@ final class SchedulesApi
             'mapping' => $mapping,
             'default_grade' => $options['default_grade'] ?? '',
             'length_unit' => $options['length_unit'] ?? 'mm',
+            // Both answers change which rows reach the solver, so they change the
+            // plan: two requests that differ only here are two questions, and
+            // reusing one plan for the other would hand back a partial plan to
+            // someone who never agreed to a partial one (or the reverse).
+            'dedupe' => $options['dedupe'] ?? null,
+            'incomplete' => $options['incomplete'] ?? null,
             'stock_len_mm' => $options['stock_len_mm'] ?? null,
             'kerf_mm' => $options['kerf_mm'] ?? null,
             'trim_mm' => $options['trim_mm'] ?? null,
@@ -329,9 +342,18 @@ final class SchedulesApi
         string $defaultGrade,
         ?string $lengthUnit,
         ?string $dedupe = null,
+        ?string $incomplete = null,
     ): ImportPreview {
         return $this->rowValidator->review(
-            $this->reader->parse($path, $sheetIndex, $mapping, $defaultGrade, $lengthUnit, $dedupe)
+            $this->reader->parse(
+                $path,
+                $sheetIndex,
+                $mapping,
+                $defaultGrade,
+                $lengthUnit,
+                $dedupe,
+                $incomplete,
+            )
         );
     }
 
@@ -339,6 +361,30 @@ final class SchedulesApi
     private static function dedupeOrNull(mixed $value): ?string
     {
         return is_string($value) && in_array($value, ['drop', 'keep'], true) ? $value : null;
+    }
+
+    /**
+     * How much of the workbook the plan was built from.
+     *
+     * @param array<string,mixed> $preview
+     * @return array{rows:int,flagged_rows:int,blocks_unread:int,tables:int,pieces:int}
+     */
+    private static function coverage(array $preview): array
+    {
+        $summary = is_array($preview['summary'] ?? null) ? $preview['summary'] : [];
+        return [
+            'rows' => (int) ($summary['rows'] ?? 0),
+            'flagged_rows' => (int) ($summary['flagged_rows'] ?? 0),
+            'blocks_unread' => (int) ($summary['blocks_unread'] ?? 0),
+            'tables' => (int) ($summary['tables'] ?? 0),
+            'pieces' => (int) ($summary['pieces'] ?? 0),
+        ];
+    }
+
+    /** "Plan the rest of the schedule" is an answer too; nothing else is. */
+    private static function incompleteAnswerOrNull(mixed $value): ?string
+    {
+        return $value === 'include_rest' ? 'include_rest' : null;
     }
 
     /**
@@ -385,6 +431,11 @@ final class SchedulesApi
             'reusable_offcut_mm' => (int) ($totals['reusable_offcut_mm'] ?? 0),
             'scrap_mm' => (int) ($totals['scrap_mm'] ?? 0),
             'answer' => (string) ($summary['answer'] ?? ''),
+            // Zero on a complete schedule; anything else means the plan covers
+            // part of the workbook and every screen and export says so.
+            'coverage' => is_array($record['coverage'] ?? null)
+                ? $record['coverage']
+                : ['rows' => 0, 'flagged_rows' => 0, 'blocks_unread' => 0, 'tables' => 0, 'pieces' => 0],
             'optimality' => array_values(array_unique(array_map(
                 static fn ($group): string => (string) ($group['optimality'] ?? ''),
                 $groups

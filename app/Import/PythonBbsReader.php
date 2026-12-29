@@ -86,6 +86,7 @@ final class PythonBbsReader implements BbsReader
         string $defaultGrade = '',
         ?string $lengthUnit = null,
         ?string $dedupe = null,
+        ?string $incomplete = null,
     ): array {
         // `--sheet` is absent unless the operator picked one: the reader then
         // chooses the worksheet itself, which is the whole point of "automatic
@@ -106,6 +107,10 @@ final class PythonBbsReader implements BbsReader
         if ($dedupe !== null && in_array($dedupe, ['ask', 'drop', 'keep'], true)) {
             $arguments[] = '--dedupe';
             $arguments[] = $dedupe;
+        }
+        if ($incomplete === 'include_rest') {
+            $arguments[] = '--incomplete';
+            $arguments[] = 'include_rest';
         }
         if ($mapping !== []) {
             $parts = [];
@@ -250,7 +255,7 @@ final class PythonBbsReader implements BbsReader
                 'header' => self::text($entry['header'] ?? '', 60),
                 'match' => in_array(
                     $entry['match'] ?? '',
-                    ['exact', 'prefix', 'assumed', 'inferred', 'confirmed'],
+                    ['exact', 'prefix', 'contains', 'assumed', 'inferred', 'confirmed'],
                     true
                 )
                     ? (string) ($entry['match'] ?? 'assumed')
@@ -298,19 +303,23 @@ final class PythonBbsReader implements BbsReader
      * answer about repeats on two worksheets — so the next request can carry
      * them instead of asking again.
      *
-     * @return array{mapping:array<string,int>,dedupe:string|null,length_unit:string|null}
+     * @return array{mapping:array<string,int>,dedupe:string|null,length_unit:string|null,incomplete:string|null}
      */
     private static function answers($value): array
     {
         if (!is_array($value)) {
-            return ['mapping' => [], 'dedupe' => null, 'length_unit' => null];
+            return ['mapping' => [], 'dedupe' => null, 'length_unit' => null, 'incomplete' => null];
         }
         $dedupe = $value['dedupe'] ?? null;
         $unit = $value['length_unit'] ?? null;
+        $incomplete = $value['incomplete'] ?? null;
         return [
             'mapping' => self::intMap($value['mapping'] ?? []),
             'dedupe' => is_string($dedupe) && in_array($dedupe, ['drop', 'keep'], true) ? $dedupe : null,
             'length_unit' => is_string($unit) && in_array($unit, ['mm', 'cm', 'm'], true) ? $unit : null,
+            // "The rest of the schedule may be planned without the block you could
+            // not read" — the one answer that makes a partial plan legitimate.
+            'incomplete' => $incomplete === 'include_rest' ? 'include_rest' : null,
         ];
     }
 
@@ -524,7 +533,12 @@ final class PythonBbsReader implements BbsReader
                 $clean['alternatives'] = self::alternatives($item['alternatives']);
             }
             if (is_array($item['options'] ?? null)) {
-                $clean['options'] = self::alternatives($item['options']);
+                // Two shapes of option: a column to choose (column questions) and a
+                // named answer to give ("plan the rest of the schedule"). A named
+                // answer keeps its value; a column keeps its column.
+                $clean['options'] = self::hasNamedOptions($item['options'])
+                    ? self::namedOptions($item['options'])
+                    : self::alternatives($item['options']);
             }
             if (is_array($item['borrowed'] ?? null)) {
                 $clean['borrowed'] = self::borrowedHeadings($item['borrowed']);
@@ -537,6 +551,53 @@ final class PythonBbsReader implements BbsReader
             $items[] = $clean;
         }
         return $items;
+    }
+
+    /**
+     * Does this list carry named answers (`value`) rather than columns?
+     *
+     * @param array<mixed> $value
+     */
+    private static function hasNamedOptions(array $value): bool
+    {
+        foreach ($value as $entry) {
+            if (is_array($entry) && is_string($entry['value'] ?? null)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A named answer: the value to send back, the words for a person, and the
+     * samples that made the question worth asking.
+     *
+     * @param array<mixed> $value
+     * @return list<array{value:string,label:string,sample:string}>
+     */
+    private static function namedOptions(array $value): array
+    {
+        $options = [];
+        foreach (array_slice(array_values($value), 0, 6) as $entry) {
+            if (!is_array($entry) || !is_string($entry['value'] ?? null)) {
+                continue;
+            }
+            $sample = '';
+            if (is_string($entry['sample'] ?? null)) {
+                $sample = self::text($entry['sample'], 40);
+            } elseif (is_array($entry['samples'] ?? null)) {
+                $sample = implode(', ', array_slice(array_filter(array_map(
+                    static fn ($item): string => is_string($item) ? self::text($item, 24) : '',
+                    $entry['samples']
+                )), 0, 3));
+            }
+            $options[] = [
+                'value' => self::text($entry['value'], 32),
+                'label' => self::text($entry['label'] ?? $entry['value'], 120),
+                'sample' => $sample,
+            ];
+        }
+        return $options;
     }
 
     /**

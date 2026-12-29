@@ -61,7 +61,9 @@ creating it.
 | [0018](ADR/0018-automatic-import-first.md) | Automatic import first: the reader picks the sheet, the tables and the units; uncertainty is a question in the preview, not a mapping form |
 | [0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md) | Read the values when the heading is not a heading: a schedule column says what it is twice; inference is announced, subtotals are skipped and named, tables side by side are split |
 | [0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md) | Confidence, questions, and what may not reach a plan: evidence from headings, values, neighbours and structure; anything below high becomes a question; the plan waits; missing values exclude their row; every worksheet is read; repeated bars across sheets are asked about |
+| [0022](ADR/0022-a-plan-says-what-it-covers.md) | A plan says what it covers: a block that cannot be read is a question, not a warning; the answer travels; the plan records `coverage`; "proven optimal" is scoped to the pieces read on screen, in the PDF, the workbook and the CSV; a stated heading is judged on its own column |
 | [0021](ADR/0021-a-sheet-that-explains-itself.md) | A sheet that explains itself: a sentence with no measurement is a note line, not a bar; a totals row is never a heading; a heading lost by a repeated block is taken from the block above and announced; a question is written about the column, in the sheet's words; one file is one row in history |
+| [0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md) | A heading may put words in front of the name: "Required Qty" and "Rebar Dia." are the quantity and the diameter, as whole words and never out of a bar of values, a merged band or a number; a value-only row may not take a table from the heading under it; a sentence about subtotals is a note, not a subtotal |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

@@ -232,7 +232,9 @@ function AskQuestion({
         <p className="muted small-note" style={{ marginTop: 6 }}>
           {note.kind === 'columns'
             ? 'Nothing is planned from a guessed column. Pick the one that holds it, or map by hand under Advanced.'
-            : 'The plan is not built until this is answered, so the steel is never counted twice by accident.'}
+            : note.kind === 'tables'
+              ? 'A plan over part of a schedule must never look like a plan over all of it. Plan the rest, or map this block by hand under Advanced.'
+              : 'The plan is not built until this is answered, so the steel is never counted twice by accident.'}
         </p>
       </div>
     </div>
@@ -342,10 +344,12 @@ export function SchedulePreview({
     mapping: Record<string, number>;
     dedupe: 'drop' | 'keep' | null;
     length_unit: 'mm' | 'cm' | 'm' | null;
+    incomplete: 'include_rest' | null;
   } => ({
     mapping: answers?.mapping ?? {},
     dedupe: answers?.dedupe ?? null,
     length_unit: answers?.length_unit ?? null,
+    incomplete: answers?.incomplete ?? null,
   });
 
   const answerUnit = (unit: 'mm' | 'cm' | 'm'): void => {
@@ -376,6 +380,14 @@ export function SchedulePreview({
           dedupe: value === 'keep' ? 'keep' : 'drop',
         },
         'The answer about the repeated sheets could not be applied.',
+      );
+      return;
+    }
+    if (note.kind === 'tables') {
+      // "Plan the rest of the schedule" — a decision, and it travels.
+      void refresh(
+        { sheet_index: preview?.sheet.index, ...carried, incomplete: 'include_rest' },
+        'The answer about the unread block could not be applied.',
       );
     }
   };

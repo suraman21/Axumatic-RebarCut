@@ -134,6 +134,19 @@ final class CuttingPlanPdf
         $this->diameterTable();
         $this->y += 14;
 
+        // A plan built from part of a workbook says so on paper as well as on
+        // screen: "optimal" over the pieces that were read is not "optimal" over
+        // the drawings in the folder.
+        $coverage = PlanText::coverageNote($plan);
+        if ($coverage !== '') {
+            $this->y -= 4;
+            foreach ($this->wrap($coverage, $this->contentWidth() - 12, 8.5, false) as $line) {
+                $this->page->text(self::MARGIN, $this->y, $line, ['size' => 8.5, 'colour' => PdfPage::rgb('#B42318')]);
+                $this->y += 11;
+            }
+            $this->y += 6;
+        }
+
         // A missing grade is a fact about the drawing, not a detail of the
         // layout: it has to be visible before anyone orders steel.
         $note = PlanText::gradeNote($plan);

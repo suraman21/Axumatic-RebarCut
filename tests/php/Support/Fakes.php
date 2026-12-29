@@ -86,6 +86,7 @@ final class FakeBbsReader implements BbsReader
         string $defaultGrade = '',
         ?string $lengthUnit = null,
         ?string $dedupe = null,
+        ?string $incomplete = null,
     ): array {
         if ($this->failParseWith !== null) {
             throw $this->failParseWith;
@@ -98,11 +99,28 @@ final class FakeBbsReader implements BbsReader
             'grade' => $defaultGrade,
             'unit' => $lengthUnit,
             'dedupe' => $dedupe ?? '',
+            'incomplete' => $incomplete ?? '',
         ];
         if ($this->failWith !== null) {
             throw $this->failWith;
         }
-        return $this->parsePayload;
+
+        // The real reader stops asking once the operator answers: a `table_incomplete`
+        // note loses its question and becomes a warning to look at. The fake has to
+        // do the same, or every caller would be asked the same question for ever.
+        $payload = $this->parsePayload;
+        if ($incomplete === 'include_rest' && is_array($payload['attention'] ?? null)) {
+            foreach ($payload['attention'] as $index => $item) {
+                if (!is_array($item) || ($item['code'] ?? '') !== 'table_incomplete') {
+                    continue;
+                }
+                unset($payload['attention'][$index]['question'], $payload['attention'][$index]['options']);
+                $payload['attention'][$index]['severity'] = 'warn';
+            }
+            $payload['answers']['incomplete'] = 'include_rest';
+        }
+
+        return $payload;
     }
 }
 

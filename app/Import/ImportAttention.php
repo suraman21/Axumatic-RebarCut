@@ -29,6 +29,9 @@ final class ImportAttention
 
     private const UNIT_LABEL = ['mm' => 'millimetres', 'cm' => 'centimetres', 'm' => 'metres'];
 
+    /** How many skipped rows one sentence can name before it stops reading. */
+    private const LISTED = 4;
+
     /** What a column's cells look like, when the heading did not say. */
     private const VALUE_NOUNS = [
         'diameter_mm' => 'bar diameters',
@@ -306,7 +309,8 @@ final class ImportAttention
             'detail' => $bits === []
                 ? 'Some headings were not spelled the usual way.'
                 : ($inferred === []
-                    ? 'These headings were not spelled the usual way, but the values fit: '
+                    ? 'These headings name the columns, with words around the name the '
+                        . 'reader had to see past: '
                     : 'The heading did not say what the column is, so the values were read instead: ')
                     . implode('; ', $bits) . '.',
             'inferred' => $inferred,
@@ -382,19 +386,39 @@ final class ImportAttention
                 is_array($table['has'] ?? null) ? $table['has'] : []
             );
             $row = (int) ($table['header_row'] ?? 0);
-            $bits[] = 'the table starting on row ' . $row
+            $bits[] = 'the block starting on row ' . $row
                 . ($missing === [] ? '' : ' has no ' . implode(' or ', $missing) . ' column')
                 . ($has === [] ? '' : ' (it has ' . implode(', ', $has) . ')');
+        }
+
+        // Asked, not warned about. A block that could not be read is left out of
+        // the plan, and a plan that quietly covers 28 of a workbook's 104 pieces
+        // still says "optimal" — so the operator is the one who decides it may be
+        // left out, and the answer travels with the plan.
+        $question = (string) ($item['question'] ?? '');
+        $options = [];
+        foreach (is_array($item['options'] ?? null) ? $item['options'] : [] as $option) {
+            if (!is_array($option) || ($option['value'] ?? '') !== 'include_rest') {
+                continue;
+            }
+            $options[] = [
+                'value' => 'include_rest',
+                'label' => (string) ($option['label'] ?? 'Plan the rest of the schedule'),
+                'sample' => '',
+            ];
         }
 
         return [
             'code' => 'table_incomplete',
             'kind' => 'tables',
-            'state' => 'warn',
-            'title' => self::plural(count($tables), 'table', 'tables') . ' could not be read',
-            'detail' => ($bits === [] ? 'A table on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
-                . ' The complete tables on the sheet were imported; map this one by hand if it '
-                . 'holds bars the plan needs.',
+            'state' => $question === '' ? 'warn' : 'check',
+            'title' => self::plural(count($tables), 'block', 'blocks') . ' could not be read',
+            'detail' => ($bits === [] ? 'A block on this sheet is missing a column.' : ucfirst(implode('; ', $bits)) . '.')
+                . ($question === ''
+                    ? ' The complete tables on the sheet were imported, as you asked.'
+                    : ' Nothing from it is in the plan, and nothing is guessed at it.'),
+            'question' => $question,
+            'options' => $options,
             'tables' => array_slice($tables, 0, 10),
         ];
     }
@@ -451,7 +475,7 @@ final class ImportAttention
         // A heading the reader recognised is a heading that says what the column
         // is: blaming it for a doubt the values caused would be a false statement
         // about the operator's own sheet.
-        $named = in_array($match, ['exact', 'prefix', 'confirmed'], true) || $known;
+        $named = in_array($match, ['exact', 'prefix', 'contains', 'confirmed'], true) || $known;
         $rivalLabels = array_map(
             static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
             $rivals
@@ -622,7 +646,7 @@ final class ImportAttention
     {
         $details = is_array($item['details'] ?? null) ? $item['details'] : [];
         $bits = [];
-        foreach (array_slice($details, 0, 4) as $detail) {
+        foreach (array_slice($details, 0, self::LISTED) as $detail) {
             if (!is_array($detail)) {
                 continue;
             }
@@ -634,13 +658,21 @@ final class ImportAttention
             $bits[] = '“' . $text . '”' . ($row > 0 ? ' (row ' . $row . ')' : '');
         }
 
+        // The count in the title is every note line, so the detail may not stop at
+        // four of five without saying so: "5 note lines skipped" followed by four
+        // names reads as one line the operator is not being shown.
+        $rows = (int) ($item['rows'] ?? count($details));
+        $more = max(0, $rows - count($bits));
+
         return [
             'code' => 'note_rows_skipped',
             'kind' => 'skipped',
             'state' => 'ok',
-            'title' => self::plural((int) ($item['rows'] ?? count($details)), 'note line', 'note lines')
+            'title' => self::plural($rows, 'note line', 'note lines')
                 . ' skipped',
-            'detail' => ($bits === [] ? 'The sheet explains itself inside the table.' : implode('; ', $bits) . '.')
+            'detail' => ($bits === []
+                ? 'The sheet explains itself inside the table.'
+                : implode('; ', $bits) . ($more > 0 ? ' and ' . $more . ' more' : '') . '.')
                 . ' These lines are commentary, not bars, so they are left out of the import —'
                 . ' nothing is asked about them and no total counts them.',
             'rows' => (int) ($item['rows'] ?? count($details)),

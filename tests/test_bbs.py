@@ -676,12 +676,22 @@ class ValueReadingTests(unittest.TestCase):
         self.assertEqual(1, len(result["tables_incomplete"]))
         self.assertEqual(["quantity"], result["tables_incomplete"][0]["missing"])
         self.assertEqual(4, result["tables_incomplete"][0]["header_row"])
-        # A block that cannot be read is a warning to look at, not a question to
-        # answer: the rows of the complete table can still be planned.
-        self.assertEqual(0, result["stats"]["questions"])
-        self.assertEqual(1, result["stats"]["warnings"])
-        codes = [item["code"] for item in result["attention"]]
-        self.assertIn("table_incomplete", codes)
+        # A block that cannot be read is a question, not a warning: planning the
+        # complete table alone produces a plan that looks complete and is not.
+        self.assertEqual(1, result["stats"]["questions"])
+        question = next(entry for entry in result["attention"] if entry.get("question"))
+        self.assertEqual("table_incomplete", question["code"])
+        self.assertEqual(["include_rest"], [option["value"] for option in question["options"]])
+
+        answered = bbs.parse_file(path, incomplete_answer="include_rest")
+        self.assertEqual(0, answered["stats"]["questions"], "the operator said the rest may be planned")
+        self.assertEqual(1, answered["stats"]["rows"])
+        self.assertEqual("include_rest", answered["answers"]["incomplete"])
+        self.assertEqual(1, answered["stats"]["blocks_unread"])
+        # Answered, it is a warning to look at; unanswered, it is the question that
+        # stops the plan.
+        self.assertEqual(0, result["stats"]["warnings"])
+        self.assertEqual(1, answered["stats"]["warnings"])
 
     def test_a_caption_below_the_headings_is_not_a_bar(self) -> None:
         path = self.workbook(
@@ -1167,6 +1177,343 @@ class AdversarialWorkbookTests(unittest.TestCase):
         self.assertEqual("high", answered["columns"][question["field"]]["confidence"])
         self.assertEqual({question["field"]: column}, answered["answers"]["mapping"])
         self.assertEqual(12, answered["stats"]["pieces"])
+
+
+class ReportedWorkbookTests(unittest.TestCase):
+    """The workbook behind the "104 pieces vs 28 pieces" report.
+
+    An operator mapped the columns by hand and got 104 pieces / 23 bars; the
+    automatic import of the same file gave 28 pieces / 7 bars, because the second
+    block repeats its heading with the quantity name lost and was left out
+    altogether. A plan over part of a schedule that still says "optimal" is the
+    defect this file exists to prevent, so the whole schedule has to come through
+    the automatic path — and the plan built from it has to be the manual plan.
+
+    The layout is reproduced from the report (title, two blocks, a repeated short
+    header, two subtotals, the legend lines printed under the table), not taken
+    from the file itself, so the fix generalises.
+
+    The operator's actual workbook arrived later and is committed as
+    ``messy-import-test.xlsx``; ``RealMessyWorkbookTests`` below runs the real one.
+    It turned out to be a *different* shape of the same mess — the second block
+    keeps its quantity heading but calls it "Required Qty" — so both stay: one
+    shape is a heading that lost a column, the other a heading that worded the
+    column differently.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-reported-")
+        self.path = workbook(
+            {
+                "Workshop Register": [
+                    ["WORKSHOP REGISTER \u00ae"],
+                    ["Axumatic-RebarCut-Messy-Import-Test.xlsx"],
+                    [],
+                    ["Bar mark", "Bar dia", "Length", "Qty"],
+                    ["A-01", "16 mm", "2 435", "16"],
+                    ["A-02", "D-16", "3 035", "12"],
+                    ["SUB TOTAL", None, None, 28],
+                    [],
+                    # the repeated header, with the quantity name lost
+                    ["Bar mark", "Bar dia", "Length"],
+                    ["B-01", "12 mm", "2 350", "64"],
+                    ["B-02", "D-12", "2 950", "12"],
+                    ["SUB TOTAL", None, None, 76],
+                    [],
+                    ["1) Lengths are not all in the same unit."],
+                    ['2) Quantities may contain text such as "pcs".'],
+                    ["3) A repeated header appears before the second block."],
+                    ["Subtotal and grand-total lines are included so the reader must skip them."],
+                ]
+            },
+            os.path.join(self.tmp, "messy.xlsx"),
+        )
+
+    def test_the_whole_schedule_survives_the_automatic_import(self) -> None:
+        payload = bbs.parse_file(self.path)
+
+        # The manual-mapping numbers, from the automatic import.
+        self.assertEqual(4, payload["stats"]["rows"])
+        self.assertEqual(104, payload["stats"]["pieces"])
+        self.assertEqual(261_180, payload["stats"]["total_length_mm"])
+        self.assertEqual(0, payload["stats"]["questions"])
+        self.assertEqual(0, payload["stats"]["blocks_unread"], "no block may be left out of the plan")
+        self.assertEqual(0, payload["stats"]["with_problems"])
+
+        # Ø12: 64 × 2 350 and 12 × 2 950; Ø16: 16 × 2 435 and 12 × 3 035.
+        pieces: dict[int, int] = {}
+        length_mm: dict[int, int] = {}
+        for row in payload["rows"]:
+            diameter = row["diameter_mm"]
+            pieces[diameter] = pieces.get(diameter, 0) + row["quantity"]
+            length_mm[diameter] = length_mm.get(diameter, 0) + row["length_mm"] * row["quantity"]
+        self.assertEqual({12: 76, 16: 28}, pieces)
+        self.assertEqual({12: 185_800, 16: 75_380}, length_mm)
+
+        # The quantity of the second block was not guessed: the heading four rows
+        # above it was used, and the preview says so.
+        self.assertEqual("Qty", payload["columns"]["quantity"]["header"])
+        borrowed = [entry for entry in payload["attention"] if entry["code"] == "columns_borrowed"]
+        self.assertEqual(["quantity"], borrowed[0]["fields"])
+
+        # The legend lines are commentary and are listed as such; the two subtotals
+        # are arithmetic. Neither is a bar and neither is a question.
+        self.assertEqual(
+            [(7, "summary"), (12, "summary"), (14, "note"), (15, "note"), (16, "note"), (17, "note")],
+            [(entry["source_row"], entry["reason"]) for entry in payload["skipped"]],
+        )
+
+    def test_the_plan_from_the_automatic_import_is_the_manual_plan(self) -> None:
+        from optimizer.solver import solve_job
+
+        payload = bbs.parse_file(self.path)
+        lengths: dict[tuple[int, str], dict[int, int]] = {}
+        for row in payload["rows"]:
+            if row["problems"]:
+                continue
+            key = (row["diameter_mm"], row["grade"] or "")
+            bucket = lengths.setdefault(key, {})
+            bucket[row["length_mm"]] = bucket.get(row["length_mm"], 0) + (row["quantity"] or 0)
+
+        groups = [
+            {
+                "diameter": diameter,
+                "grade": grade,
+                "lengths": sorted(bucket),
+                "quantities": [bucket[length] for length in sorted(bucket)],
+            }
+            for (diameter, grade), bucket in sorted(lengths.items())
+        ]
+        result = solve_job(groups, stock_len=12_000, kerf=5, trim=20, min_reusable=1_000)
+
+        # 23 bars: Ø12 16, Ø16 7 — the manual plan, to the bar.
+        self.assertEqual(23, result["totals"]["bars_used"])
+        per_diameter = {group["diameter"]: group["bars_used"] for group in result["groups"]}
+        self.assertEqual({12: 16, 16: 7}, per_diameter)
+        self.assertAlmostEqual(94.63, result["totals"]["utilisation_pct"], places=2)
+        for group in result["groups"]:
+            self.assertEqual("PROVEN_OPTIMAL", group["optimality"])
+
+
+MESSY = ROOT / "tests" / "fixtures" / "bbs" / "messy-import-test.xlsx"
+
+
+class RealMessyWorkbookTests(unittest.TestCase):
+    """The workbook the operator sent, not a reconstruction of it.
+
+    ``messy-import-test.xlsx`` is one file out of "thousands of users and more
+    thousands of messy files", so what it must prove is the *general* reading, not
+    a special case: a title block and a metadata block at the top, two blocks that
+    word the same columns differently ("Required Qty" then "Quantity", "Rebar
+    Dia." then "Bar dia"), lengths written in three units ("2.35 m", "2,950 mm",
+    "243.5 cm"), counts written with their unit in the text ("12 pcs", "16 No."),
+    a UOM column that repeats it, two subtotals, a grand total, a merged notes
+    heading and four legend lines — one of which is a sentence about subtotals and
+    is a note, not arithmetic.
+
+    The answer is the same as the operator's own take-off: 104 pieces, 261.18 m,
+    23 bars at 94.63 %. The import may not ask a question here and may not leave a
+    block out, because there is nothing in this file a reader could not know.
+    """
+
+    def test_every_block_is_read_and_nothing_is_left_over(self) -> None:
+        payload = bbs.parse_file(str(MESSY))
+
+        stats = payload["stats"]
+        self.assertEqual(4, stats["rows"])
+        self.assertEqual(104, stats["pieces"])
+        self.assertEqual(261_180, stats["total_length_mm"])
+        self.assertEqual(0, stats["questions"])
+        self.assertEqual(0, stats["blocks_unread"], "no block may be left out of the plan")
+        self.assertEqual(0, stats["with_problems"])
+
+        # Two blocks, both read: the first is named "Required Qty"/"Rebar Dia.",
+        # the second "Quantity"/"Bar dia".
+        self.assertEqual([6, 10], [table["header_row"] for table in payload["tables"]])
+        self.assertEqual(
+            [(8, 9), (12, 24)],
+            [(table["first_data_row"], table["last_data_row"]) for table in payload["tables"]],
+            "the two blocks start on rows 8 and 12; the second runs on to the notes",
+        )
+        self.assertEqual([], payload["tables_incomplete"])
+
+        pieces: dict[int, int] = {}
+        length_mm: dict[int, int] = {}
+        for row in payload["rows"]:
+            diameter = row["diameter_mm"]
+            pieces[diameter] = pieces.get(diameter, 0) + row["quantity"]
+            length_mm[diameter] = length_mm.get(diameter, 0) + row["length_mm"] * row["quantity"]
+        self.assertEqual({12: 76, 16: 28}, pieces)
+        self.assertEqual({12: 185_800, 16: 75_380}, length_mm)
+
+    def test_three_units_and_three_words_for_a_count_are_all_read(self) -> None:
+        payload = bbs.parse_file(str(MESSY))
+
+        self.assertEqual(
+            [(2350, 64), (2950, 12), (2435, 16), (3035, 12)],
+            [(row["length_mm"], row["quantity"]) for row in payload["rows"]],
+            "2.35 m, 2,950 mm, 243.5 cm and 3.035 m; 64, '12 pcs', '16 No.' and 12",
+        )
+        # Every cell said its own unit, so no question about metres against
+        # millimetres was needed and none was asked.
+        self.assertEqual("cell", payload["units"]["source"])
+
+    def test_the_headings_are_understood_though_they_carry_extra_words(self) -> None:
+        columns = bbs.parse_file(str(MESSY))["columns"]
+
+        self.assertEqual(("Required Qty", "contains"), (columns["quantity"]["header"], columns["quantity"]["match"]))
+        self.assertEqual(("Rebar Dia.", "contains"), (columns["diameter_mm"]["header"], columns["diameter_mm"]["match"]))
+        self.assertEqual("high", columns["quantity"]["confidence"])
+        self.assertEqual("high", columns["diameter_mm"]["confidence"])
+
+    def test_subtotals_are_arithmetic_and_the_notes_are_notes(self) -> None:
+        payload = bbs.parse_file(str(MESSY))
+
+        # 15, 16 and 18 are the two diameter subtotals and the grand total. 20 is
+        # the notes heading and 21–24 are the legend lines — including the one that
+        # *starts* with the word "Subtotal" and is a sentence about subtotals, not
+        # a subtotal. It must not be listed as the sheet's arithmetic.
+        self.assertEqual(
+            [
+                (15, "summary"),
+                (16, "summary"),
+                (18, "summary"),
+                (20, "note"),
+                (21, "note"),
+                (22, "note"),
+                (23, "note"),
+                (24, "note"),
+            ],
+            [(entry["source_row"], entry["reason"]) for entry in payload["skipped"]],
+        )
+
+    def test_the_plan_from_the_import_is_the_operators_own_plan(self) -> None:
+        from optimizer.solver import solve_job
+
+        payload = bbs.parse_file(str(MESSY))
+        lengths: dict[tuple[int, str], dict[int, int]] = {}
+        for row in payload["rows"]:
+            key = (row["diameter_mm"], row["grade"] or "")
+            bucket = lengths.setdefault(key, {})
+            bucket[row["length_mm"]] = bucket.get(row["length_mm"], 0) + (row["quantity"] or 0)
+
+        groups = [
+            {
+                "diameter": diameter,
+                "grade": grade,
+                "lengths": sorted(bucket),
+                "quantities": [bucket[length] for length in sorted(bucket)],
+            }
+            for (diameter, grade), bucket in sorted(lengths.items())
+        ]
+        result = solve_job(groups, stock_len=12_000, kerf=5, trim=20, min_reusable=1_000)
+
+        self.assertEqual(23, result["totals"]["bars_used"])
+        self.assertEqual(
+            {12: 16, 16: 7},
+            {group["diameter"]: group["bars_used"] for group in result["groups"]},
+        )
+        self.assertAlmostEqual(94.63, result["totals"]["utilisation_pct"], places=2)
+        for group in result["groups"]:
+            self.assertEqual("PROVEN_OPTIMAL", group["optimality"])
+
+
+class HeadingWordingTests(unittest.TestCase):
+    """A heading may put words in front of the field's name, and only there.
+
+    "Required Qty" is a quantity and "Rebar Dia." is a diameter: the sheet named
+    the column, it just did not name it first. The allowance is small on purpose —
+    a row of values ("Ø12 … 6 nos") and a merged band over the columns
+    ("FOUNDATION WORKS" over "Bar Mark") must not become column names.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-wording-")
+
+    def read(self, rows: list[list[object]]) -> dict:
+        path = make_xlsx(rows, os.path.join(self.tmp, "wording.xlsx"), sheet="BBS")
+        return bbs.parse_file(path)
+
+    def test_a_qualified_heading_is_still_that_column(self) -> None:
+        payload = self.read(
+            [
+                ["REBAR TAKE-OFF"],
+                ["Bar Mark", "Rebar Dia.", "Cut Length / Required Length", "Required Qty", "UOM"],
+                ["A-1", "Ø12", "2.35 m", "64", "pcs"],
+                ["A-2", "D12", "2,950 mm", "12 pcs", "No."],
+            ]
+        )
+
+        self.assertEqual(2, payload["stats"]["rows"])
+        self.assertEqual(76, payload["stats"]["pieces"])
+        self.assertEqual(0, payload["stats"]["questions"])
+        self.assertEqual("contains", payload["columns"]["quantity"]["match"])
+        self.assertEqual("contains", payload["columns"]["diameter_mm"]["match"])
+        self.assertEqual("high", payload["columns"]["quantity"]["confidence"])
+
+    def test_more_ways_of_wording_the_same_column(self) -> None:
+        for heading, field in (
+            ("Total Qty", "quantity"),
+            ("Cumulative No. of Bars", "quantity"),
+            ("Total Cutting Length", "length_mm"),
+            ("Steel Bar Diameter", "diameter_mm"),
+            ("Quant.", "quantity"),
+        ):
+            with self.subTest(heading=heading):
+                columns = bbs._match_columns([bbs._normalise_header(heading)])[0]
+                self.assertIn(field, columns, heading)
+
+    def test_a_row_of_values_does_not_become_a_heading(self) -> None:
+        # "Ø12 … 6 nos" names a diameter and a count in the same cells, but it is a
+        # bar, not a heading: it must be read as the third row, not lose the table.
+        payload = self.read(
+            [
+                ["BAR MK", "DIA", "LENGTH OF BAR", "NOS"],
+                ["B1", 12, 2350, 8],
+                [],
+                ["B2", 16, 2950, 4],
+                ["B3", "Ø12", "3.20 m", "6 nos"],
+            ]
+        )
+
+        self.assertEqual(3, payload["stats"]["rows"])
+        self.assertEqual(18, payload["stats"]["pieces"])
+        self.assertEqual([8, 4, 6], [row["quantity"] for row in payload["rows"]])
+
+    def test_a_merged_band_above_the_columns_is_not_a_column_name(self) -> None:
+        # "FOUNDATION WORKS" forward-fills across the heading row, so the glued
+        # reading of the two rows says "foundation works bar mark" — a band, not a
+        # bar mark. The headings must still come from the row below.
+        payload = self.read(
+            [
+                ["FOUNDATION WORKS", None, None, None],
+                ["Bar Mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                ["A-1", 12, 2350, 64],
+                ["A-2", 16, 3035, 12],
+            ]
+        )
+
+        self.assertEqual(2, payload["stats"]["rows"])
+        self.assertEqual(76, payload["stats"]["pieces"])
+        self.assertEqual("Bar Mark", payload["columns"]["bar_mark"]["header"])
+        self.assertEqual("exact", payload["columns"]["bar_mark"]["match"])
+
+    def test_a_sentence_about_subtotals_is_a_note_and_not_a_subtotal(self) -> None:
+        payload = self.read(
+            [
+                ["Bar Mark", "Dia (mm)", "Cutting Length (mm)", "Qty"],
+                ["A-1", 12, 2350, 64],
+                ["SUB TOTAL", None, None, 64],
+                [],
+                ["Notes"],
+                ["Subtotal and grand-total lines are included."],
+            ]
+        )
+
+        self.assertEqual(
+            [(3, "summary"), (6, "note")],
+            [(entry["source_row"], entry["reason"]) for entry in payload["skipped"]],
+        )
 
 
 class ChildProcessTests(unittest.TestCase):

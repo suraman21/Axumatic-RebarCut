@@ -33,6 +33,17 @@ $plan = static function (string $filename = 'axumatic-footing-reinforcement-sche
 };
 
 return [
+    'a partial plan carries that fact into the CSV' => static function () use ($plan): void {
+        $complete = PlanCsv::render($plan());
+        Assert::false(str_contains($complete, 'Coverage'), 'a complete plan says nothing about coverage');
+
+        $partial = $plan();
+        $partial['coverage'] = ['blocks_unread' => 1, 'pieces' => 28, 'rows' => 2, 'flagged_rows' => 0, 'tables' => 1];
+        $csv = PlanCsv::render($partial);
+        Assert::contains('Coverage,"Partial schedule:', $csv);
+        Assert::contains('one block', $csv);
+    },
+
     'the CSV names the stock bar count and the plan it belongs to' => static function () use ($plan): void {
         $csv = PlanCsv::render($plan());
 

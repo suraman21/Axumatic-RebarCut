@@ -329,6 +329,62 @@ return [
         Assert::same(1, $uploads[0]['copies']);
     },
 
+    'a partly-read workbook cannot be planned until the operator says so' => static function (): void {
+        $store = test_store();
+
+        // The reader found a block it could not read: no quantity column, two
+        // rows inside it, 76 pieces that are not in the payload.
+        $half = fixture('parsed.json');
+        $half['tables_incomplete'] = [
+            ['sheet_index' => 0, 'sheet_name' => 'Reinforcement Schedule', 'header_row' => 7,
+             'missing' => ['quantity'], 'has' => ['diameter_mm', 'length_mm'], 'inferred' => [], 'segment' => null],
+        ];
+        $half['attention'] = [[
+            'code' => 'table_incomplete',
+            'kind' => 'tables',
+            'severity' => 'action',
+            'tables' => $half['tables_incomplete'],
+            'question' => 'Nothing can be planned from a block that could not be read. '
+                . 'Plan the rest of the schedule without it?',
+            'options' => [['value' => 'include_rest', 'label' => 'Plan the rest of the schedule']],
+        ]];
+        $half['stats']['blocks_unread'] = 1;
+
+        $reader = new \Tests\Support\FakeBbsReader(
+            ['format' => 'xlsx', 'sheets' => [[
+                'index' => 0,
+                'name' => 'Reinforcement Schedule',
+                'detected_rows' => 8,
+                'header' => ['row_index' => 2, 'columns' => ['length_mm' => 6], 'headers' => ['Footing ID'], 'missing' => []],
+                'sample_rows' => [],
+            ]]],
+            $half,
+        );
+        $api = api($store, engine_runner(), $reader);
+        $id = $api->upload(uploaded_schedule('half.xlsx'))['upload']['id'];
+
+        // Unanswered, the plan is refused — with the reader's own question, not a
+        // generic sentence. Planning the readable half would look like a plan for
+        // the whole workbook.
+        $thrown = Assert::throws(static fn () => $api->optimise(['upload_id' => $id]));
+        Assert::same('E2009', $thrown->errorCode);
+        Assert::contains('could not be read', $thrown->getMessage());
+
+        // Answered, the plan is built and the record says what it covers.
+        $plan = $api->optimise(['upload_id' => $id, 'incomplete' => 'include_rest'])['plan'];
+        Assert::same(1, $plan['coverage']['blocks_unread']);
+        Assert::notNull($plan['coverage']['pieces'], 'what the plan covers travels with it');
+        Assert::same(1, $plan['coverage']['blocks_unread'], 'and the view keeps it');
+
+        // The answer reached the reader as an answer, and nothing else did.
+        $calls = array_values(array_filter($reader->calls, static fn ($call): bool => $call['method'] === 'parse'));
+        Assert::same('include_rest', $calls[array_key_last($calls)]['incomplete']);
+
+        // The stored plan keeps it too, so the PDF and the workbook can say it.
+        $stored = $api->plan($plan['id'])['plan'];
+        Assert::same(1, $stored['coverage']['blocks_unread']);
+    },
+
     'a plan that does not exist is E1006' => static function (): void {
         $api = api(test_store(), engine_runner());
         $thrown = Assert::throws(static fn () => $api->plan(str_repeat('b', 32)));
@@ -377,6 +433,32 @@ return [
         Assert::false($twelve['plan']['id'] === $six['plan']['id']);
         Assert::same(false, $six['reused']);
         Assert::same(2, count($runner->calls));
+        Assert::same(2, count($store->listPlans()));
+    },
+
+    'answering the unread-block question is a different request, not a cache hit' => static function (): void {
+        // The answer decides whether a block is in the plan. Reusing the plan
+        // solved without it would hand an operator who never agreed to a partial
+        // plan exactly that — or hand the partial plan to someone who expects the
+        // whole schedule.
+        $store = test_store();
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $plain = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        $answered = $api->optimise([
+            'upload_id' => $id,
+            'stock_len_mm' => 12000,
+            'incomplete' => 'include_rest',
+        ]);
+
+        Assert::false($plain['plan']['id'] === $answered['plan']['id']);
+        Assert::same(false, $answered['reused']);
+        Assert::same(2, count($runner->calls), 'a different answer is a different question');
         Assert::same(2, count($store->listPlans()));
     },
 

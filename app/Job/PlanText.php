@@ -81,6 +81,38 @@ final class PlanText
     }
 
     /**
+     * The sentence a plan carries when it was built from part of a workbook, or
+     * an empty string when the whole schedule was read.
+     *
+     * A block that could not be read is left out only because the operator said
+     * so; "proven optimal" is still true for the pieces in the plan. What must
+     * never happen is a reader of the PDF believing the whole schedule is here.
+     *
+     * @param array<string,mixed> $plan
+     */
+    public static function coverageNote(array $plan): string
+    {
+        $coverage = is_array($plan['coverage'] ?? null) ? $plan['coverage'] : [];
+        $unread = (int) ($coverage['blocks_unread'] ?? 0);
+        if ($unread <= 0) {
+            return '';
+        }
+        $pieces = (int) ($coverage['pieces'] ?? 0);
+        $flagged = (int) ($coverage['flagged_rows'] ?? 0);
+
+        return sprintf(
+            'Partial schedule: %s of this workbook could not be read, so the plan covers %s '
+            . 'from %s. Optimality applies to those pieces only — map the block by hand and '
+            . 'plan again before ordering steel against the whole schedule.',
+            $unread === 1 ? 'one block' : (string) $unread . ' blocks',
+            $pieces === 1 ? '1 piece' : number_format($pieces) . ' pieces',
+            $flagged > 0
+                ? number_format($flagged) . ' row' . ($flagged === 1 ? '' : 's') . ' that could be read'
+                : 'the rows that could be read'
+        );
+    }
+
+    /**
      * "a", "a and b", "a, b and c" — a list a person reads aloud.
      *
      * @param list<string> $words

@@ -190,6 +190,10 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
   // fitter must be told, on this screen, before steel is ordered. Same wording
   // as `App\Job\PlanText::gradeNote()`, which writes the PDF and the workbook.
   const ungraded = plan.groups.filter((group) => !group.grade.trim()).map((group) => `Ø${group.diameter}`);
+  // A block the reader could not read is left out of this plan — by the
+  // operator's answer, not by accident. "Proven optimal" is still true, of the
+  // pieces that are here; it is not true of the drawings in the folder.
+  const unread = Number(plan.coverage?.blocks_unread ?? 0);
 
   return (
     <>
@@ -197,8 +201,12 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
         <span className="result-hero__eyebrow">Answer</span>
         <p className="result-hero__answer">{plan.answer}</p>
         <div className="result-hero__meta">
-          <span className={`tag ${proven ? 'tag--ok' : 'tag--warn'}`}>
-            {proven ? 'Proven optimal' : plan.optimality.map(optimalityLabel).join(' · ')}
+          <span className={`tag ${proven && unread > 0 ? 'tag--warn' : proven ? 'tag--ok' : 'tag--warn'}`}>
+            {proven
+              ? unread > 0
+                ? 'Proven optimal for the pieces read'
+                : 'Proven optimal'
+              : plan.optimality.map(optimalityLabel).join(' · ')}
           </span>
           <span className="muted small-note">
             {qty(totals.bars_needed)} bars of {qty(plan.stock_len_mm)} mm · {qty(totals.pieces)} pieces · end trim{' '}
@@ -206,6 +214,22 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           </span>
         </div>
       </div>
+
+      {unread > 0 ? (
+        <div className="banner banner--warn" role="status">
+          <span className="banner__icon">
+            <IconAlert width={15} height={15} />
+          </span>
+          <div>
+            <strong>This plan covers part of the schedule.</strong>
+            <p>
+              {unread === 1 ? 'One block' : `${unread} blocks`} of the workbook could not be read and {qty(plan.coverage?.pieces ?? 0)}{' '}
+              pieces were planned from what could. Optimality applies to those pieces only — map the
+              block by hand and plan again before ordering steel against the whole schedule.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {ungraded.length > 0 ? (
         <div className="banner banner--warn" role="status">

@@ -100,6 +100,36 @@ return [
         Assert::contains('“Count” → quantity', $notes[2]['detail']);
     },
 
+    'a heading that names the column after a qualifier is a name, not a guess' => static function (): void {
+        // The reader understands "Required Qty" as the quantity — the sheet named
+        // the column, it just put a word in front of it. Telling the operator the
+        // heading "is not a name the reader knew" would blame their sheet for a
+        // doubt of ours.
+        $columns = [
+            'quantity' => ['column' => 3, 'header' => 'Required Qty', 'match' => 'contains', 'unit' => ''],
+        ];
+        $notes = ImportAttention::notes(
+            [[
+                'code' => 'column_uncertain',
+                'kind' => 'columns',
+                'field' => 'quantity',
+                'column' => 3,
+                'header' => 'Required Qty',
+                'match' => 'contains',
+                'samples' => ['64'],
+            ]],
+            $columns,
+            [],
+        );
+
+        Assert::same('Check the quantity column', $notes[0]['title']);
+        Assert::contains('The heading “Required Qty” says this is the quantity', $notes[0]['detail']);
+        Assert::false(
+            str_contains($notes[0]['detail'], 'not a name the reader knew'),
+            'a qualifier is not ignorance'
+        );
+    },
+
     'every field reports its own state, including the ones the file lacks' => static function (): void {
         $columns = [
             'member_ref' => ['column' => 0, 'header' => 'Footing ID', 'match' => 'exact', 'unit' => ''],

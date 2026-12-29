@@ -56,6 +56,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "quantity": (
         "no of bars", "number of bars", "number", "qty", "quantity", "nos", "count",
         "pieces", "q'ty", "qty.", "no.", "no", "bars", "nos.", "unit qty",
+        "quant", "qnty", "q'nty",
     ),
     "grade": ("grade", "steel grade", "bar grade", "material", "material grade", "type", "spec"),
     "spacing_mm": ("spacing", "ctc", "c/c", "spacing c/c", "pitch", "spacing mm", "spc"),
@@ -67,6 +68,13 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 
 REQUIRED_FIELDS = ("diameter_mm", "length_mm", "quantity")
 OPTIONAL_FIELDS = ("bar_mark", "member_ref", "grade", "spacing_mm", "notes")
+
+# How a heading was recognised, strongest first. ``contains`` is still the sheet
+# naming the column — "Required Qty" *is* a quantity — so it counts as stated;
+# it is reported separately from ``exact`` so the preview can show that the
+# heading carried extra words.
+_MATCH_QUALITY = {2: "exact", 1: "prefix", 0: "contains"}
+
 
 # Short human labels for reasons the sidecar writes into a payload (the full
 # sentences live in PHP, which owns the wording).
@@ -84,6 +92,11 @@ FIELD_LABELS = {
 # A schedule header must contain at least this many of the required fields for us
 # to call a row "the header row".
 MIN_HEADER_HITS = 2
+
+# How many rows under a heading-less candidate to look for the real heading. A
+# title block ends two or three rows above the columns; a second table's heading
+# does not, so the window stays short on purpose.
+WEAK_WINDOW = 4
 
 # "SUB TOTAL", "Sub-Total", "S/Total", "GRAND TOTAL", "Total:", "Summary" and a
 # lone "Σ" all mean the same thing on a schedule: the line is arithmetic, not a bar.
@@ -346,7 +359,13 @@ def _forward_fill(cells: Sequence[str]) -> list[str]:
     return filled
 
 
-def _match_columns(cells: Sequence[str]) -> tuple[dict[str, int], dict[str, str]]:
+def _has_digit(text: str) -> bool:
+    return any(character.isdigit() for character in text)
+
+
+def _match_columns(
+    cells: Sequence[str], *, glued: bool = False
+) -> tuple[dict[str, int], dict[str, str]]:
     """Map field -> column index, plus *how* each field was recognised.
 
     Every (heading, alias) pair is a candidate; the strongest candidates win
@@ -368,6 +387,7 @@ def _match_columns(cells: Sequence[str]) -> tuple[dict[str, int], dict[str, str]
     for column, cell in enumerate(cells):
         if not cell:
             continue
+        padded = f" {cell} "
         for field_name, alias in pairs:
             if (
                 cell == alias
@@ -375,16 +395,30 @@ def _match_columns(cells: Sequence[str]) -> tuple[dict[str, int], dict[str, str]
                 or cell.startswith(alias + " (")
                 or cell.startswith(alias + " [")
             ):
-                exact = 1  # "Dia (mm)" is the heading "Dia" with its unit attached
+                tier = 2  # "Dia (mm)" is the heading "Dia" with its unit attached
             elif (
                 cell.startswith(alias + " ")
                 or cell.startswith(alias + "/")
                 or cell.startswith(alias + ":")
             ):
-                exact = 0
+                tier = 1
+            elif (
+                not glued
+                and len(alias) >= 3
+                and not _has_digit(cell)
+                and f" {alias} " in padded
+            ):
+                # The field's own word with a qualifier in front of it: "Required
+                # Qty", "Rebar Dia.", "Total Cutting Length", "Cumulative Number
+                # of Bars". A sheet names the column; it just does not always name
+                # it first. One-letter and two-letter aliases ("l", "no") stay out
+                # of this tier, because inside another word's neighbourhood they
+                # mean nothing, and so does any cell carrying a digit: "Ø12 … 6 nos"
+                # is a bar, not a heading.
+                tier = 0
             else:
                 continue
-            rank = (exact, 1 if field_name in REQUIRED_FIELDS else 0, len(alias))
+            rank = (tier, 1 if field_name in REQUIRED_FIELDS else 0, len(alias))
             candidates.append((rank, field_name, column))
 
     candidates.sort(key=lambda entry: entry[0], reverse=True)
@@ -395,7 +429,7 @@ def _match_columns(cells: Sequence[str]) -> tuple[dict[str, int], dict[str, str]
         if field_name in mapping or column in used:
             continue
         mapping[field_name] = column
-        quality[field_name] = "exact" if rank[0] else "prefix"
+        quality[field_name] = _MATCH_QUALITY[rank[0]]
         used.add(column)
     return mapping, quality
 
@@ -779,11 +813,15 @@ def judge_columns(
         values = _data_values(rows, start, end, column)
         evidence = _EVIDENCE[field_name](values)
         match = quality.get(field_name, "assumed")
-        stated = match in ("exact", "prefix")
+        # The heading named the column, even when it named it with qualifiers in
+        # front ("Required Qty", "Rebar Dia."): the sheet stated the field.
+        stated = match in ("exact", "prefix", "contains")
 
         if stated:
-            # The sheet named the column; the values only have to not contradict it.
-            agreed = _fit_score(field_name, _column_values(rows, start, column)) > 0
+            # The sheet named the column; the values only have to not contradict it
+            # — *its own* values, inside this table. Reading on past the block finds
+            # the next table's text and calls a perfectly good column uncertain.
+            agreed = _fit_score(field_name, values or _column_values(rows, start, column)) > 0
             confidence = "high" if agreed else "medium"
         elif evidence >= CONFIDENCE_HIGH:
             confidence = "high"
@@ -841,7 +879,7 @@ def judge_columns(
 
 def _header_variants(
     rows: Sequence[Sequence[Any]], index: int
-) -> list[tuple[list[int], list[str], list[str]]]:
+) -> list[tuple[list[int], list[str], list[str], bool]]:
     """Headings that start on ``index``.
 
     Three readings of a heading block, because merged cells lose their text:
@@ -852,12 +890,18 @@ def _header_variants(
       what a merged "Bar | Cutting" band over "Mark | Dia | Length" really means,
       because forward-filling "Cutting" into the next column invents a heading
       nobody wrote.
+
+    The last element says whether the cells are *glued* from two rows. In a glued
+    heading the words in front belong to a band that spans columns ("FOOTINGS"
+    over "Bar Mark"), so only a heading that *starts* with the field's name counts;
+    letting "footings bar mark" match as a bar mark would read a group title as a
+    column name.
     """
     cells = _cell_text(rows[index])
     labels = [_clean(c) for c in rows[index]]
-    variants: list[tuple[list[int], list[str], list[str]]] = []
+    variants: list[tuple[list[int], list[str], list[str], bool]] = []
     if any(cells) and _mostly_text(rows[index]):
-        variants.append(([index], cells, labels))
+        variants.append(([index], cells, labels, False))
 
     if index + 1 < len(rows):
         second = rows[index + 1]
@@ -894,8 +938,8 @@ def _header_variants(
                 )
                 child_first_labels.append(label)
 
-            variants.append(([index, index + 1], combined, labels + child_labels))
-            variants.append(([index, index + 1], child_first, child_first_labels))
+            variants.append(([index, index + 1], combined, labels + child_labels, True))
+            variants.append(([index, index + 1], child_first, child_first_labels, False))
     return variants
 
 
@@ -915,14 +959,14 @@ def _proposal_at(
 ) -> HeaderProposal | None:
     """Build the best header proposal starting at exactly row ``index``."""
     best: HeaderProposal | None = None
-    for header_rows, cells, labels in _header_variants(rows, index):
+    for header_rows, cells, labels, glued in _header_variants(rows, index):
         start = header_rows[-1] + 1
         lookahead = _lookahead_end(rows, start)
         # Two schedules side by side share a heading row; each block is scored on
         # its own columns, never as one wide table that mixes them.
         for low, high in _spans(cells):
             window = cells[low:high]
-            columns, quality = _match_columns(window)
+            columns, quality = _match_columns(window, glued=glued)
             if not columns:
                 continue
             columns = {name: column + low for name, column in columns.items()}
@@ -1016,11 +1060,31 @@ def footer_label(row: Sequence[Any]) -> str:
     return ""
 
 
+_CLAUSE_WORDS = frozenset(
+    """are is was were be been being must shall should will would may might can could
+    do does did not if when then than there this that these those included include
+    includes contained contains excluded exclude applies apply unless except""".split()
+)
+
+
 def _is_label(text: str) -> bool:
     """``SUB TOTAL 76`` and ``GRAND TOTAL (ALL FOOTINGS)`` are labels; a sentence
     that merely starts with the word "Subtotal" is prose, and prose is not
-    arithmetic."""
-    return len(text.split()) <= 6 and len(text) <= 48
+    arithmetic.
+
+    "Subtotal and grand-total lines are included." is 46 characters and six
+    words, so a length test alone lets it through — and then the sheet's own note
+    is listed as a subtotal, which is a small lie with a long life. A label ends
+    with a number, a unit or a bracket; a clause has a verb in it and usually a
+    full stop.
+    """
+    words = text.split()
+    if len(words) > 6 or len(text) > 48:
+        return False
+    bare = {word.strip(".,:;()[]'\"/").lower() for word in words}
+    if bare & _CLAUSE_WORDS:
+        return False
+    return not (len(words) >= 4 and text.rstrip().endswith("."))
 
 
 def _is_footer(row: Sequence[Any]) -> bool:
@@ -1209,6 +1273,15 @@ def split_segments(
     return segments
 
 
+def _names_required(proposal: HeaderProposal) -> bool:
+    """Did the sheet *name* a diameter, a length or a count on this row?"""
+    return any(
+        proposal.columns.get(name) is not None
+        and proposal.quality.get(name, "assumed") != "inferred"
+        for name in REQUIRED_FIELDS
+    )
+
+
 def detect_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[HeaderProposal]:
     """Every table in one worksheet, top to bottom.
 
@@ -1242,8 +1315,20 @@ def detect_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[Header
                 if label:
                     proposal.group_label = label
                     break
-            found = proposal
-            break
+            if found is None:
+                found = proposal
+                # A row that names a required column is the heading; rows that
+                # only fit the values below them are not, and must not steal the
+                # table from the heading printed a line or two further down.
+                if _names_required(proposal):
+                    break
+                continue
+            if index > found.row_index + WEAK_WINDOW:
+                break
+            if proposal.score > found.score:
+                found = proposal
+                if _names_required(proposal):
+                    break
         if found is None:
             break
         tables.extend(split_segments(rows, found))
@@ -1885,6 +1970,7 @@ def parse_file(
     mapping_override: dict[str, int] | None = None,
     dedupe: str = "ask",
     scan: int = 400,
+    incomplete_answer: str | None = None,
 ) -> dict[str, Any]:
     """Read a workbook into typed rows — every table on every schedule sheet.
 
@@ -1895,9 +1981,15 @@ def parse_file(
     same question being asked again. ``dedupe`` says what to do when the same bar
     appears on two worksheets: ``ask`` (the default — the plan waits for the
     answer), ``drop`` (keep the first copy) or ``keep`` (import every copy).
+    ``incomplete_answer`` is the operator saying, in so many words, that a block
+    the reader could not read may be left out of the plan (``include_rest``).
+    Without that answer the block is a question, not a warning: a plan built over
+    part of a schedule must never look like a plan over all of it.
     """
     if dedupe not in ("ask", "drop", "keep"):
         raise BbsError("bad_dedupe", "dedupe must be ask, drop or keep")
+    if incomplete_answer not in (None, "include_rest"):
+        raise BbsError("bad_incomplete", "incomplete must be include_rest")
 
     limit = scan if sheet_index is None else MAX_ROWS
     sheets = read_sheets(path, row_limit=limit)
@@ -1983,7 +2075,14 @@ def parse_file(
         # reads a field from its values and another has a real heading, the weaker
         # reading is the one a human should be told about.
         merged: dict[str, tuple[int, HeaderProposal]] = {}
-        rank = {"inferred": 0, "assumed": 1, "prefix": 2, "confirmed": 3, "exact": 4}
+        rank = {
+            "inferred": 0,
+            "assumed": 1,
+            "contains": 2,
+            "prefix": 3,
+            "confirmed": 4,
+            "exact": 5,
+        }
         for table in [primary] + [other for other in readable if other is not primary]:
             for field_name, column in resolved[id(table)].items():
                 held = merged.get(field_name)
@@ -2109,6 +2208,7 @@ def parse_file(
         sheet_repeats=sheet_repeats,
         kept_repeats=kept_repeats,
         borrowed=borrowed,
+        incomplete_answer=incomplete_answer,
     )
 
     return {
@@ -2158,6 +2258,7 @@ def parse_file(
             "mapping": dict(sorted((mapping_override or {}).items())),
             "dedupe": None if dedupe == "ask" else dedupe,
             "length_unit": units["unit"] if unit_answered else None,
+            "incomplete": incomplete_answer,
         },
         "units": units,
         "rows": [row.as_dict() for row in parsed],
@@ -2166,6 +2267,9 @@ def parse_file(
         "stats": {
             "rows": len(parsed),
             "tables": len(readable),
+            # Blocks that were found and could not be read. Anything above zero
+            # means the plan covers part of the workbook, and says so.
+            "blocks_unread": len(incomplete),
             "sheets": len(sources),
             "skipped": len(skipped),
             "clean": sum(1 for row in parsed if not row.problems),
@@ -2174,14 +2278,11 @@ def parse_file(
             "with_problems": sum(1 for row in parsed if row.problems),
             "excluded_rows": sum(1 for row in parsed if row.problems),
             # A question is something a person has to answer before the plan is
-            # built; a warning is something a person has to see. Notes ("2 summary
-            # rows skipped") are neither.
+            # built; a warning is something a person has to see (rows kept out, a
+            # block they agreed to leave out). Notes ("2 summary rows skipped") are
+            # neither.
             "questions": sum(1 for entry in attention if entry.get("question")),
-            "warnings": sum(
-                1
-                for entry in attention
-                if entry.get("severity") == "action" and not entry.get("question")
-            ),
+            "warnings": sum(1 for entry in attention if entry.get("severity") == "warn"),
             # Pieces that can be cut if every believable row is kept; flagged
             # pieces are the ones the operator still has to look at.
             "pieces": sum(row.quantity or 0 for row in parsed if not row.problems),
@@ -2558,6 +2659,7 @@ def _attention(
     sheet_repeats: dict[str, Any] | None = None,
     kept_repeats: dict[str, Any] | None = None,
     borrowed: Sequence[dict[str, Any]] = (),
+    incomplete_answer: str | None = None,
 ) -> list[dict[str, Any]]:
     """Everything the preview has to ask about, in the order it matters."""
     attention: list[dict[str, Any]] = []
@@ -2635,12 +2737,35 @@ def _attention(
             }
         )
     if incomplete:
+        # A block that could not be read is a question, not a warning. The rest of
+        # the schedule is plannable — but a plan that quietly leaves 76 pieces out
+        # of a 104-piece workbook is worse than no plan, because it still says
+        # "optimal". So the operator says, once, that the rest may be planned.
+        answered = incomplete_answer == "include_rest"
         attention.append(
             {
                 "kind": "tables",
                 "code": "table_incomplete",
-                "severity": "action",
+                "severity": "warn" if answered else "action",
                 "tables": list(incomplete),
+                "answerable": not answered,
+                **(
+                    {}
+                    if answered
+                    else {
+                        "question": (
+                            "Nothing can be planned from a block that could not be read. "
+                            "Plan the rest of the schedule without it?"
+                        ),
+                        "options": [
+                            {
+                                "value": "include_rest",
+                                "label": "Plan the rest of the schedule",
+                                "sample": "",
+                            }
+                        ],
+                    }
+                ),
             }
         )
     if borrowed:
@@ -2773,6 +2898,13 @@ def main(argv: list[str] | None = None) -> int:
         choices=("ask", "drop", "keep"),
         help="same bar on two worksheets: ask (default), drop the repeat, or keep both",
     )
+    parse_cmd.add_argument(
+        "--incomplete",
+        dest="incomplete",
+        default=None,
+        choices=("include_rest",),
+        help="answer to a block that could not be read: plan the rest without it",
+    )
     parse_cmd.add_argument("--out", default="-")
 
     args = parser.parse_args(argv)
@@ -2789,6 +2921,7 @@ def main(argv: list[str] | None = None) -> int:
             unit_answered=args.length_unit is not None,
             mapping_override=_parse_map(args.mapping),
             dedupe=args.dedupe,
+            incomplete_answer=args.incomplete,
         )
         emit(payload, args.out)
         return 0
