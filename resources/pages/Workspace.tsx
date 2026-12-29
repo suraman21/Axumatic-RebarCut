@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ApiError,
   fetchPlan,
   listPlans,
   listUploads,
+  previewSchedule,
   type HealthState,
   type PlanDetail,
   type PlanSummaryView,
   type UploadRecord,
 } from '../api/client';
 import { engineVerdict, useHealth } from '../lib/useHealth';
-import { isProven, pct, qty, timestamp } from '../lib/format';
+import { isProven, metres, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
 import { PlanView } from '../components/PlanView';
 import { RunForm } from '../components/RunForm';
 import { Schedules, type ImportState } from './Schedules';
-import { IconAlert, IconBars, IconCheck, IconPlus, IconScissors, IconSettings } from '../components/Icons';
+import {
+  IconAlert,
+  IconBars,
+  IconCheck,
+  IconPlus,
+  IconScissors,
+  IconSettings,
+  IconUpload,
+} from '../components/Icons';
 
 /**
  * One job, one screen.
@@ -71,48 +81,123 @@ function Steps({ current }: { current: number }) {
   );
 }
 
-/** The plans already stored — one line each, and the way back into one. */
-function PastPlans({
-  plans,
-  opening,
+/**
+ * One row per job: the schedule that came in, and the plan cut from it.
+ *
+ * These were two lists — "Past schedules" and "Past plans" — and they asked the
+ * operator to hold a distinction the tool should hold for them: a schedule is the
+ * input, a plan is the output, and a plan belongs to exactly one schedule. Two
+ * lists of the same jobs read as two sets of jobs, which is why the first
+ * question they produced was "what is the difference?".
+ *
+ * A job is: the file, when it arrived, and what came out of it. Opening the row
+ * opens the plan; a schedule with no plan opens at the check, ready to plan.
+ */
+type Job = {
+  key: string;
+  filename: string;
+  sheet: string | null;
+  pieces: number | null;
+  length_mm: number | null;
+  at: string;
+  copies: number;
+  uploadId: string | null;
+  plan: PlanSummaryView | null;
+};
+
+function jobsFrom(uploads: UploadRecord[], plans: PlanSummaryView[]): Job[] {
+  const latest = new Map<string, PlanSummaryView>();
+  for (const plan of plans) {
+    const held = latest.get(plan.upload_id);
+    if (!held || plan.created_at > held.created_at) latest.set(plan.upload_id, plan);
+  }
+
+  const jobs: Job[] = uploads.map((upload) => ({
+    key: upload.id,
+    filename: upload.filename,
+    sheet: upload.sheet?.name ?? null,
+    pieces: upload.stats?.pieces ?? null,
+    length_mm: upload.stats?.total_length_mm ?? null,
+    at: upload.uploaded_at,
+    copies: upload.copies ?? 1,
+    uploadId: upload.id,
+    plan: latest.get(upload.id) ?? null,
+  }));
+
+  // A plan whose schedule has been cleaned out of the workspace is still a plan:
+  // it stays openable, and hiding it would lose work that was actually done.
+  const orphaned = plans
+    .filter((plan) => !uploads.some((upload) => upload.id === plan.upload_id))
+    .map<Job>((plan) => ({
+      key: `plan-${plan.id}`,
+      filename: plan.filename,
+      sheet: null,
+      pieces: plan.pieces,
+      length_mm: null,
+      at: plan.created_at,
+      copies: 1,
+      uploadId: null,
+      plan,
+    }));
+
+  return [...jobs, ...orphaned].sort((left, right) => (left.at < right.at ? 1 : -1));
+}
+
+function RecentJobs({
+  jobs,
+  busy,
   onOpen,
 }: {
-  plans: PlanSummaryView[];
-  opening: string | null;
-  onOpen: (id: string) => void;
+  jobs: Job[];
+  busy: string | null;
+  onOpen: (job: Job) => void;
 }) {
   return (
     <details className="panel panel--quiet">
       <summary className="panel__summary">
         <IconBars width={15} height={15} />
-        Past plans
-        <span className="pill">{qty(plans.length)}</span>
+        Recent jobs
+        <span className="pill">{qty(jobs.length)}</span>
       </summary>
       <div className="panel__body">
-        {plans.length === 0 ? (
-          <p className="muted small-note">Nothing yet — the first plan you build appears here.</p>
+        {jobs.length === 0 ? (
+          <p className="muted small-note">
+            Nothing yet. Every schedule you bring in appears here with the plan cut from it.
+          </p>
         ) : (
           <div className="list">
-            {plans.map((plan) => (
+            {jobs.map((job) => (
               <button
                 type="button"
                 className="list__row"
-                key={plan.id}
-                disabled={opening !== null}
-                onClick={() => onOpen(plan.id)}
+                key={job.key}
+                disabled={busy !== null}
+                onClick={() => onOpen(job)}
               >
                 <span className="list__icon">
-                  {isProven(plan.optimality) ? <IconCheck width={15} height={15} /> : <IconScissors width={15} height={15} />}
+                  {job.plan && isProven(job.plan.optimality) ? (
+                    <IconCheck width={15} height={15} />
+                  ) : job.plan ? (
+                    <IconScissors width={15} height={15} />
+                  ) : (
+                    <IconUpload width={15} height={15} />
+                  )}
                 </span>
                 <span className="list__main">
-                  <strong>{plan.filename}</strong>
+                  <strong>{job.filename}</strong>
                   <small>
-                    {qty(plan.stock_len_mm)} mm stock · {qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used
+                    {job.sheet ? `${job.sheet} · ` : ''}
+                    {job.pieces !== null ? `${qty(job.pieces)} pieces` : 'not read'}
+                    {job.length_mm ? ` · ${metres(job.length_mm)} m` : ''}
+                    {` · ${timestamp(job.at)}`}
+                    {job.copies > 1 ? ` · imported ${qty(job.copies)} times` : ''}
                   </small>
                 </span>
                 <span className="list__meta">
-                  {timestamp(plan.created_at)}
-                  <small>{opening === plan.id ? 'opening…' : 'open'}</small>
+                  {job.plan
+                    ? `${qty(job.plan.bars_needed)} bars · ${pct(job.plan.utilisation_pct)}`
+                    : 'no plan yet'}
+                  <small>{busy === job.key ? 'opening…' : job.plan ? 'open plan' : 'plan this'}</small>
                 </span>
               </button>
             ))}
@@ -212,10 +297,11 @@ export function Workspace({ path }: { path: string }) {
   const [plan, setPlan] = useState<PlanDetail | null>(null);
   const [uploads, setUploads] = useState<UploadRecord[]>([]);
   const [plans, setPlans] = useState<PlanSummaryView[]>([]);
-  const [openingPlan, setOpeningPlan] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
 
   const engineReady = engineVerdict(state).tone === 'ok';
+  const jobs = jobsFrom(uploads, plans);
 
   const loadHistory = useCallback(async (): Promise<void> => {
     try {
@@ -245,20 +331,43 @@ export function Workspace({ path }: { path: string }) {
     go('/app');
   }
 
-  async function openPlan(id: string): Promise<void> {
-    setOpeningPlan(id);
+  async function openJob(job: Job): Promise<void> {
+    setOpening(job.key);
     setOpenError(null);
     try {
-      const detail = await fetchPlan(id);
-      setPlan(detail.plan);
-      setImported(null);
+      if (job.plan) {
+        const detail = await fetchPlan(job.plan.id);
+        setPlan(detail.plan);
+        setImported(null);
+      } else if (job.uploadId) {
+        // Re-reading a stored schedule uses the same path as the upload did: no
+        // sheet index, so the reader picks the worksheet again.
+        const result = await previewSchedule(job.uploadId, {});
+        setPlan(null);
+        setImported({
+          upload: result.upload,
+          preview: result.preview,
+          sheets: [
+            {
+              index: result.preview.sheet.index,
+              name: result.preview.sheet.name,
+              detected_rows: result.preview.summary.rows,
+              header: result.preview.header,
+              sample_rows: [],
+            },
+          ],
+          previewError: null,
+        });
+      }
       setStage('check');
       go('/app');
       window.scrollTo({ top: 0 });
-    } catch {
-      setOpenError('That plan could not be opened. It may have been removed.');
+    } catch (failure) {
+      setOpenError(
+        failure instanceof ApiError ? failure.message : 'That job could not be opened. It may have been removed.'
+      );
     } finally {
-      setOpeningPlan(null);
+      setOpening(null);
     }
   }
 
@@ -380,7 +489,6 @@ export function Workspace({ path }: { path: string }) {
               {!plan ? (
                 <Schedules
                   imported={imported}
-                  uploads={uploads}
                   onImported={(next) => {
                     setImported(next);
                     setStage('check');
@@ -418,7 +526,7 @@ export function Workspace({ path }: { path: string }) {
                 </>
               ) : null}
 
-              <PastPlans plans={plans} opening={openingPlan} onOpen={(id) => void openPlan(id)} />
+              <RecentJobs jobs={jobs} busy={opening} onOpen={(job) => void openJob(job)} />
             </>
           ) : null}
         </main>

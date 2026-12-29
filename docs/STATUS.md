@@ -215,6 +215,26 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-29 — agent — Recent jobs: one list, because a plan belongs to a schedule
+
+- **The first question the new flow produced was a defect report.** *"What is the
+  difference between past schedules and plans?"* — a fair question, and the
+  answer (a schedule is the input, a plan is the output, one belongs to the
+  other) is exactly the distinction the product should hold, not the operator.
+  Two lists of the same jobs read as two sets of jobs.
+- **Fixed:** `RecentJobs` in `Workspace.tsx` — one row per schedule: the file, the
+  sheet, pieces and metres, when it arrived, `imported N times`, and the outcome
+  (*23 bars · 94.6 %* or *no plan yet → plan this*). Opening a planned row opens
+  its plan; opening an unplanned row re-reads the schedule into the check, ready
+  to plan. A plan whose schedule has been cleaned out of the workspace stays as
+  its own row, because hiding it would lose work that was actually done.
+- **Removed:** the `Past schedules` list from `Schedules.tsx` (and its `open()`
+  machinery, `uploads` prop and error banner — opening now belongs to the flow,
+  where the list is), and the `PastPlans` component. ADR-0027 updated with the
+  reasoning.
+- **Verified:** `tsc --noEmit`, `npm run build`, `check_frontend.py` (0 problems),
+  `check_docs.py` (0 problems).
+
 ### 2026-12-28 — agent — the sheet's own arithmetic, a misspelt heading, and one screen instead of five
 
 - **`totals`: the sheet's own arithmetic is now a checksum** ([ADR-0025](ADR/0025-the-sheets-own-total-is-a-checksum.md)).

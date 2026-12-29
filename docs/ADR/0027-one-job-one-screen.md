@@ -61,8 +61,16 @@ Rules that keep it honest:
 * **The final goal comes first**: the first screen is the drop zone, not a
   dashboard; the last screen is the cutting list and its downloads, not a summary
   of the application's own health.
-* **History is a way back, not a competing job**: *Past plans* and *Past
-  schedules* are closed `<details>` panels at the bottom of the flow.
+* **History is a way back, not a competing job**, and it is **one list**, not two.
+  *Past schedules* and *Past plans* asked the operator to hold a distinction the
+  tool should hold — a schedule is the input, a plan is the output, and a plan
+  belongs to exactly one schedule — and two lists of the same jobs read as two
+  sets of jobs. The first question they produced was *"what is the difference
+  between past schedules and plans?"*, which is the answer: there should not be
+  two. **Recent jobs** is one row per schedule — the file, when it arrived, and
+  the plan cut from it (*23 bars · 94.6 %*, or *no plan yet → plan this*) — with
+  a plan whose schedule has since been cleaned out kept as its own row rather
+  than hidden. It is closed by default: a way back, not the job.
 * **Nothing was deleted that someone needs.** The engine probe, DSN, limits and
   runtime versions moved to *System status* (`/app/settings`), reached from the
   sidebar foot — for whoever operates the service, not on the path of the job.
