@@ -401,6 +401,14 @@ final class PythonBbsReader implements BbsReader
         if ($result->exitCode !== 0) {
             return sprintf('The schedule reader stopped with exit code %d.', $result->exitCode);
         }
+        if (trim($result->stdout) === '') {
+            // Zero output and a zero exit is not "garbage JSON": it means the
+            // command ran nothing at all (a missing `__main__`, a wrong module
+            // path). Saying so is the difference between a one-minute fix and a
+            // hunt through the reader.
+            return 'The schedule reader printed nothing. Check that '
+                . '"python -m optimizer.bbs" runs from the application folder.';
+        }
         return 'The schedule reader did not return usable JSON.';
     }
 

@@ -22,11 +22,11 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 237 tests / 1 668 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 238 tests / 1 677 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 58 tests | solver invariants, the health-probe contract, or the schedule reader broke |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 64 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
 | Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
@@ -39,6 +39,15 @@ script ends with a PASS/FAIL table.
 
 Notes that matter when reading a failure:
 
+* **A test that calls `main()` is not a test of the command.** On 2026-12-28 the
+  reader shipped with its `if __name__ == "__main__"` guard deleted: every CLI
+  test called `bbs.main([...])` in-process and stayed green, while
+  `python -m optimizer.bbs` imported the module, printed nothing and exited 0 —
+  which PHP correctly reported as `E1003` on *every* upload. `ChildProcessTests`
+  in `tests/test_bbs.py` now starts the module with `subprocess.run` the way PHP
+  does, and asserts stdout is JSON (UTF-8, even under `PYTHONIOENCODING=cp1252`),
+  the exit codes, and that each flag PHP sends is accepted. Anything that is
+  reached through `proc_open` gets a child-process test.
 * The PHP unit suite asserts migration **planning** (ordering, name pattern,
   SHA-256 immutability) against the real `database/migrations/*.sql`, but it
   never connects to a database — that is the migrations row's job.
@@ -69,6 +78,7 @@ Notes that matter when reading a failure:
 |---|---|---|---|---|
 | Unit (PHP) | config, router, error catalog, JSON envelopes, health, probe payloads, SQL splitting, migration planning, process argv/paths | custom runner | `tests/php/` | any commit touching `app/`, `tools/migrate.php` or `public/` |
 | Unit (solver) | CG, pricing, accounting, validation, labelling | `unittest` | `tests/test_solver.py` | any commit touching `optimizer/` |
+| Child process (reader) | `python -m optimizer.bbs inspect/parse` exactly as PHP invokes it | `unittest` + `subprocess` | `tests/test_bbs.py::ChildProcessTests` | any commit touching `optimizer/bbs.py` or `app/Import/` |
 | Property / oracle | random instances vs exact MIP | `unittest` (script) | `tools/validate.py` | any commit touching `optimizer/` |
 | Golden file | fixture workbook → normalised JSON | PHPUnit | `tests/php/` | any commit touching `app/Spreadsheet/` |
 | Contract | job/result JSON schema and invariants | PHPUnit + Python | `tests/php/` | any change to `API.md` §4 |

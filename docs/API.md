@@ -743,8 +743,15 @@ ambiguous column is reported (not guessed) in `attention`.
 Exit codes: `0` ok, `2` the file could not be read (unreadable, unsupported
 type, or a required column is missing — the JSON carries `error.detail`), `3`
 nothing that looks like a schedule was found, `4` internal error.
-Both subcommands print one JSON object; `--out` writes it atomically like the
-solver does.
+Both subcommands print one JSON object on **stdout, encoded as UTF-8 bytes**
+(not the console code page — a Windows pipe is cp1252, which would turn `Ø` into
+a lone `0xD8` and break `json_decode()`); `--out FILE` writes it atomically like
+the solver does.
+
+A run that prints **nothing** and exits `0` is treated as a broken invocation and
+reported as such (`E1003`, *"The schedule reader printed nothing…"*), not as
+unreadable JSON: that is what a missing `if __name__ == "__main__"` looks like
+from PHP.
 
 ### 6.2 `inspect` response
 

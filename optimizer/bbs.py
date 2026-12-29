@@ -1322,8 +1322,17 @@ def _parse_map(text: str | None) -> dict[str, int] | None:
 def emit(payload: dict[str, Any], out: str) -> None:
     text = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     if out == "-":
-        sys.stdout.write(text)
-        sys.stdout.flush()
+        # Bytes, not text: PHP decodes the stream as UTF-8, and Windows gives a
+        # piped stdout the console code page (cp1252), where "Ø" becomes a lone
+        # 0xD8 and the JSON stops being UTF-8 at all.
+        data = text.encode("utf-8", "replace")
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is not None:
+            buffer.write(data)
+            buffer.flush()
+        else:  # pragma: no cover - a replaced stdout in a test
+            sys.stdout.write(data.decode("utf-8"))
+            sys.stdout.flush()
         return
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
@@ -1389,3 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
             args.out,
         )
         return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
