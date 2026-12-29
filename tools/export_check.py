@@ -113,9 +113,45 @@ def main() -> int:
     if float(cards["Steel bought"]) <= 0:
         fail("the mass card must show the steel bought, not zero")
 
-    # Mass on one line: what is bought and what comes off the saw.
-    if "kg bought" not in str(summary["A9"].value or ""):
-        fail(f"the mass line is missing: {summary['A9'].value!r}")
+    # Mass on one line: what is bought and what comes off the saw. The line sits
+    # in the soft panel under the cards; where exactly is the design's business,
+    # that it exists is this check's.
+    mass = ""
+    for row in summary.iter_rows(min_col=1, max_col=1):
+        if "kg bought" in str(row[0].value or ""):
+            mass = str(row[0].value)
+            break
+    if not mass:
+        fail("the mass line is missing from the Summary")
+
+    # The house style, checked where it is easiest to lose it in a refactor: the
+    # banner, the KPI tiles, the header band above a table, and the key's swatches.
+    def fill(cell):
+        return cell.fill.fgColor.rgb if cell.fill and cell.fill.patternType else None
+
+    if fill(summary["A1"]) != "FF075B4B" or fill(summary["A2"]) != "FF075B4B":
+        fail(f"the banner is not the brand green (A1 {fill(summary['A1'])}, A2 {fill(summary['A2'])})")
+    if fill(summary["A7"]) != "FFE6F3ED":
+        fail(f"the KPI tiles are not mint (A7 {fill(summary['A7'])})")
+
+    heading_row = next(
+        (row[0].row for row in summary.iter_rows(min_col=1, max_col=1) if row[0].value == "BARS BY DIAMETER"),
+        None,
+    )
+    if heading_row is None:
+        fail("the summary is missing the BARS BY DIAMETER block")
+    if fill(summary.cell(row=heading_row + 1, column=2)) != "FF0F806A":
+        fail("the table header is not the mid-green band")
+
+    key_row = next(
+        (row[0].row for row in summary.iter_rows(min_col=1, max_col=1) if row[0].value == "COLOUR KEY"),
+        None,
+    )
+    if key_row is None:
+        fail("the summary is missing the COLOUR KEY block")
+    swatch = fill(summary.cell(row=key_row + 1, column=1))
+    if not swatch or swatch in ("00000000", "FFFFFFFF"):
+        fail(f"the colour key has no swatch beside its first length ({swatch!r})")
 
     # Three blocks, and nothing else: a cutting report, not a database dump.
     headings = {str(cell.value or "") for row in summary.iter_rows(min_row=1, max_row=summary.max_row, max_col=1) for cell in row}
@@ -183,7 +219,7 @@ def main() -> int:
     print(f"ok    answer: {answer}")
     print(f"ok    bars to buy: {cards['Bars to buy']} · utilisation {cards['Steel utilisation']:.1%}")
     print(f"ok    reusable offcut: {cards['Reusable offcut']} m")
-    print(f"ok    mass: {summary['A9'].value}")
+    print(f"ok    mass: {mass}")
     print(f"ok    summary: {summary.max_row} rows, {sum(1 for _ in summary.merged_cells.ranges)} merges")
     print(f"ok    patterns: {len(pattern_rows)} distinct runs cover {bars} bars")
 

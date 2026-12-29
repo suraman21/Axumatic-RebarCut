@@ -8,20 +8,24 @@ use App\Job\PlanText;
 use App\Job\PlanSummary;
 
 /**
- * The cutting plan as a workbook somebody opens and understands in five seconds.
+ * The cutting plan as a workbook in one house style: a green dashboard.
  *
- * Design rules, deliberately few:
+ * The look is fixed and shared by all four sheets (ADR-0030, and the reference
+ * `Rebar_Cutting_Plan_Styled_Final_v3.xlsx` the operator supplied):
  *
- *  - **Answer first.** One line says what to buy; four cards repeat the numbers a
- *    site actually asks for (bars, utilisation, offcut, mass) at a glance.
- *  - **Sections, not a wall of cells.** Every block has a small heading with a
- *    hairline under it, and whitespace between blocks. No box grid, no autofilter
- *    arrows, no merged-cell spaghetti.
- *  - **Colour means one thing.** A cut length is a colour on the bar drawing, in
- *    the key, and in the Summary. Nothing else is coloured except the "bars to
- *    buy" card, which is allowed to shout.
- *  - **One row per stock bar**, with the bar drawn to scale beside it in the same
- *    colours — so a full bar looks full and a 160 mm remainder is obvious.
+ *  - **A four-row header on every sheet.** Brand kicker on the dark band, the
+ *    sheet title at 24 pt, a mint context line, then one sentence in a quiet
+ *    band. A sheet is recognisable before it is read.
+ *  - **The answer, then the gauge.** The title band carries `94.6% used` in the
+ *    corner; the four KPI cards sit on mint tiles under the answer line.
+ *  - **Two header languages.** A section is a brand tile with white caps; a
+ *    table's column headings are a mid-green band. Nothing else is a heading.
+ *  - **Zebra, not grid.** Data rows alternate white and mint-grey; every cell in
+ *    the used range carries the same hairline box, so a table reads as a table
+ *    and the page never shows a stray gridline.
+ *  - **Colour means one thing.** A cut length is a colour on the drawn bar, in
+ *    the colour key and in the Summary. Green is steel you keep, red is steel
+ *    you lose, and the brand green is structure.
  *
  * Numbers come from the stored, verified plan (`ResultValidator`); the drawing is
  * derived from `pieces_mm`. Nothing here recomputes steel.
@@ -31,8 +35,44 @@ final class CuttingPlanWorkbook
     /** Resolution of the drawn bar. 48 cells is legible on A4 and on screen. */
     public const STRIP_CELLS = 48;
 
-    /** Summary grid: A is a swatch/margin column, B..I carry data, J is a margin. */
-    private const SUMMARY_WIDTHS = [1 => 4, 2 => 26, 3 => 13.5, 4 => 13.5, 5 => 13.5, 6 => 13.5, 7 => 13.5, 8 => 13.5, 9 => 13.5, 10 => 3];
+    /* The design's colours, named for their job rather than their hue. */
+
+    /** Banner, section tiles, group bands — the structural green. */
+    private const BRAND = '#075B4B';
+    /** Brand as text on a light fill: a touch darker than the fill reads clean. */
+    private const BRAND_TEXT = '#075B4A';
+    /** Column headings: one step lighter than the brand so a table has two tones. */
+    private const BAND = '#0F806A';
+    /** KPI cards, totals, the balance line. */
+    private const CARD = '#E6F3ED';
+    /** The context line under the title. */
+    private const META = '#E7F2EE';
+    /** The answer / description band. */
+    private const ANSWER = '#F4F8F6';
+    /** The soft panel that holds the "where the steel goes" sentence. */
+    private const PANEL = '#ECF5F0';
+    /** Every other data row, and the page's breathing space. */
+    private const ZEBRA = '#F3F8F5';
+    private const WHITE = '#FFFFFF';
+    /** Body text, and the quieter greys beside it. */
+    private const INK = '#233A32';
+    private const MUTED = '#557168';
+    private const LABEL = '#587067';
+    /** Steel you keep / steel you lose / a warning. */
+    private const GOOD = '#16866B';
+    private const BAD = '#C65B55';
+    private const WARN_FILL = '#F3E7C8';
+    private const WARN_TEXT = '#6F5A2E';
+    /** Hairlines, the mint edge of a card, and the tail of a drawn bar. */
+    private const HAIRLINE = '#CADAD2';
+    private const ACCENT = '#9BCDB9';
+    private const STRIP_EDGE = '#D6E2DD';
+    /** The one typeface pair the whole workbook uses. */
+    private const FONT_BODY = StyleBook::FONT;
+    private const FONT_DISPLAY = StyleBook::FONT_DISPLAY;
+
+    /** Summary grid: A is the swatch/margin column, B..I carry data. */
+    private const SUMMARY_WIDTHS = [1 => 18, 2 => 27, 3 => 12, 4 => 12, 5 => 14, 6 => 13, 7 => 30, 8 => 13.5, 9 => 13.5];
 
     /** @param array<string,mixed> $plan the `plan` object from SchedulesApi::plan() */
     public static function build(array $plan): string
@@ -51,66 +91,177 @@ final class CuttingPlanWorkbook
 
     /* --------------------------------------------------------------- styles -- */
 
+    /**
+     * Every cell in the used range starts here: body type, ink text, centred
+     * vertically, inside the hairline box that makes the sheet a table.
+     *
+     * @return array<string,mixed>
+     */
+    private static function base(): array
+    {
+        return [
+            'font' => self::FONT_BODY,
+            'size' => 10,
+            'color' => self::INK,
+            'valign' => 'center',
+            'border' => 'all',
+            'borderColor' => self::HAIRLINE,
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private static function kickerStyle(): array
+    {
+        return ['bold' => true, 'size' => 10, 'color' => self::WHITE, 'fill' => self::BRAND, 'align' => 'center'] + self::base();
+    }
+
     /** @return array<string,mixed> */
     private static function titleStyle(): array
     {
-        return ['bold' => true, 'size' => 18, 'color' => Palette::INK];
+        return ['font' => self::FONT_DISPLAY, 'bold' => true, 'size' => 24, 'color' => self::WHITE, 'fill' => self::BRAND, 'align' => 'left'] + self::base();
     }
 
     /** @return array<string,mixed> */
-    private static function subtitleStyle(): array
+    private static function gaugeStyle(): array
     {
-        return ['size' => 9.5, 'color' => Palette::MUTED];
+        return ['font' => self::FONT_DISPLAY, 'bold' => true, 'size' => 24, 'color' => self::WHITE, 'fill' => self::BRAND, 'align' => 'right'] + self::base();
     }
 
-    /** @return array<string,mixed> a section heading with a rule under it */
+    /** @return array<string,mixed> */
+    private static function metaStyle(): array
+    {
+        return ['size' => 10, 'color' => self::MUTED, 'fill' => self::META, 'align' => 'left'] + self::base();
+    }
+
+    /**
+     * The sentence under the title. The Summary's is the answer, so it is bold;
+     * on the other three sheets it is a description, and weight is reserved for
+     * things that are answers.
+     *
+     * @return array<string,mixed>
+     */
+    private static function answerStyle(bool $emphasis = false): array
+    {
+        return ['bold' => $emphasis, 'size' => 9, 'color' => self::MUTED, 'fill' => self::ANSWER, 'align' => 'left', 'wrap' => true] + self::base();
+    }
+
+    /** @return array<string,mixed> a section heading: a brand tile with white caps */
     private static function sectionStyle(): array
     {
-        // A filled tile with white caps: the reference's section panels, done with
-        // the one primitive an .xlsx always has — a fill.
-        return [
-            'bold' => true,
-            'size' => 9,
-            'color' => '#FFFFFF',
-            'fill' => Palette::BRAND,
-            'align' => 'left',
-            'valign' => 'center',
-            'indent' => 1,
-        ];
+        return ['bold' => true, 'size' => 10, 'color' => self::WHITE, 'fill' => self::BRAND, 'align' => 'left'] + self::base();
+    }
+
+    /** @return array<string,mixed> a table's column headings */
+    private static function headerStyle(): array
+    {
+        return ['bold' => true, 'size' => 9, 'color' => self::WHITE, 'fill' => self::BAND, 'align' => 'center', 'wrap' => true] + self::base();
     }
 
     /** @return array<string,mixed> */
     private static function cardLabelStyle(): array
     {
-        return ['bold' => true, 'size' => 8, 'color' => Palette::MUTED];
-    }
-
-    /** @return array<string,mixed> */
-    private static function headerStyle(): array
-    {
-        // White on the ink band, like the section tiles: one header language
-        // across the four sheets, so a table is recognisable before it is read.
         return [
             'bold' => true,
             'size' => 9,
-            'color' => '#FFFFFF',
-            'fill' => Palette::INK,
-            'wrap' => true,
-            'valign' => 'bottom',
-            'indent' => 1,
-        ];
+            'color' => self::LABEL,
+            'fill' => self::CARD,
+            'align' => 'center',
+            'borderColor' => self::ACCENT,
+        ] + self::base();
     }
 
     /** @return array<string,mixed> */
-    private static function dataStyle(): array
+    private static function cardValueStyle(string $format): array
     {
-        return ['border' => 'bottom', 'size' => 10];
+        return [
+            'font' => self::FONT_DISPLAY,
+            'bold' => true,
+            'size' => 20,
+            'color' => self::BRAND_TEXT,
+            'fill' => self::CARD,
+            'align' => 'center',
+            'numFmt' => $format,
+            'borderColor' => self::ACCENT,
+        ] + self::base();
+    }
+
+    /** @return array<string,mixed> a data row; `$tint` is the zebra stripe */
+    private static function dataStyle(bool $tint = false): array
+    {
+        return ($tint ? ['fill' => self::ZEBRA] : ['fill' => self::WHITE]) + self::base();
     }
 
     /** @return array<string,mixed> */
     private static function totalStyle(): array
     {
-        return ['bold' => true, 'size' => 10, 'fill' => Palette::HEADER, 'border' => 'bottom'];
+        return ['bold' => true, 'size' => 10, 'color' => self::BRAND_TEXT, 'fill' => self::CARD] + self::base();
+    }
+
+    /** @return array<string,mixed> */
+    private static function mutedStyle(): array
+    {
+        return ['size' => 8, 'color' => self::LABEL, 'fill' => self::ZEBRA, 'align' => 'left', 'wrap' => true] + self::base();
+    }
+
+    /* ---------------------------------------------------------- shared rows -- */
+
+    /**
+     * The four rows every sheet opens with: kicker, title (and the gauge), the
+     * context line, then one sentence saying what the sheet is for.
+     */
+    private static function header(Sheet $sheet, int $last, string $title, string $meta, string $description, string $gauge = '', bool $emphasis = false): void
+    {
+        self::band($sheet, 1, $last, 'AXUMATIC REBARCUT', self::kickerStyle(), 24);
+
+        // The title takes the left of the band; the gauge takes the right when
+        // there is one, because it is the number the document exists to state.
+        $split = $gauge === '' ? $last : 6;
+        $sheet->cell(2, 1, $title, self::titleStyle());
+        self::fillRow($sheet, 2, 2, $split, self::titleStyle());
+        $sheet->merge(2, 1, 2, $split);
+
+        if ($gauge !== '') {
+            $sheet->cell(2, $split + 1, $gauge, self::gaugeStyle());
+            self::fillRow($sheet, 2, $split + 2, $last, self::gaugeStyle());
+            $sheet->merge(2, $split + 1, 2, $last);
+        }
+        $sheet->height(2, 42);
+
+        self::band($sheet, 3, $last, $meta, self::metaStyle(), 23);
+        self::band($sheet, 4, $last, $description, self::answerStyle($emphasis), 32);
+    }
+
+    /** One full-width line: merge it, style every cell in it, set its height. */
+    private static function band(Sheet $sheet, int $row, int $last, string $text, array $style, float $height): void
+    {
+        $sheet->cell($row, 1, $text, $style);
+        self::fillRow($sheet, $row, 2, $last, $style);
+        $sheet->merge($row, 1, $row, $last)->height($row, $height);
+    }
+
+    /** Paint a run of empty cells, which is how every band and strip is built. */
+    private static function fillRow(Sheet $sheet, int $row, int $from, int $to, array $style): void
+    {
+        for ($column = $from; $column <= $to; $column++) {
+            $sheet->cell($row, $column, '', $style);
+        }
+    }
+
+    /** A branded section heading, and the row after it. */
+    private static function section(Sheet $sheet, int $row, int $last, string $title): int
+    {
+        self::band($sheet, $row, $last, $title, self::sectionStyle(), 24);
+
+        return $row + 1;
+    }
+
+    /** The gap between two blocks: a short tinted row, carrying no content. */
+    private static function spacer(Sheet $sheet, int $row, int $last, float $height): int
+    {
+        self::fillRow($sheet, $row, 1, $last, ['fill' => self::ZEBRA] + self::base());
+        $sheet->height($row, $height);
+
+        return $row + 1;
     }
 
     /* ------------------------------------------------------------ summary --- */
@@ -118,25 +269,23 @@ final class CuttingPlanWorkbook
     /**
      * One screen of answer, one table, one key, three lines of small print.
      *
-     * The Summary exists to answer one question — *how many bars do I buy and
-     * how are they cut* — so everything that does not serve that question lives
-     * on the sheet that needs it: the bar-by-bar list on `Cutting plan`, the
-     * remainders on `Offcuts`. Mass, balance and the verification states are
-     * three muted lines at the bottom, not three more tables.
+     * Area, not repetition, is what makes a report readable: the Summary answers
+     * "how many bars do I buy and how are they cut" and hands every second
+     * question to its own sheet (the bar-by-bar list to `Cutting plan`, the
+     * remainders to `Offcuts`).
      *
      * @param array<string,mixed> $plan
      */
     private static function summarySheet(Xlsx $book, array $plan): void
     {
-        $sheet = $book->sheet('Summary', ['rows' => 24, 'cols' => 10]);
+        $sheet = $book->sheet('Summary', ['rows' => 26, 'cols' => 9]);
         $sheet->widths(self::SUMMARY_WIDTHS)->printSetup('portrait');
 
         $totals = self::totals($plan);
         $stock = (int) ($plan['stock_len_mm'] ?? 0);
 
-        self::banner(
+        self::header(
             $sheet,
-            1,
             9,
             'Cutting plan',
             sprintf(
@@ -145,264 +294,135 @@ final class CuttingPlanWorkbook
                 self::thousands($stock),
                 self::when((string) ($plan['created_at'] ?? ''))
             ),
-            number_format((float) ($totals['utilisation_pct'] ?? 0), 1) . '% used'
+            (string) ($plan['answer'] ?? ''),
+            number_format((float) ($totals['utilisation_pct'] ?? 0), 1) . '% used',
+            // The answer is the one sentence on the sheet that carries weight.
+            true
         );
 
-        // The answer, in the largest type on the sheet.
-        self::line($sheet, 4, (string) ($plan['answer'] ?? ''), ['bold' => true, 'size' => 13, 'color' => Palette::BRAND_INK], 30);
-        $sheet->height(5, 8);
+        $row = self::spacer($sheet, 5, 9, 8);
+        $row = self::kpiCards($sheet, $plan, $totals, $row);
+        // Two nine-point gaps in the design are one eighteen-point gap here: the
+        // eye cannot tell them apart and the Summary gains the row it needs.
+        $row = self::spacer($sheet, $row, 9, 18);
+        $row = self::steelPanel($sheet, $plan, $totals, $row, 9);
+        $row = self::spacer($sheet, $row, 9, 8);
+        $row = self::diameterTable($sheet, $plan, $totals, $row, 9);
 
-        self::kpiCards($sheet, $plan, $totals, 6);
-
-        // The picture the numbers are: where the steel that was bought ends up,
-        // as one stacked bar, with the two masses underneath. A dashboard is a
-        // table you can read at a glance, and one bar does what a paragraph of
-        // percentages does not.
-        $row = self::utilisationStrip($sheet, $plan, $totals, 10);
-        $row = self::diameterTable($sheet, $plan, $totals, $row + 1);
-
-        // A plan built from part of a workbook says so in the workbook too.
-        $coverageNote = PlanText::coverageNote($plan);
-        if ($coverageNote !== '') {
-            self::line($sheet, $row, 'Partial  ' . $coverageNote, ['size' => 9, 'color' => '#B42318', 'wrap' => true], 34);
+        // A plan built from part of a workbook says so in the workbook too, and a
+        // missing grade is an assumption about the drawing, not a layout detail:
+        // both get the warning band, and only when there is something to say.
+        $note = trim(implode('  ', array_filter([
+            ($coverage = PlanText::coverageNote($plan)) !== '' ? 'Partial  ' . $coverage : '',
+            ($grade = PlanText::gradeNote($plan)) !== '' ? 'Note  ' . $grade : '',
+        ])));
+        if ($note !== '') {
+            self::band($sheet, $row, 9, $note, ['size' => 9, 'color' => self::WARN_TEXT, 'fill' => self::WARN_FILL, 'align' => 'left', 'wrap' => true] + self::base(), 35);
             $row++;
         }
 
-        // A missing grade is an assumption about the drawing, not a layout
-        // detail: it gets its own line, and only when there is something to say.
-        $gradeNote = PlanText::gradeNote($plan);
-        if ($gradeNote !== '') {
-            self::line($sheet, $row, 'Note  ' . $gradeNote, ['size' => 9, 'color' => '#B4690E', 'wrap' => true], 30);
-            $row++;
-        }
-        $row = self::colourKey($sheet, $plan, $row + 1);
+        $row = self::spacer($sheet, $row, 9, 8);
+        $row = self::colourKey($sheet, $plan, $row, 9);
         // No blank line between the key and the small print: the Summary is one
         // screen by contract, and a spacer is a row that says nothing.
-        self::footnotes($sheet, $plan, $totals, $row);
-    }
-
-    /** One full-width line: merge, style, height. The sheet is built from these. */
-    private static function line(Sheet $sheet, int $row, string $text, array $style, float $height): void
-    {
-        $sheet->cell($row, 1, $text, $style);
-        for ($column = 2; $column <= 9; $column++) {
-            $sheet->cell($row, $column, '', $style);
-        }
-        $sheet->merge($row, 1, $row, 9)->height($row, $height);
+        self::footnotes($sheet, $plan, $totals, $row, 9);
     }
 
     /**
-     * A full-width banner: small brand kicker, big title, quiet subtitle, all on
-     * the brand ink so the sheet opens with a header rather than with a cell.
-     */
-    private static function banner(Sheet $sheet, int $row, int $lastColumn, string $title, string $subtitle, string $gauge = ''): void
-    {
-        $ink = ['fill' => Palette::INK];
-        $split = $gauge === '' ? $lastColumn : 6;
-        $rows = [
-            [$row, 'AXUMATIC REBARCUT', ['bold' => true, 'size' => 8, 'color' => '#8FA3E8'], 15],
-            [$row + 1, $title, ['bold' => true, 'size' => 20, 'color' => '#FFFFFF'], 34],
-            [$row + 2, $subtitle, ['size' => 9.5, 'color' => '#B9C4DE'], 20],
-        ];
-
-        foreach ($rows as [$line, $text, $style, $height]) {
-            $sheet->cell($line, 1, $text, $style + $ink);
-            for ($column = 2; $column <= $split; $column++) {
-                $sheet->cell($line, $column, '', $style + $ink);
-            }
-            $sheet->merge($line, 1, $line, $split)->height($line, $height);
-
-            if ($gauge === '') {
-                continue;
-            }
-
-            // The one number the whole document is about, in the corner of the
-            // band where a report puts its stamp: readable from arm's length,
-            // before a single cell of the table is read.
-            for ($column = $split + 1; $column <= $lastColumn; $column++) {
-                $sheet->cell($line, $column, '', $style + $ink);
-            }
-            $sheet->cell($line, $split + 1, $line === $row + 1 ? $gauge : '', [
-                'bold' => true,
-                'size' => $line === $row + 1 ? 22 : 9,
-                'color' => $line === $row + 1 ? '#FFFFFF' : '#8FA3E8',
-                'align' => 'right',
-                'valign' => 'center',
-            ] + $ink);
-            $sheet->merge($line, $split + 1, $line, $lastColumn);
-        }
-    }
-
-    /** A section heading: small brand caps with a hairline rule under the block. */
-    private static function section(Sheet $sheet, int $row, string $title): int
-    {
-        $sheet->cell($row, 1, $title, self::sectionStyle());
-        for ($column = 2; $column <= 9; $column++) {
-            $sheet->cell($row, $column, '', self::sectionStyle());
-        }
-        $sheet->height($row, 20);
-
-        return $row + 1;
-    }
-
-    /**
-     * Four figures on one soft band: bars to buy (the loud one), utilisation,
-     * offcut, mass bought. Equal widths, one fill, so it reads as a single strip
-     * of numbers rather than as four unrelated boxes.
+     * Four figures on mint tiles: bars to buy, utilisation, reusable offcut,
+     * mass bought. Equal tiles, one fill, one mint edge — a strip of numbers
+     * rather than four unrelated boxes.
      *
      * The mass shown is the mass of the **bars bought**, because that is what is
-     * ordered and paid for; the mass of the pieces is on the line underneath.
+     * ordered and paid for; the mass of the pieces is in the sentence below.
      *
      * @param array<string,mixed> $plan
      * @param array<string,mixed> $totals
      */
-    private static function kpiCards(Sheet $sheet, array $plan, array $totals, int $row): void
+    private static function kpiCards(Sheet $sheet, array $plan, array $totals, int $row): int
     {
         $cards = [
-            ['Bars to buy', (int) ($totals['bars_needed'] ?? 0), '0', true],
-            ['Steel utilisation', ((float) ($totals['utilisation_pct'] ?? 0)) / 100, '0.0%', false],
-            ['Reusable offcut', ((int) ($totals['reusable_offcut_mm'] ?? 0)) / 1000, '0.00" m"', false],
-            ['Steel bought', self::stockWeightKg($plan, $totals), '#,##0.0" kg"', false],
+            ['Bars to buy', (int) ($totals['bars_needed'] ?? 0), '0'],
+            ['Steel utilisation', ((float) ($totals['utilisation_pct'] ?? 0)) / 100, '0.0%'],
+            ['Reusable offcut', ((int) ($totals['reusable_offcut_mm'] ?? 0)) / 1000, '0.00" m"'],
+            ['Steel bought', self::stockWeightKg($plan, $totals), '0.0" kg"'],
         ];
 
-        $columns = [[1, 2], [3, 4], [5, 6], [7, 9]];
-        $sheet->height($row, 15);
-        $sheet->height($row + 1, 30);
-        $sheet->height($row + 2, 6);
+        // Four tiles across nine columns: two each, the last one wider because it
+        // carries a unit.
+        $spans = [[1, 2], [3, 4], [5, 6], [7, 9]];
+        $sheet->height($row, 23);
+        $sheet->height($row + 1, 36);
 
-        foreach ($cards as $index => [$label, $value, $format, $accent]) {
-            [$left, $right] = $columns[$index];
+        foreach ($cards as $index => [$label, $value, $format]) {
+            [$left, $right] = $spans[$index];
 
-            $labelStyle = self::cardLabelStyle() + ['fill' => Palette::BRAND_SOFT];
-            $valueStyle = [
-                'bold' => true,
-                'size' => $accent ? 26 : 20,
-                'color' => $accent ? Palette::BRAND_INK : Palette::INK,
-                'numFmt' => $format,
-                'fill' => Palette::BRAND_SOFT,
-            ];
-
-            $sheet->cell($row, $left, $label, $labelStyle);
-            $sheet->cell($row + 1, $left, $value, $valueStyle);
-            for ($column = $left + 1; $column <= $right; $column++) {
-                $sheet->cell($row, $column, '', $labelStyle);
-                $sheet->cell($row + 1, $column, '', $valueStyle);
-                $sheet->cell($row + 2, $column, '', ['fill' => Palette::BRAND_SOFT]);
-            }
-            // The last row of the band is a thin tail of the same tint, so the
-            // numbers sit inside a band instead of on a hard edge.
-            $sheet->cell($row + 2, $left, '', ['fill' => Palette::BRAND_SOFT]);
+            $sheet->cell($row, $left, $label, self::cardLabelStyle());
+            $sheet->cell($row + 1, $left, $value, self::cardValueStyle($format));
+            self::fillRow($sheet, $row, $left + 1, $right, self::cardLabelStyle());
+            self::fillRow($sheet, $row + 1, $left + 1, $right, self::cardValueStyle($format));
 
             $sheet->merge($row, $left, $row, $right);
             $sheet->merge($row + 1, $left, $row + 1, $right);
-            $sheet->merge($row + 2, $left, $row + 2, $right);
         }
+
+        return $row + 2;
     }
 
     /**
-     * Where the steel goes: one stacked bar, cut against reusable offcut against
-     * scrap against the kerf and trim that turn into sawdust.
+     * Where the steel goes, in one sentence on a soft panel: the split between
+     * pieces, reusable offcut, scrap and sawdust, and the two masses.
      *
-     * It is drawn with cell fills rather than an embedded chart on purpose: a
-     * chart in an .xlsx is a second document (drawings, relationships, a chart
-     * part) that has to survive being opened in Excel, LibreOffice and Google
-     * Sheets, and this writer is deliberately a zip of strings with no
-     * dependencies (ADR-0016's sibling rule). Nine cells, filled by proportion,
-     * say the same thing and cannot break.
+     * This was a stacked bar of nine filled cells. It is a sentence here because
+     * the design's columns are not equal (18/27/12/12/14/13/30): a bar drawn
+     * across them would show a 1.1 % scrap segment wider than the 3.9 % offcut
+     * beside it. A picture that lies about proportion is worse than a line that
+     * states it — and the utilisation bar next to each percentage in the table
+     * below is measured, because that one is 20 characters wide on purpose.
      *
      * @param array<string,mixed> $plan
      * @param array<string,mixed> $totals
      */
-    private static function utilisationStrip(Sheet $sheet, array $plan, array $totals, int $row): int
+    private static function steelPanel(Sheet $sheet, array $plan, array $totals, int $row, int $last): int
     {
-        $used = (float) ($totals['useful_mm'] ?? 0);
+        $cut = (float) ($totals['useful_mm'] ?? 0);
         $reusable = (float) ($totals['reusable_offcut_mm'] ?? 0);
         $scrap = (float) ($totals['scrap_mm'] ?? 0);
         $lost = (float) ($totals['kerf_loss_mm'] ?? 0) + (float) ($totals['trim_loss_mm'] ?? 0);
-        $whole = max(1.0, $used + $reusable + $scrap + $lost);
+        $whole = max(1.0, $cut + $reusable + $scrap + $lost);
 
-        $segments = [
-            ['label' => 'cut into pieces', 'mm' => $used, 'colour' => Palette::BRAND],
-            ['label' => 'reusable offcut', 'mm' => $reusable, 'colour' => Palette::REUSABLE],
-            ['label' => 'scrap', 'mm' => $scrap, 'colour' => Palette::SCRAP],
-            ['label' => 'kerf and trim', 'mm' => $lost, 'colour' => Palette::TRIM],
-        ];
-
-        // Nine cells, shared out by proportion with the largest remainder. A
-        // segment that exists always gets at least one cell: 1 % of scrap that
-        // cannot be seen on the bar is a number the picture is supposed to be
-        // showing, not hiding.
-        $cells = 9;
-        $shares = [];
-        foreach ($segments as $index => $segment) {
-            $shares[$index] = ['exact' => $segment['mm'] / $whole * $cells, 'colour' => $segment['colour'], 'mm' => $segment['mm']];
-        }
-
-        $allocated = [];
-        $left = $cells;
-        foreach ($shares as $index => $share) {
-            $floor = (int) floor($share['exact']);
-            $allocated[$index] = $share['mm'] > 0 ? max(1, $floor) : 0;
-            $left -= $allocated[$index];
-        }
-        // Hand out (or take back) what the minimums left over, largest segment
-        // first: the order of the bar never changes, only where it is cut.
-        while ($left !== 0) {
-            $order = array_keys($shares);
-            usort($order, static fn (int $a, int $b): int => $shares[$b]['exact'] <=> $shares[$a]['exact']);
-            foreach ($order as $index) {
-                if ($left === 0) {
-                    break;
-                }
-                if ($left > 0) {
-                    $allocated[$index]++;
-                    $left--;
-                } elseif ($allocated[$index] > ($shares[$index]['mm'] > 0 ? 1 : 0)) {
-                    $allocated[$index]--;
-                    $left++;
-                }
-            }
-            if ($left > 0) {
-                // More cells than segments with mass: the rest goes to the first.
-                $allocated[0] += $left;
-                $left = 0;
+        $share = static fn (float $millimetres): string => number_format($millimetres / $whole * 100, 1) . '%';
+        $segments = [];
+        foreach ([
+            ['cut into pieces', $cut],
+            ['reusable offcut', $reusable],
+            ['scrap', $scrap],
+            ['kerf and trim', $lost],
+        ] as [$label, $millimetres]) {
+            // A segment with no mass is left out of the sentence: "scrap 0.0 %"
+            // is noise, and this plan being clean is the point.
+            if ($millimetres > 0) {
+                $segments[] = $label . ' ' . $share($millimetres);
             }
         }
 
-        $cell = 1;
-        foreach ($allocated as $index => $count) {
-            for ($i = 0; $i < $count && $cell <= $cells; $i++, $cell++) {
-                $sheet->cell($row, $cell, '', ['fill' => $shares[$index]['colour'], 'border' => 'bottom']);
-            }
-        }
-        for (; $cell <= $cells; $cell++) {
-            $sheet->cell($row, $cell, '', ['fill' => Palette::TRIM, 'border' => 'bottom']);
-        }
-        $sheet->height($row, 22);
+        // The panel is two rows: quiet space, then the sentence. The space is
+        // what makes it read as a panel rather than as another table row.
+        self::fillRow($sheet, $row, 1, $last, ['fill' => self::PANEL] + self::base());
+        $sheet->height($row, 12);
 
-        $legend = [];
-        foreach ($segments as $segment) {
-            if ($segment['mm'] <= 0) {
-                continue;
-            }
-            $legend[] = sprintf(
-                '%s %s%%',
-                $segment['label'],
-                number_format($segment['mm'] / $whole * 100, 1)
-            );
-        }
-
-        self::line(
+        self::band(
             $sheet,
             $row + 1,
+            $last,
             sprintf(
                 'Where the steel goes  %s  ·  %s kg bought · %s kg of it cut into pieces',
-                implode(' · ', $legend),
+                implode(' · ', $segments),
                 self::kg(self::stockWeightKg($plan, $totals)),
                 self::kg((float) ($totals['weight_kg'] ?? 0))
             ),
-            ['size' => 9, 'color' => Palette::MUTED],
-            18
+            ['bold' => true, 'size' => 9, 'color' => self::BRAND_TEXT, 'fill' => self::PANEL, 'align' => 'left', 'wrap' => true] + self::base(),
+            30
         );
 
         return $row + 2;
@@ -410,70 +430,73 @@ final class CuttingPlanWorkbook
 
     /**
      * Bars per diameter, and nothing else: the per-diameter scrap, reusable and
-     * minimum columns were four more numbers doing no work — the balance line
-     * and the Offcuts sheet already say it.
+     * minimum columns were four more numbers doing no work — the panel above and
+     * the Offcuts sheet already say it.
      *
      * @param array<string,mixed> $plan
      * @param array<string,mixed> $totals
      */
-    private static function diameterTable(Sheet $sheet, array $plan, array $totals, int $row): int
+    private static function diameterTable(Sheet $sheet, array $plan, array $totals, int $row, int $last): int
     {
-        $row = self::section($sheet, $row, 'BARS BY DIAMETER');
+        $row = self::section($sheet, $row, $last, 'BARS BY DIAMETER');
 
-        $headers = ['Diameter', 'Bars', 'Pieces', 'Cut (m)', 'Used', ''];
+        $headers = ['', 'Diameter', 'Bars', 'Pieces', 'Cut (m)', 'Used', ''];
         foreach ($headers as $index => $text) {
-            $sheet->cell($row, 2 + $index, $text, self::headerStyle() + ['align' => $index === 0 ? 'left' : 'right']);
+            $sheet->cell($row, 1 + $index, $text, self::headerStyle());
         }
-        $sheet->height($row, 24);
+        for ($column = count($headers) + 1; $column <= $last; $column++) {
+            $sheet->cell($row, $column, '', self::headerStyle());
+        }
+        $sheet->height($row, 28);
         $row++;
 
-        foreach (self::groups($plan) as $group) {
-            $style = self::dataStyle();
+        foreach (self::groups($plan) as $index => $group) {
+            $style = self::dataStyle($index % 2 === 1);
+            $sheet->cell($row, 1, '', $style);
             $sheet->cell($row, 2, sprintf('Ø%d  %s', (int) ($group['diameter'] ?? 0), PlanText::grade($group['grade'] ?? '')), $style);
-            $sheet->cell($row, 3, (int) ($group['bars_needed'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
-            $sheet->cell($row, 4, (int) ($group['pieces'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
-            $sheet->cell($row, 5, ((int) ($group['useful_mm'] ?? 0)) / 1000, $style + ['align' => 'right', 'numFmt' => '#,##0.00']);
-            $sheet->cell($row, 6, ((float) ($group['utilisation_pct'] ?? 0)) / 100, $style + ['align' => 'right', 'numFmt' => '0.0%']);
+            $sheet->cell($row, 3, (int) ($group['bars_needed'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $style);
+            $sheet->cell($row, 4, (int) ($group['pieces'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $style);
+            $sheet->cell($row, 5, ((int) ($group['useful_mm'] ?? 0)) / 1000, ['align' => 'center', 'numFmt' => '#,##0.00'] + $style);
+            $sheet->cell($row, 6, ((float) ($group['utilisation_pct'] ?? 0)) / 100, ['align' => 'center', 'numFmt' => '0.0%'] + $style);
             // The same number as a bar: a column of percentages is read, this is
-            // seen. Block characters, not a chart part — see utilisationStrip().
-            $sheet->cell($row, 7, self::usageBar((float) ($group['utilisation_pct'] ?? 0)), [
-                'size' => 10,
-                'color' => Palette::BRAND,
-            ] + $style);
-            $sheet->merge($row, 7, $row, 9);
-            $sheet->height($row, 18);
+            // seen. Block characters, not a chart part — see usageBar().
+            $sheet->cell($row, 7, self::usageBar((float) ($group['utilisation_pct'] ?? 0)), ['size' => 8, 'color' => self::BRAND_TEXT, 'align' => 'left'] + $style);
+            for ($column = 8; $column <= $last; $column++) {
+                $sheet->cell($row, $column, '', $style);
+            }
+            $sheet->height($row, 25);
             $row++;
         }
 
         $total = self::totalStyle();
+        $sheet->cell($row, 1, '', $total);
         $sheet->cell($row, 2, 'Total', $total);
-        $sheet->cell($row, 3, (int) ($totals['bars_needed'] ?? 0), $total + ['align' => 'right', 'numFmt' => '#,##0']);
-        $sheet->cell($row, 4, (int) ($totals['pieces'] ?? 0), $total + ['align' => 'right', 'numFmt' => '#,##0']);
-        $sheet->cell($row, 5, ((int) ($totals['useful_mm'] ?? 0)) / 1000, $total + ['align' => 'right', 'numFmt' => '#,##0.00']);
-        $sheet->cell($row, 6, ((float) ($totals['utilisation_pct'] ?? 0)) / 100, $total + ['align' => 'right', 'numFmt' => '0.0%']);
-        $sheet->cell($row, 7, self::usageBar((float) ($totals['utilisation_pct'] ?? 0)), [
-            'size' => 10,
-            'color' => Palette::BRAND,
-        ] + $total);
-        $sheet->merge($row, 7, $row, 9);
-        $sheet->height($row, 20);
+        $sheet->cell($row, 3, (int) ($totals['bars_needed'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
+        $sheet->cell($row, 4, (int) ($totals['pieces'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
+        $sheet->cell($row, 5, ((int) ($totals['useful_mm'] ?? 0)) / 1000, ['align' => 'center', 'numFmt' => '#,##0.00'] + $total);
+        $sheet->cell($row, 6, ((float) ($totals['utilisation_pct'] ?? 0)) / 100, ['align' => 'center', 'numFmt' => '0.0%'] + $total);
+        $sheet->cell($row, 7, self::usageBar((float) ($totals['utilisation_pct'] ?? 0)), ['size' => 8, 'bold' => true, 'color' => self::BRAND_TEXT, 'align' => 'left'] + $total);
+        for ($column = 8; $column <= $last; $column++) {
+            $sheet->cell($row, $column, '', $total);
+        }
+        $sheet->height($row, 25);
 
         return $row + 1;
     }
 
     /**
-     * The colour key: a swatch in the margin column, the length beside it, one
-     * line per cut length. Grey, green and red are named on the cutting sheet,
-     * next to the drawing that uses them.
+     * The colour key: a solid swatch in the margin column, the length beside it,
+     * one line per cut length. Grey, green and red are named on the cutting
+     * sheet, next to the drawing that uses them.
      *
      * @param array<string,mixed> $plan
      */
-    private static function colourKey(Sheet $sheet, array $plan, int $row): int
+    private static function colourKey(Sheet $sheet, array $plan, int $row, int $last): int
     {
-        $row = self::section($sheet, $row, 'COLOUR KEY');
+        $row = self::section($sheet, $row, $last, 'COLOUR KEY');
 
         foreach (self::lengths($plan) as $length) {
-            $sheet->cell($row, 1, '', ['fill' => $length['colour']]);
+            $sheet->cell($row, 1, '', ['fill' => $length['colour']] + self::base());
             $sheet->cell(
                 $row,
                 2,
@@ -483,9 +506,10 @@ final class CuttingPlanWorkbook
                     $length['pieces'],
                     implode(' ', array_map(static fn (int $d): string => 'Ø' . $d, $length['diameters']))
                 ),
-                ['size' => 10, 'color' => Palette::INK]
+                ['size' => 9, 'align' => 'left', 'fill' => self::WHITE] + self::base()
             );
-            $sheet->height($row, 18);
+            self::fillRow($sheet, $row, 3, $last, ['fill' => self::WHITE] + self::base());
+            $sheet->height($row, 22);
             $row++;
         }
 
@@ -493,20 +517,20 @@ final class CuttingPlanWorkbook
     }
 
     /**
-     * Three muted lines instead of three tables: the balance, the rules the plan
-     * was cut under, and what has and has not been verified (ADR-0011).
+     * Three lines instead of three tables: the balance, the rules the plan was
+     * cut under, and what has and has not been verified (ADR-0011).
      *
      * @param array<string,mixed> $plan
      * @param array<string,mixed> $totals
      */
-    private static function footnotes(Sheet $sheet, array $plan, array $totals, int $row): void
+    private static function footnotes(Sheet $sheet, array $plan, array $totals, int $row, int $last): void
     {
         $params = is_array($plan['params'] ?? null) ? $plan['params'] : [];
-        $style = ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true, 'valign' => 'top'];
 
-        self::line(
+        self::band(
             $sheet,
             $row,
+            $last,
             sprintf(
                 'Balance  %s m bought = %s m cut + %s m reusable + %s m scrap + %s m kerf + %s m trim',
                 self::metres((int) ($totals['total_consumption_mm'] ?? 0)),
@@ -516,13 +540,14 @@ final class CuttingPlanWorkbook
                 self::metres((int) ($totals['kerf_loss_mm'] ?? 0)),
                 self::metres((int) ($totals['trim_loss_mm'] ?? 0))
             ),
-            $style,
-            16
+            ['bold' => true, 'size' => 9, 'color' => self::BRAND_TEXT, 'fill' => self::CARD, 'align' => 'left', 'wrap' => true] + self::base(),
+            30
         );
 
-        self::line(
+        self::band(
             $sheet,
             $row + 1,
+            $last,
             sprintf(
                 'Rules  %d mm end trim · %d mm saw kerf · offcuts under %d mm are scrap · nominal mass d²/162 kg per metre · plan %s',
                 (int) ($params['trim_mm'] ?? 0),
@@ -530,21 +555,22 @@ final class CuttingPlanWorkbook
                 (int) ($params['min_reusable_offcut_mm'] ?? 0),
                 substr((string) ($plan['id'] ?? ''), 0, 12)
             ),
-            $style,
-            16
+            self::mutedStyle(),
+            30
         );
 
-        self::line(
+        self::band(
             $sheet,
             $row + 2,
+            $last,
             sprintf(
                 'Verified  calculation checked — every bar re-derives from its cut list. Optimisation %s — the bar count is %s. '
                 . 'Your check — cut lengths, bending allowances and bar shapes come from your schedule, not from this tool.',
                 self::proven($plan) ? 'proven' : 'best found',
                 self::proven($plan) ? 'at its certified minimum' : 'the best found, not proven minimal'
             ),
-            $style,
-            30
+            ['size' => 9, 'bold' => true, 'color' => self::BRAND_TEXT, 'fill' => self::PANEL, 'align' => 'left', 'wrap' => true] + self::base(),
+            32
         );
     }
 
@@ -558,21 +584,22 @@ final class CuttingPlanWorkbook
         $trim = (int) ($params['trim_mm'] ?? 20);
         $kerf = (int) ($params['kerf_mm'] ?? 5);
         $lengths = self::lengths($plan);
-        $lastCol = 6 + self::STRIP_CELLS;
+        $last = 6 + self::STRIP_CELLS;
 
-        $sheet = $book->sheet('Cutting plan', ['rows' => 40, 'cols' => $lastCol]);
-        $widths = [1 => 4.5, 2 => 40, 3 => 5.5, 4 => 11, 5 => 12, 6 => 10];
+        $sheet = $book->sheet('Cutting plan', ['rows' => 40, 'cols' => $last]);
+        $widths = [1 => 9, 2 => 40, 3 => 9, 4 => 15, 5 => 16, 6 => 17];
         for ($cell = 0; $cell < self::STRIP_CELLS; $cell++) {
-            $widths[7 + $cell] = 1.1;
+            // Forty-eight cells across the width a single 64-character column
+            // would take: the same drawing, fine enough to see a cut mark.
+            $widths[7 + $cell] = 1.35;
         }
         $sheet->widths($widths)->printSetup('landscape');
 
         $totals = self::totals($plan);
 
-        self::banner(
+        self::header(
             $sheet,
-            1,
-            $lastCol,
+            $last,
             'Cutting plan',
             sprintf(
                 '%s stock bars · %s pieces · %.1f %% used · %s',
@@ -587,22 +614,28 @@ final class CuttingPlanWorkbook
                     ),
                     self::groups($plan)
                 ))
+            ),
+            sprintf(
+                'Each strip is one %s mm stock bar. Coloured blocks are individual cuts and match the Summary colour key; '
+                . 'the tail is green for reusable offcut or red for scrap.',
+                self::thousands($stock)
             )
         );
 
-        // One sentence explains the drawing; nothing else needs saying here.
-        $sheet->cell(4, 1, 'One row per bar. The strip is the bar drawn to scale: cut lengths keep their colours, grey is trim and kerf, green a reusable offcut, red scrap.', ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true]);
-        $sheet->merge(4, 1, 4, $lastCol)->height(4, 22);
-        $sheet->height(5, 8);
+        $row = self::spacer($sheet, 5, $last, 8);
 
-        $row = 6;
-        foreach (self::groups($plan) as $group) {
+        foreach (self::groups($plan) as $groupsSeen => $group) {
             $diameter = (int) ($group['diameter'] ?? 0);
             $bars = self::bars($group);
 
-            $sheet->cell(
+            if ($groupsSeen > 0) {
+                $row = self::spacer($sheet, $row, $last, 8);
+            }
+
+            self::band(
+                $sheet,
                 $row,
-                1,
+                $last,
                 sprintf(
                     'Ø%d  %s  ·  %s bars  ·  %.1f %% used  ·  %s',
                     $diameter,
@@ -611,66 +644,73 @@ final class CuttingPlanWorkbook
                     (float) ($group['utilisation_pct'] ?? 0),
                     self::humanLabel((string) ($group['optimality'] ?? ''))
                 ),
-                ['bold' => true, 'size' => 11, 'fill' => Palette::BRAND_SOFT, 'color' => Palette::BRAND_INK]
+                self::sectionStyle(),
+                24
             );
-            $sheet->merge($row, 1, $row, $lastCol)->height($row, 24);
             $row++;
 
-            $headers = ['Bar', 'Cut list (mm)', 'Pcs', 'Total (mm)', 'Left (mm)', 'Offcut'];
+            $headers = ['BAR #', 'CUT LIST (mm)', 'PIECES', 'CUT TOTAL (mm)', 'REMAINDER (mm)', 'OFFCUT STATUS'];
             foreach ($headers as $index => $text) {
-                $sheet->cell($row, $index + 1, $text, self::headerStyle() + ['align' => $index >= 2 ? 'right' : 'left']);
+                $sheet->cell($row, $index + 1, $text, self::headerStyle());
             }
-            $sheet->cell($row, 7, sprintf('Bar layout, drawn to scale — 0 → %s mm', self::thousands($stock)), self::headerStyle());
-            $sheet->merge($row, 7, $row, $lastCol);
-            $sheet->height($row, 24);
+            $sheet->cell($row, 7, sprintf('BAR LAYOUT • %s mm STOCK • PROPORTIONAL SCALE', self::thousands($stock)), self::headerStyle());
+            self::fillRow($sheet, $row, 8, $last, self::headerStyle());
+            $sheet->merge($row, 7, $row, $last);
+            $sheet->height($row, 28);
             $row++;
 
             foreach ($bars as $index => $bar) {
                 $pieces = array_map(static fn (mixed $piece): int => (int) $piece, $bar['pieces_mm'] ?? []);
                 // Alternating tint every other bar: a 52-row list is easier to
                 // follow across from the numbers to the drawing.
-                $style = self::dataStyle() + ($index % 2 === 1 ? ['fill' => '#F7F8FC'] : []);
+                $style = self::dataStyle($index % 2 === 0);
 
-                $sheet->cell($row, 1, $index + 1, $style + ['align' => 'right', 'color' => Palette::MUTED]);
-                $sheet->cell($row, 2, implode(' + ', $pieces) ?: '—', $style);
-                $sheet->cell($row, 3, count($pieces), $style + ['align' => 'right']);
-                $sheet->cell($row, 4, array_sum($pieces), $style + ['align' => 'right', 'numFmt' => '#,##0']);
-                $sheet->cell($row, 5, (int) ($bar['remainder_mm'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
+                $sheet->cell($row, 1, $index + 1, ['align' => 'center'] + $style);
+                $sheet->cell($row, 2, implode(' + ', $pieces) ?: '—', ['align' => 'left'] + $style);
+                $sheet->cell($row, 3, count($pieces), ['align' => 'center', 'numFmt' => '0'] + $style);
+                $sheet->cell($row, 4, array_sum($pieces), ['align' => 'center', 'numFmt' => '#,##0'] + $style);
+                $sheet->cell($row, 5, (int) ($bar['remainder_mm'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $style);
                 $sheet->cell(
                     $row,
                     6,
                     !empty($bar['reusable']) ? 'reusable' : 'scrap',
-                    $style + ['color' => !empty($bar['reusable']) ? '#0B7D6E' : '#B03A3A']
+                    [
+                        'bold' => true,
+                        'size' => 9,
+                        'color' => !empty($bar['reusable']) ? self::GOOD : self::BAD,
+                        'align' => 'center',
+                    ] + $style
                 );
 
                 $cells = self::strip($bar, $stock, $trim, $kerf, $lengths);
-                $last = array_key_last($cells);
+                $lastCell = array_key_last($cells);
                 foreach ($cells as $offset => $cell) {
                     // A white edge ends every stretch of one colour, so the eye
                     // can count the pieces in a bar without reading the cut list.
-                    $edge = $offset < $last && $cells[$offset + 1]['piece'] !== $cell['piece'];
+                    $edge = $offset < $lastCell && $cells[$offset + 1]['piece'] !== $cell['piece'];
                     $sheet->cell($row, 7 + $offset, '', ['fill' => $cell['colour']] + ($edge ? ['border' => 'right'] : []));
                 }
                 // Close the bar on the right: the strip is the whole stock length.
-                $sheet->cell($row, 7 + $last, '', ['fill' => $cells[$last]['colour'], 'border' => 'right']);
-                $sheet->height($row, 17);
+                $sheet->cell($row, 7 + $lastCell, '', ['fill' => $cells[$lastCell]['colour'], 'border' => 'right']);
+                $sheet->height($row, 25);
                 $row++;
             }
 
-            $totalStyle = self::totalStyle();
-            $sheet->cell($row, 1, '', $totalStyle);
-            $sheet->cell($row, 2, sprintf('Total for Ø%d', $diameter), $totalStyle);
-            $sheet->cell($row, 3, (int) ($group['pieces'] ?? 0), $totalStyle + ['align' => 'right']);
-            $sheet->cell($row, 4, (int) ($group['useful_mm'] ?? 0), $totalStyle + ['align' => 'right', 'numFmt' => '#,##0']);
-            $sheet->cell($row, 5, (int) ($group['reusable_offcut_mm'] ?? 0) + (int) ($group['scrap_mm'] ?? 0), $totalStyle + ['align' => 'right', 'numFmt' => '#,##0']);
-            $sheet->cell($row, 6, '', $totalStyle);
-            $sheet->merge($row, 7, $row, $lastCol);
-            $sheet->cell($row, 7, '', $totalStyle);
-            $sheet->height($row, 18);
-            $row += 2;
+            $total = self::totalStyle();
+            $sheet->cell($row, 1, '', $total);
+            $sheet->cell($row, 2, sprintf('Total for Ø%d', $diameter), ['align' => 'left'] + $total);
+            $sheet->cell($row, 3, (int) ($group['pieces'] ?? 0), ['align' => 'center', 'numFmt' => '0'] + $total);
+            $sheet->cell($row, 4, (int) ($group['useful_mm'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
+            $sheet->cell($row, 5, (int) ($group['reusable_offcut_mm'] ?? 0) + (int) ($group['scrap_mm'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
+            $sheet->cell($row, 6, '', $total);
+            self::fillRow($sheet, $row, 7, $last, $total);
+            $sheet->height($row, 24);
+            $row++;
         }
 
-        $sheet->freeze(3, 1);
+        // Rows 1–3 stay put while the bar list scrolls: the banner is the sheet's
+        // title, and a title that scrolls away is a header you have to remember.
+        $sheet->freeze(3);
     }
 
     /* ----------------------------------------------------------- patterns --- */
@@ -694,13 +734,12 @@ final class CuttingPlanWorkbook
         $patterns = self::patterns($plan);
         $bars = array_sum(array_column($patterns, 'count'));
 
-        $sheet = $book->sheet('Patterns', ['rows' => 30, 'cols' => 8]);
-        $sheet->widths([1 => 7, 2 => 46, 3 => 9, 4 => 7, 5 => 12, 6 => 12, 7 => 13, 8 => 3])
+        $sheet = $book->sheet('Patterns', ['rows' => 30, 'cols' => 7]);
+        $sheet->widths([1 => 12, 2 => 34, 3 => 12, 4 => 11, 5 => 15, 6 => 14, 7 => 16])
             ->printSetup('portrait');
 
-        self::banner(
+        self::header(
             $sheet,
-            1,
             7,
             'Cutting patterns',
             sprintf(
@@ -708,54 +747,61 @@ final class CuttingPlanWorkbook
                 count($patterns),
                 count($patterns) === 1 ? 'pattern' : 'patterns',
                 self::thousands($bars)
-            )
+            ),
+            'One row per distinct way a bar is cut. Cut every bar of a pattern in one run: fewer saw set-ups than working bar by bar.'
         );
 
-        $sheet->cell(4, 1, 'One row per distinct way a bar is cut. Cut every bar of a pattern in one run: fewer saw set-ups than working bar by bar.', ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true]);
-        $sheet->merge(4, 1, 4, 7)->height(4, 20);
         $sheet->height(5, 8);
+        self::fillRow($sheet, 5, 1, 7, ['fill' => self::ZEBRA] + self::base());
 
         // "Pcs/bar" and "Bars" side by side must not be misread as totals: one is
         // what comes off a bar, the other is how many bars use this pattern.
         $headers = ['Ø', 'Cut list (mm)', 'Pcs/bar', 'Bars', 'Used (mm)', 'Left (mm)', 'Offcut'];
         $row = 6;
         foreach ($headers as $index => $text) {
-            $sheet->cell($row, $index + 1, $text, self::headerStyle() + ['align' => $index >= 2 && $index <= 5 ? 'right' : 'left']);
+            $sheet->cell($row, $index + 1, $text, self::headerStyle());
         }
-        $sheet->height($row, 24);
+        $sheet->height($row, 28);
         $row++;
 
         $cutTotal = 0;
-        foreach ($patterns as $pattern) {
-            $style = self::dataStyle();
-            $sheet->cell($row, 1, sprintf('Ø%d', $pattern['diameter']), $style + ['color' => Palette::MUTED]);
-            $sheet->cell($row, 2, self::patternText($pattern['pieces']), $style);
-            $sheet->cell($row, 3, count($pattern['pieces']), $style + ['align' => 'right']);
-            $sheet->cell($row, 4, $pattern['count'], $style + ['align' => 'right']);
-            $sheet->cell($row, 5, $pattern['used'], $style + ['align' => 'right', 'numFmt' => '#,##0']);
-            $sheet->cell($row, 6, $pattern['remainder'], $style + ['align' => 'right', 'numFmt' => '#,##0']);
+        foreach ($patterns as $index => $pattern) {
+            $style = self::dataStyle($index % 2 === 0);
+            $sheet->cell($row, 1, sprintf('Ø%d', $pattern['diameter']), ['align' => 'center'] + $style);
+            $sheet->cell($row, 2, self::patternText($pattern['pieces']), ['align' => 'left'] + $style);
+            $sheet->cell($row, 3, count($pattern['pieces']), ['align' => 'center'] + $style);
+            $sheet->cell($row, 4, $pattern['count'], ['align' => 'center'] + $style);
+            $sheet->cell($row, 5, $pattern['used'], ['align' => 'center', 'numFmt' => '#,##0'] + $style);
+            $sheet->cell($row, 6, $pattern['remainder'], ['align' => 'center', 'numFmt' => '#,##0'] + $style);
             $sheet->cell(
                 $row,
                 7,
                 $pattern['reusable'] ? 'reusable' : 'scrap',
-                $style + ['color' => $pattern['reusable'] ? '#0B7D6E' : '#B03A3A']
+                [
+                    'bold' => true,
+                    'size' => 9,
+                    'color' => $pattern['reusable'] ? self::GOOD : self::BAD,
+                    'align' => 'left',
+                ] + $style
             );
-            $sheet->height($row, 17);
+            $sheet->height($row, 25);
             $cutTotal += $pattern['used'] * $pattern['count'];
             $row++;
         }
 
         $total = self::totalStyle();
         $sheet->cell($row, 1, '', $total);
-        $sheet->cell($row, 2, sprintf('Total · %s bars', self::thousands($bars)), $total);
+        $sheet->cell($row, 2, sprintf('Total · %s bars', self::thousands($bars)), ['align' => 'left'] + $total);
+        // "Pcs/bar" is a rate, not a quantity: a total of it would be a number
+        // with no meaning, so the total row leaves it empty.
         $sheet->cell($row, 3, '', $total);
-        $sheet->cell($row, 4, $bars, $total + ['align' => 'right']);
-        $sheet->cell($row, 5, $cutTotal, $total + ['align' => 'right', 'numFmt' => '#,##0']);
+        $sheet->cell($row, 4, $bars, ['align' => 'center'] + $total);
+        $sheet->cell($row, 5, $cutTotal, ['align' => 'center', 'numFmt' => '#,##0'] + $total);
         $sheet->cell($row, 6, '', $total);
         $sheet->cell($row, 7, '', $total);
-        $sheet->height($row, 19);
+        $sheet->height($row, 24);
 
-        $sheet->freeze(6, 1);
+        $sheet->freeze(6);
     }
 
     /**
@@ -827,29 +873,36 @@ final class CuttingPlanWorkbook
     /** @param array<string,mixed> $plan */
     private static function offcutSheet(Xlsx $book, array $plan): void
     {
-        $sheet = $book->sheet('Offcuts', ['rows' => 30, 'cols' => 6]);
-        $sheet->widths([1 => 20, 2 => 10, 3 => 12, 4 => 26, 5 => 3, 6 => 3])->printSetup('portrait');
+        $sheet = $book->sheet('Offcuts', ['rows' => 30, 'cols' => 4]);
+        $sheet->widths([1 => 19, 2 => 11, 3 => 15, 4 => 31])->printSetup('portrait');
 
         $totals = self::totals($plan);
 
-        self::banner(
+        self::header(
             $sheet,
-            1,
             4,
             'Offcuts and scrap',
             sprintf(
                 '%s m reusable · %s m scrap',
                 self::metres((int) ($totals['reusable_offcut_mm'] ?? 0)),
                 self::metres((int) ($totals['scrap_mm'] ?? 0))
-            )
+            ),
+            'Grouped by diameter, longest first. Take the reusable lengths back to the rack: they are the cheapest steel on site.'
         );
 
-        $sheet->cell(4, 1, 'Grouped by diameter, longest first. Take the reusable lengths back to the rack: they are the cheapest steel on site.', ['size' => 9, 'color' => Palette::MUTED, 'wrap' => true]);
-        $sheet->merge(4, 1, 4, 4)->height(4, 20);
         $sheet->height(5, 8);
+        self::fillRow($sheet, 5, 1, 4, ['fill' => self::ZEBRA] + self::base());
 
         $row = 6;
-        foreach (self::groups($plan) as $group) {
+        foreach (self::groups($plan) as $groupsSeen => $group) {
+            if ($groupsSeen > 0) {
+                // A white gap between two diameters: the groups are separate
+                // lists, not one long table.
+                self::fillRow($sheet, $row, 1, 4, ['fill' => self::WHITE] + self::base());
+                $sheet->height($row, 12);
+                $row++;
+            }
+
             $remainders = [];
             foreach (self::bars($group) as $bar) {
                 $length = (int) ($bar['remainder_mm'] ?? 0);
@@ -871,35 +924,34 @@ final class CuttingPlanWorkbook
                 return $right['length'] <=> $left['length'];
             });
 
-            $sheet->cell($row, 1, sprintf('Ø%d  %s', (int) ($group['diameter'] ?? 0), (string) ($group['grade'] ?? '')), [
-                'bold' => true,
-                'size' => 11,
-                'fill' => Palette::BRAND_SOFT,
-                'color' => Palette::BRAND_INK,
-            ]);
-            $sheet->merge($row, 1, $row, 4)->height($row, 22);
+            self::band($sheet, $row, 4, sprintf('Ø%d  %s', (int) ($group['diameter'] ?? 0), PlanText::grade($group['grade'] ?? '')), self::sectionStyle(), 24);
             $row++;
 
             foreach (['Offcut (mm)', 'Bars', 'Total (m)', 'Class'] as $index => $text) {
-                $sheet->cell($row, $index + 1, $text, self::headerStyle() + ['align' => $index >= 1 && $index <= 2 ? 'right' : 'left']);
+                $sheet->cell($row, $index + 1, $text, self::headerStyle());
             }
-            $sheet->height($row, 22);
+            $sheet->height($row, 28);
             $row++;
 
             $reusableTotal = 0;
             $reusableBars = 0;
             $scrapTotal = 0;
             $scrapBars = 0;
-            foreach ($remainders as $remainder) {
-                $style = self::dataStyle();
-                $sheet->cell($row, 1, $remainder['length'], $style + ['numFmt' => '#,##0']);
-                $sheet->cell($row, 2, $remainder['count'], $style + ['align' => 'right']);
-                $sheet->cell($row, 3, $remainder['length'] * $remainder['count'] / 1000, $style + ['align' => 'right', 'numFmt' => '#,##0.00']);
+            foreach ($remainders as $index => $remainder) {
+                $style = self::dataStyle($index % 2 === 0);
+                $sheet->cell($row, 1, $remainder['length'], ['align' => 'center', 'numFmt' => '#,##0'] + $style);
+                $sheet->cell($row, 2, $remainder['count'], ['align' => 'center'] + $style);
+                $sheet->cell($row, 3, $remainder['length'] * $remainder['count'] / 1000, ['align' => 'center', 'numFmt' => '#,##0.00'] + $style);
                 $sheet->cell(
                     $row,
                     4,
                     $remainder['reusable'] ? 'reusable · keep' : 'scrap',
-                    $style + ['color' => $remainder['reusable'] ? '#0B7D6E' : '#B03A3A']
+                    [
+                        'bold' => true,
+                        'size' => 9,
+                        'color' => $remainder['reusable'] ? self::GOOD : self::BAD,
+                        'align' => 'left',
+                    ] + $style
                 );
                 if ($remainder['reusable']) {
                     $reusableTotal += $remainder['length'] * $remainder['count'];
@@ -908,25 +960,25 @@ final class CuttingPlanWorkbook
                     $scrapTotal += $remainder['length'] * $remainder['count'];
                     $scrapBars += $remainder['count'];
                 }
-                $sheet->height($row, 17);
+                $sheet->height($row, 24);
                 $row++;
             }
 
-            $total = self::totalStyle();
+            // Two answers per diameter: what to carry back to the rack, and what
+            // to throw in the skip. Anything else on this sheet is detail.
             $summary = [
-                ['Keep', $reusableBars, $reusableTotal, 'back to the rack', '#0B7D6E'],
-                ['Scrap', $scrapBars, $scrapTotal, 'too short to reuse', '#B03A3A'],
+                ['Keep', $reusableBars, $reusableTotal, 'back to the rack', self::CARD, self::GOOD],
+                ['Scrap', $scrapBars, $scrapTotal, 'too short to reuse', self::PANEL, self::BAD],
             ];
-            foreach ($summary as [$label, $bars, $millimetres, $note, $colour]) {
-                $sheet->cell($row, 1, $label, $total + ['color' => $colour]);
-                $sheet->cell($row, 2, (int) $bars, $total + ['align' => 'right']);
-                $sheet->cell($row, 3, $millimetres / 1000, $total + ['align' => 'right', 'numFmt' => '#,##0.00']);
-                $sheet->cell($row, 4, $note, $total + ['size' => 9, 'color' => Palette::MUTED]);
-                $sheet->height($row, 19);
+            foreach ($summary as [$label, $count, $millimetres, $note, $fill, $colour]) {
+                $style = ['bold' => true, 'size' => 9, 'color' => $colour, 'fill' => $fill] + self::base();
+                $sheet->cell($row, 1, $label, ['size' => 10] + $style);
+                $sheet->cell($row, 2, (int) $count, ['align' => 'right', 'size' => 10] + $style);
+                $sheet->cell($row, 3, $millimetres / 1000, ['align' => 'right', 'size' => 10, 'numFmt' => '#,##0.00'] + $style);
+                $sheet->cell($row, 4, $note, ['align' => 'left'] + $style);
+                $sheet->height($row, 24);
                 $row++;
             }
-
-            $row++;
         }
     }
 
@@ -998,48 +1050,45 @@ final class CuttingPlanWorkbook
         $remainderStart = min($position, $stock);
         $reusable = (bool) ($bar['reusable'] ?? false);
 
-        for ($cell = 0; $cell < self::STRIP_CELLS; $cell++) {
-            $from = $cell * $slice;
+        for ($index = 0; $index < self::STRIP_CELLS; $index++) {
+            $from = $index * $slice;
             $to = $from + $slice;
-            $middle = ($from + $to) / 2;
+            $midpoint = ($from + $to) / 2;
 
-            if ($middle < $trim) {
-                $cells[] = ['colour' => Palette::TRIM, 'label' => 'end trim ' . $trim . ' mm', 'piece' => -1];
+            if ($midpoint < $trim) {
+                $cells[] = ['colour' => Palette::TRIM, 'label' => 'end trim', 'piece' => -1];
                 continue;
             }
-
-            $picked = null;
-            foreach ($pieces as $piece) {
-                if ($middle >= $piece['start'] && $middle < $piece['end']) {
-                    $picked = $piece;
-                    break;
-                }
-            }
-            if ($picked !== null) {
-                $colour = $lengths[$picked['length']]['colour'] ?? Palette::piece(0);
-                $cells[] = ['colour' => $colour, 'label' => $picked['length'] . ' mm', 'piece' => $picked['index']];
-                continue;
-            }
-
-            if ($middle >= $remainderStart) {
+            if ($midpoint >= $remainderStart) {
                 $cells[] = [
                     'colour' => $reusable ? Palette::REUSABLE : Palette::SCRAP,
-                    'label' => ($reusable ? 'reusable offcut ' : 'scrap ') . (int) ($bar['remainder_mm'] ?? 0) . ' mm',
+                    'label' => $reusable ? 'reusable offcut' : 'scrap',
                     'piece' => -2,
                 ];
                 continue;
             }
 
-            $cells[] = ['colour' => Palette::TRIM, 'label' => 'saw kerf ' . $kerf . ' mm', 'piece' => -3];
+            $matched = false;
+            foreach ($pieces as $piece) {
+                if ($midpoint >= $piece['start'] && $midpoint < $piece['end']) {
+                    $cells[] = [
+                        'colour' => $lengths[$piece['length']]['colour'] ?? Palette::TRIM,
+                        'label' => $piece['length'] . ' mm',
+                        'piece' => $piece['index'],
+                    ];
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                $cells[] = ['colour' => Palette::TRIM, 'label' => 'saw kerf', 'piece' => -3];
+            }
         }
 
         return $cells;
     }
 
-    /**
-     * @param array<string,mixed> $plan
-     * @return list<array<string,mixed>>
-     */
+    /** @param array<string,mixed> $plan @return list<array<string,mixed>> */
     private static function groups(array $plan): array
     {
         return is_array($plan['groups'] ?? null) ? array_values($plan['groups']) : [];
@@ -1132,7 +1181,7 @@ final class CuttingPlanWorkbook
 
     /**
      * `█████████░ 94.6 %` — twenty cells of block characters, the filled part in
-     * proportion. Deterministic, printable, and readable in a monospaced cell.
+     * proportion. Deterministic, printable, and readable in a cell.
      */
     private static function usageBar(float $percent): string
     {

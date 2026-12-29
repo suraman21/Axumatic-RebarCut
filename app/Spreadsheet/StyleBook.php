@@ -14,7 +14,17 @@ namespace App\Spreadsheet;
  */
 final class StyleBook
 {
-    public const BORDER_LINE = 'FFD3D8E6';
+    public const BORDER_LINE = 'FFCADAD2';
+
+    /**
+     * The workbook's own typeface. Aptos is Excel 2024's default, so a reader
+     * who has it sees the sheet exactly as it was designed; a reader who does
+     * not gets their system substitute, which is what any .xlsx does.
+     */
+    public const FONT = 'Aptos';
+
+    /** The display cut, used for the big numbers and the sheet titles only. */
+    public const FONT_DISPLAY = 'Aptos Display';
 
     /** White separator: it reads as a cut mark inside a coloured bar strip. */
     public const SEPARATOR = 'FFFFFFFF';
@@ -53,7 +63,8 @@ final class StyleBook
 
     /**
      * The style index for a description. Supported keys:
-     * `bold`, `italic`, `size`, `color`, `fill`, `border` (`all|bottom|right`),
+     * `bold`, `italic`, `size`, `color`, `fill`, `font` (a typeface name),
+     * `border` (`all|bottom|right`), `borderColor`,
      * `align` (`left|center|right`), `valign` (`top|center|bottom`),
      * `wrap` (bool), `numFmt` (a format code), `indent`.
      *
@@ -65,9 +76,11 @@ final class StyleBook
             'bold' => (bool) ($style['bold'] ?? false),
             'italic' => (bool) ($style['italic'] ?? false),
             'size' => (float) ($style['size'] ?? 11),
+            'font' => (string) ($style['font'] ?? self::FONT),
             'color' => self::colour($style['color'] ?? null),
             'fill' => self::colour($style['fill'] ?? null),
             'border' => (string) ($style['border'] ?? ''),
+            'borderColor' => self::colour($style['borderColor'] ?? null) ?? '',
             'align' => (string) ($style['align'] ?? ''),
             'valign' => (string) ($style['valign'] ?? ''),
             'wrap' => (bool) ($style['wrap'] ?? false),
@@ -82,7 +95,7 @@ final class StyleBook
 
         $fontId = $this->font($normal);
         $fillId = $this->fill($normal['fill']);
-        $borderId = $normal['border'] === '' ? 0 : $this->border($normal['border']);
+        $borderId = $normal['border'] === '' ? 0 : $this->border($normal['border'], $normal['borderColor']);
         $numFmtId = $this->numFmt($normal['numFmt']);
 
         $alignment = [];
@@ -119,14 +132,16 @@ final class StyleBook
             'bold' => $normal['bold'],
             'italic' => $normal['italic'],
             'size' => $normal['size'],
-            'color' => $normal['color'] ?? 'FF0A1020',
+            'font' => $normal['font'],
+            'color' => $normal['color'] ?? 'FF233A32',
         ];
 
         foreach ($this->fonts as $index => $existing) {
             if (($existing['bold'] ?? false) === $font['bold']
                 && ($existing['italic'] ?? false) === $font['italic']
                 && ($existing['size'] ?? 11.0) === $font['size']
-                && ($existing['color'] ?? 'FF0A1020') === $font['color']
+                && ($existing['font'] ?? self::FONT) === $font['font']
+                && ($existing['color'] ?? 'FF233A32') === $font['color']
             ) {
                 return $index;
             }
@@ -151,22 +166,28 @@ final class StyleBook
     }
 
     /**
-     * Border variants: `all` (a light box, for tables), `bottom` (a rule under a
-     * section heading, which is what makes a report read as sections rather than
-     * as a wall of cells) and `right` (a white separator, used to cut a bar
-     * drawing into visible pieces without changing its colours).
+     * Border variants: `all` (a box, which is what makes the sheet's grid read as
+     * a table rather than as floating text), `bottom` (a rule under a heading)
+     * and `right` (a white separator, used to cut a bar drawing into visible
+     * pieces without changing its colours).
+     *
+     * The colour is part of the identity: one workbook uses a hairline for its
+     * tables and a mint line around its KPI cards, and both are still "a box".
      */
-    private function border(string $kind): int
+    private function border(string $kind, string $colour = ''): int
     {
         if (!in_array($kind, ['all', 'bottom', 'right'], true)) {
             return 0;
         }
+        if ($colour === '') {
+            $colour = $kind === 'right' ? self::SEPARATOR : self::BORDER_LINE;
+        }
         foreach ($this->borders as $index => $existing) {
-            if (($existing['type'] ?? '') === $kind) {
+            if (($existing['type'] ?? '') === $kind && ($existing['colour'] ?? '') === $colour) {
                 return $index;
             }
         }
-        $this->borders[] = ['type' => $kind];
+        $this->borders[] = ['type' => $kind, 'colour' => $colour];
         return count($this->borders) - 1;
     }
 
@@ -191,8 +212,8 @@ final class StyleBook
                 . (($font['bold'] ?? false) ? '<b/>' : '')
                 . (($font['italic'] ?? false) ? '<i/>' : '')
                 . '<sz val="' . self::number($font['size'] ?? 11.0) . '"/>'
-                . '<color rgb="' . ($font['color'] ?? 'FF0A1020') . '"/>'
-                . '<name val="Calibri"/>'
+                . '<color rgb="' . ($font['color'] ?? 'FF233A32') . '"/>'
+                . '<name val="' . Xlsx::escape($font['font'] ?? self::FONT) . '"/>'
                 . '<family val="2"/>'
                 . '</font>';
         }
@@ -214,7 +235,7 @@ final class StyleBook
                 $borders .= '<border><left/><right/><top/><bottom/><diagonal/></border>';
                 continue;
             }
-            $line = $kind === 'right' ? self::SEPARATOR : self::BORDER_LINE;
+            $line = $border['colour'] ?? ($kind === 'right' ? self::SEPARATOR : self::BORDER_LINE);
             $side = static fn (string $name): string => '<' . $name . ' style="thin"><color rgb="'
                 . $line . '"/></' . $name . '>';
             $empty = static fn (string $name): string => '<' . $name . '/>';
@@ -266,7 +287,7 @@ final class StyleBook
             . '</styleSheet>';
     }
 
-    /** `#2B4CFF` or `2B4CFF` → `FF2B4CFF`; anything else → null. */
+    /** `#075B4B` or `075B4B` → `FF075B4B`; anything else → null. */
     public static function colour(mixed $value): ?string
     {
         if (!is_string($value)) {

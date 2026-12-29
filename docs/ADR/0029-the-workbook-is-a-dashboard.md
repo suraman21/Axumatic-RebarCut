@@ -4,6 +4,9 @@
 **Date:** 2026-12-29
 **Affects:** `app/Spreadsheet/CuttingPlanWorkbook.php`, `tests/php/PlanWorkbookTest.php`
 **Extends:** [ADR-0010](0010-workbook-is-a-report.md), [ADR-0012](0012-cut-the-report-back-to-one-screen.md)
+**Superseded in part by:** [ADR-0030](0030-the-workbook-wears-the-operators-design.md) — the operator's own styled
+workbook replaced the look; the stacked utilisation strip is gone (see ADR-0030's reason), the
+block-character bar per row survives.
 
 ## Context
 

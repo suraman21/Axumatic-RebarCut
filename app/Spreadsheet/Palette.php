@@ -17,10 +17,10 @@ final class Palette
 {
     /** @var list<string> */
     public const PIECES = [
-        '#2B4CFF', // brand blue
-        '#FF6A2B', // molten orange
-        '#0F9D8A', // teal
-        '#8A4FFF', // violet
+        '#315FE8', // cobalt
+        '#E98243', // clay orange
+        '#159B83', // sea green
+        '#8560C7', // violet
         '#C2185B', // raspberry
         '#1565C0', // deep blue
         '#7CB342', // leaf
