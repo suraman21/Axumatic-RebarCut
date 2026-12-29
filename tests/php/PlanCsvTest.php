@@ -72,6 +72,18 @@ return [
         Assert::false(str_contains($csv, "\r\n="), 'no cell may start with = after a line break');
     },
 
+    'a schedule with no grade says so instead of leaving the column blank' => static function () use ($plan): void {
+        // A blank cell beside Ø16 reads as "same grade as Ø12" in Excel — which
+        // is exactly the mix-up a reinforcement plan must not invite.
+        $document = $plan();
+        foreach ($document['groups'] as $index => $group) {
+            $document['groups'][$index]['grade'] = '';
+        }
+
+        $csv = PlanCsv::render($document);
+        Assert::contains(',grade not given,', $csv);
+    },
+
     'an empty plan still produces a readable file' => static function (): void {
         $csv = PlanCsv::render([]);
 

@@ -107,9 +107,9 @@ final class PdfDocument
         $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
         $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
         $objects[5] = sprintf(
-            '<< /Title (%s) /Author (%s) /Creator (Axumatic RebarCut) /Producer (Axumatic RebarCut) /CreationDate (%s) /ModDate (%s) >>',
-            self::escapeText($this->title),
-            self::escapeText($this->author),
+            '<< /Title %s /Author %s /Creator (Axumatic RebarCut) /Producer (Axumatic RebarCut) /CreationDate (%s) /ModDate (%s) >>',
+            self::utf16Text($this->title),
+            self::utf16Text($this->author),
             $this->created,
             $this->created
         );
@@ -175,6 +175,48 @@ final class PdfDocument
     {
         $winansi = self::toWinAnsi($text);
         return str_replace(['\\', '(', ')', "\r", "\n"], ['\\\\', '\\(', '\\)', '', ' '], $winansi);
+    }
+
+    /**
+     * A PDF *text string* for the document information dictionary, as
+     * UTF-16BE with a byte-order mark and written as a hex string.
+     *
+     * This is not the same encoding as page text: metadata strings are read as
+     * PDFDocEncoding, where 0x97 is "Š" and the em dash is 0x84. Writing WinAnsi
+     * bytes into /Title therefore produced a title a reader displayed as
+     * "Axumatic RebarCut Š cutting plan". UTF-16BE has no such ambiguity and
+     * needs nothing beyond the UTF-8 decoder we already have.
+     */
+    public static function utf16Text(string $text): string
+    {
+        $hex = 'FEFF';
+        $length = strlen($text);
+        for ($index = 0; $index < $length; $index++) {
+            $byte = ord($text[$index]);
+            if ($byte < 0x80) {
+                $hex .= sprintf('%04X', $byte);
+                continue;
+            }
+
+            $codepoint = self::codepoint($text, $index);
+            if ($codepoint === null) {
+                // One '?' for the whole malformed run, as `toWinAnsi()` does.
+                while ($index + 1 < $length && (ord($text[$index + 1]) & 0xC0) === 0x80) {
+                    $index++;
+                }
+                $codepoint = 0x3F;
+            }
+            if ($codepoint > 0xFFFF) {
+                // Outside the BMP: write the surrogate pair rather than nothing.
+                $codepoint -= 0x10000;
+                $hex .= sprintf('%04X', 0xD800 | ($codepoint >> 10));
+                $hex .= sprintf('%04X', 0xDC00 | ($codepoint & 0x3FF));
+                continue;
+            }
+            $hex .= sprintf('%04X', $codepoint);
+        }
+
+        return '<' . $hex . '>';
     }
 
     /** UTF-8 → WinAnsi bytes. Anything unmappable becomes `?`, never a broken glyph. */

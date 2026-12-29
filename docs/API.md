@@ -419,15 +419,16 @@ fitted to a printer rather than to a browser:
 
 | Page | What is on it |
 |---|---|
-| 1 | The plain answer sentence, four figures (bars to buy, utilisation, reusable offcut, steel bought), the mass line, `BARS BY DIAMETER`, `COLOUR KEY`, then the Balance / Rules / Verified small print |
+| 1 | The plain answer sentence, four figures (bars to buy, utilisation, reusable offcut, steel bought), the mass line, `BARS BY DIAMETER` (diameter, **grade**, bars, pieces, cut, used — six columns, six headings), `COLOUR KEY`, then the Balance / Rules / Verified small print. If any group has no grade, an amber sentence says so above the colour key ([ADR-0017](ADR/0017-a-plan-names-what-the-schedule-did-not.md)) |
 | 2…n | Every stock bar as one 25 pt block: bar number, the cuts in order, pieces, cut total, remainder and offcut class, with the bar drawn to scale beside them under its diameter band |
-| last | `Offcuts and scrap` grouped by diameter, longest first — or appended to the bars page when the remaining space allows |
+| last | `Offcuts and scrap` grouped by diameter, longest first, with `Length / Qty / Total / Class` headings and metres as `2.56 m` — or appended to the bars page when the remaining space allows |
 
 Each page carries a footer with the page number (`Page 2 of 3`), the plan id in
 six characters and the file name. A bar block is never split across a page
 break, so a strip is always read with its numbers. The 12 m fixture plan is 3
-pages / 34 028 B, the 6 m plan 4 pages / 50 545 B, and a 2 000-bar schedule 73
-pages / 2 113 137 B (1.6 s under php-wasm).
+pages / 34 792 B, the 6 m plan 4 pages / 51 307 B, and a 2 000-bar schedule 73
+pages / 2 113 901 B (1.6 s under php-wasm). `tools/export_pdf.php --no-grade`
+renders the customer's case (no grade column) at 3 pages / 35 141 B.
 
 Text is **WinAnsi (CP1252)**, because the standard fonts have no Unicode:
 `Ø`, `·`, `—`, `×` are exact, and a character CP1252 lacks is transliterated

@@ -42,10 +42,28 @@ final class Text
         if (strlen($text) <= $max) {
             return $text;
         }
-        $cut = substr($text, 0, $max);
-        while ($cut !== '' && preg_match('//u', $cut) !== 1) {
-            $cut = substr($cut, 0, -1);
+        // No mbstring (a real cPanel configuration): walk UTF-8 sequences and
+        // stop after `$max` characters. Trimming bytes back off a substr would
+        // drop the whole character — cut('Ø12', 1) became '' rather than 'Ø'.
+        $cut = '';
+        $characters = 0;
+        $length = strlen($text);
+        for ($index = 0; $index < $length && $characters < $max; $characters++) {
+            $byte = ord($text[$index]);
+            $size = match (true) {
+                $byte < 0x80 => 1,
+                $byte < 0xE0 => 2,
+                $byte < 0xF0 => 3,
+                default => 4,
+            };
+            $chunk = substr($text, $index, $size);
+            if (strlen($chunk) !== $size || preg_match('//u', $chunk) !== 1) {
+                break; // truncated or invalid: stop before it, never emit half a character
+            }
+            $cut .= $chunk;
+            $index += $size;
         }
+
         return $cut;
     }
 

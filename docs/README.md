@@ -30,6 +30,7 @@ creating it.
 | `docs/TASKS.md` | Backlog with IDs, acceptance criteria, dependencies | Every session; the only place work is tracked |
 | `docs/TESTING.md` | Test strategy, fixtures, performance regression thresholds | When test approach changes |
 | `CONTRIBUTING.md` (root) | Setup, standards, commit and PR rules | When tooling or process changes |
+| `docs/AUDIT-2026-12-29-cutting-plan.md` | Response to an external audit of the Ø16 plan: what was confirmed, what was corrected, what was fixed and what was deferred | When a review of the output lands |
 | `docs/BENCHMARKS.md` | Measured solver results and how to reproduce them | When the solver or instances change |
 | `docs/ADR/NNNN-*.md` | Decision records: context, decision, consequences | Append-only; supersede, never edit history |
 | `docs/hosting-evidence/` | Raw output of the Phase 0 probe, dated | Once per server change |
@@ -56,6 +57,7 @@ creating it.
 | [0014](ADR/0014-engine-failures-report-what-failed.md) | Engine failures report what actually failed: `E3001`/`E3003`/`E3004`/`E3005` |
 | [0015](ADR/0015-the-printed-plan.md) | The printed plan: one sheet, millimetres first, kilograms alongside, a PDF per plan |
 | [0016](ADR/0016-a-pdf-without-dependencies.md) | The app writes the PDF itself — no Dompdf, no Composer |
+| [0017](ADR/0017-a-plan-names-what-the-schedule-did-not.md) | A plan names what the schedule did not: no blank grades, one wording, a warning when it matters |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

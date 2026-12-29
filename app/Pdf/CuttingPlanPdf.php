@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Pdf;
 
+use App\Job\PlanText;
 use App\Spreadsheet\CuttingPlanWorkbook;
 use App\Spreadsheet\Palette;
 
@@ -133,6 +134,18 @@ final class CuttingPlanPdf
         $this->diameterTable();
         $this->y += 14;
 
+        // A missing grade is a fact about the drawing, not a detail of the
+        // layout: it has to be visible before anyone orders steel.
+        $note = PlanText::gradeNote($plan);
+        if ($note !== '') {
+            $this->y -= 4;
+            foreach ($this->wrap($note, $this->contentWidth() - 12, 8.5, false) as $line) {
+                $this->page->text(self::MARGIN, $this->y, $line, ['size' => 8.5, 'colour' => PdfPage::rgb('#B4690E')]);
+                $this->y += 11;
+            }
+            $this->y += 6;
+        }
+
         $this->sectionHeading('COLOUR KEY');
         $this->colourKey();
         $this->y += 14;
@@ -144,6 +157,9 @@ final class CuttingPlanPdf
     {
         $columns = [self::MARGIN, self::MARGIN + 70, self::MARGIN + 200, self::MARGIN + 270, self::MARGIN + 350, self::MARGIN + 470];
         $this->page->text($columns[0], $this->y, 'Diameter', ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)]);
+        // Six columns of data below, so six labels: the grade had none, and the
+        // bar counts sat under a heading that belonged to the grade.
+        $this->page->text($columns[1], $this->y, 'Grade', ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)]);
         $this->page->textRight($columns[2], $this->y, 'Bars', ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)]);
         $this->page->textRight($columns[3], $this->y, 'Pieces', ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)]);
         $this->page->textRight($columns[4], $this->y, 'Cut (m)', ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)]);
@@ -154,7 +170,7 @@ final class CuttingPlanPdf
 
         foreach (self::groups($this->plan) as $group) {
             $this->page->text($columns[0], $this->y, sprintf('Ø%d', (int) ($group['diameter'] ?? 0)), ['size' => 9.5, 'bold' => true]);
-            $this->page->text($columns[1], $this->y, (string) (($group['grade'] ?? '') !== '' ? $group['grade'] : 'grade not given'), ['size' => 9]);
+            $this->page->text($columns[1], $this->y, PlanText::grade($group['grade'] ?? ''), ['size' => 9]);
             $this->page->textRight($columns[2], $this->y, self::thousands((int) ($group['bars_needed'] ?? 0)), ['size' => 9.5]);
             $this->page->textRight($columns[3], $this->y, self::thousands((int) ($group['pieces'] ?? 0)), ['size' => 9.5]);
             $this->page->textRight($columns[4], $this->y, self::metres((int) ($group['useful_mm'] ?? 0)), ['size' => 9.5]);
@@ -260,7 +276,7 @@ final class CuttingPlanPdf
                 sprintf(
                     'Ø%d   %s   ·   %s bars   ·   %.1f %% used   ·   %s',
                     (int) ($group['diameter'] ?? 0),
-                    (string) (($group['grade'] ?? '') !== '' ? $group['grade'] : 'grade not given'),
+                    PlanText::grade($group['grade'] ?? ''),
                     self::thousands((int) ($group['bars_needed'] ?? 0)),
                     (float) ($group['utilisation_pct'] ?? 0),
                     self::humanLabel((string) ($group['optimality'] ?? ''))
@@ -410,10 +426,17 @@ final class CuttingPlanPdf
             $this->page->text(
                 self::MARGIN,
                 $this->y,
-                sprintf('Ø%d   %s', (int) ($group['diameter'] ?? 0), (string) (($group['grade'] ?? '') !== '' ? $group['grade'] : '')),
+                sprintf('Ø%d   %s', (int) ($group['diameter'] ?? 0), PlanText::grade($group['grade'] ?? '')),
                 ['size' => 10.5, 'bold' => true, 'colour' => PdfPage::rgb(Palette::INK)]
             );
             $this->y += 15;
+
+            $muted = ['size' => 7.5, 'colour' => PdfPage::rgb(Palette::MUTED)];
+            $this->page->text(self::MARGIN + 6, $this->y, 'Length', $muted);
+            $this->page->textRight(self::MARGIN + 150, $this->y, 'Qty', $muted);
+            $this->page->textRight(self::MARGIN + 260, $this->y, 'Total', $muted);
+            $this->page->text(self::MARGIN + 280, $this->y, 'Class', $muted);
+            $this->y += 11;
 
             foreach ($remainders as $remainder) {
                 $this->ensureSpace(16);
@@ -422,7 +445,7 @@ final class CuttingPlanPdf
                 $this->page->textRight(
                     self::MARGIN + 260,
                     $this->y,
-                    self::metres($remainder['length'] * $remainder['count']),
+                    self::metres($remainder['length'] * $remainder['count']) . ' m',
                     ['size' => 9]
                 );
                 $this->page->text(

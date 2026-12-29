@@ -13,6 +13,7 @@ rebar/
 │   ├── Job/                      grouping, job JSON, result verification, plan summary (exists, tested)
 │   │   ├── JobRequest.php  JobBuilder.php  ResultValidator.php  PlanSummary.php
 │   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary
+│   │   ├── PlanText.php          the words for a value the schedule did not give (ADR-0017)
 │   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
 │   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan report workbook (exists, tested)
@@ -54,11 +55,13 @@ rebar/
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
 │   ├── fixture_plan.php          one solved plan from the fixtures, shared by the exporters
 │   ├── pdf_check.py              opens that PDF with pypdf and asserts what a reader sees
+│   ├── plan_alternatives.py      every minimum-bar plan for a group, and the offcuts each leaves
 │   ├── render_workbook.py        paints a sheet into a PNG (design aid, not a renderer)
 │   └── migrate.php               (Phase 1)
 ├── tests/
 │   ├── test_solver.py            Python unit + invariant tests (exists)
 │   ├── test_bbs.py               schedule-reader tests incl. the customer's own file
+│   ├── test_plan_alternatives.py the enumeration agrees with the engine and with the audit
 │   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
 │   └── fixtures/bbs/             footing-schedule.xlsx + parsed/job/engine golden JSON
 ├── database/

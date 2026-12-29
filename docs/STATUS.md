@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** open a plan at `/app/plans`, press **PDF** and print it — page 1 is the answer and the figures, pages 2+ are every bar with its drawing — and tell us what a foreman would complain about; provide 3–5 additional anonymised BBS files when available
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** review `docs/AUDIT-2026-12-29-cutting-plan.md` — it answers the external audit of the Ø16 plan, and decides whether P2-13 (choose between equally short plans) comes before the MariaDB writes
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -105,7 +105,9 @@ only. Claims below are exactly what was executed.
 | Mass reconciliation (pieces vs bought, per diameter) | **Yes** | `ResultValidatorTest` (170.7 kg Ø12, 132.7 kg Ø16, 19.1 kg left over), `PlanWorkbookTest`, and `tools/export_check.py` which recomputes bought − cut == left over from the sheet itself | nominal d²/162 kg/m, not a weighbridge figure |
 | The three verification levels | **Yes** | `SchedulesApiTest` (exact payload), `PlanWorkbookTest` (three named rows), `export_check.py` (CHECKED / PROVEN / YOUR CHECK present) | the third level is honest by construction: nothing in the product checks a drawing |
 | Excel workbook (a real spreadsheet application can open it) | **Yes** | the file built by `tools/export.php` was opened with **openpyxl** — an independent reader — for 12 m and 6 m | 4 sheets (Summary, Cutting plan, Patterns, Offcuts), 23 bars / 1 104 painted strip cells (12 m) and 52 bars / 2 496 (6 m); banner, answer line, four KPI cards and five sections found in the new layout; no autofilter, no gridlines; landscape cutting plan; `zipfile.testzip()` clean; numbers match the verified plan |
-| PDF (a real PDF reader can open it) | **Yes** | `tools/pdf_check.py` hands the file to **pypdf** — an independent implementation — for the 12 m, 6 m and 2 000-bar plans | 3 pages / 34 028 B, 4 pages / 50 545 B, 73 pages / 2 113 137 B; `%PDF-1.4` to `%%EOF`, A4 media box, `Ø12` intact in the extracted text, 248 filled rectangles, `Page 1 of 3`; text matches the verified plan (23 bars, 94.6 %, 10.90 m, 303.4 kg) |
+| PDF (a real PDF reader can open it) | **Yes** | `tools/pdf_check.py` hands the file to **pypdf** — an independent implementation — for the 12 m, 6 m and 2 000-bar plans | 3 pages / 34 792 B, 4 pages / 51 307 B, 73 pages / 2 113 901 B; `%PDF-1.4` to `%%EOF`, A4 media box, `Ø12` intact in the extracted text, 248 filled rectangles, `Page 1 of 3`; text matches the verified plan (23 bars, 94.6 %, 10.90 m, 303.4 kg) |
+| A plan with **no grade** in its schedule | **Yes** | `App\Job\PlanText` + a test per artefact: PDF (`PlanPdfTest`), workbook (`PlanWorkbookTest`), CSV (`PlanCsvTest`), and the screen | "grade not given" everywhere instead of a blank cell, plus one warning sentence on page 1, in the Summary and as a banner; a graded plan carries no warning and the workbook still hashes to `a7071af0…` |
+| Every minimum-bar plan for a group | **Yes** | `tools/plan_alternatives.py`, OR-Tools-free, checked against the engine's answer | Ø16: 13 feasible patterns, 7 bars, 10 minimum-bar plans, exactly 3 of them two-pattern; ours has 0 scrap and the largest smallest offcut (1 020 mm) |
 | How the PDF **looks** | **Yes, as an image** | the pages were rendered to PNG with PyMuPDF (`docs/images/pdf-summary.png`, `pdf-cutting-plan.png`) and inspected: figures, tables, the drawn strips and the offcut tables | a raster of our own file, so it shows what a PDF viewer draws — but not how your printer scales it |
 | How the workbook **looks** | **Partly** | `tools/render_workbook.py` paints the sheets from openpyxl into a PNG (fills, merges, widths, heights, alignment, type size, number formats) and was used to iterate the layout | a design aid, not a renderer: it does not wrap text or lay out exactly as Excel does — the final judgement needs Excel/LibreOffice on your PC |
 | The 1-D drawing maths (segments, colours, order, overflow) | **Yes** | `resources/lib/layout.ts` compiled with `tsc` and executed in Node against the recorded engine bars | 23 bars: no segment overflow, colour = cut length, remainder class correct, order preserved |
@@ -143,6 +145,8 @@ it. When you do, this table is updated with the date and the command output.
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
 | P0-04d | Import your workbook at `/app/uploads`, run 12 m, then open the plan and print it — report what is wrong (numbers *and* layout) | user |
 | P4-07 | Open the PDF on your PC and print it — one page of answer, then the bars (P3-04 marked done from the sandbox) | user |
+| P2-13 | Tie-break among equally short plans (largest smallest offcut, then fewest patterns) | agent |
+| P4-11 | Plan comparison view, on top of `tools/plan_alternatives.py` | agent |
 | P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
 | P0-07 | 3–5 anonymised schedules, so the importer is measured on more than one real file | user |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
@@ -168,15 +172,16 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 215 tests, 1 447 assertions, ~2.3 s (wasm) | < 3 s | 30 s |
+| PHP unit suite | 225 tests, 1 572 assertions, ~2.7 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
-| PDF export (12 m, 23 bars) | 3 pages, 34 028 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
-| PDF export (6 m, 52 bars) | 4 pages, 50 545 B | ≤ 200 kB | 10 MB |
-| PDF export, 2 000 bars | 73 pages, 2 113 137 B, 1.6 s (wasm) | ≤ 5 MB, ≤ 10 s | 20 MB, 30 s |
+| PDF export (12 m, 23 bars) | 3 pages, 34 792 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
+| PDF export (6 m, 52 bars) | 4 pages, 51 307 B | ≤ 200 kB | 10 MB |
+| PDF export, 2 000 bars | 73 pages, 2 113 901 B, 1.6 s (wasm) | ≤ 5 MB, ≤ 10 s | 20 MB, 30 s |
+| Plan alternatives, Ø16 group | 13 patterns, 10 minimum-bar plans, 66 ms | < 1 s | 5 s |
 | Reading a 2 000-row workbook (XLSX, as a child process) | 437 ms median (393–466; 169 ms parse + ~270 ms interpreter/openpyxl) | ≤ 2 s | 10 s |
 | Reading a 10 000-row workbook (XLSX) | 1 001 ms median | ≤ 5 s | 20 s |
-| Python unit suite | 35 tests, 1.3 s | < 5 s | 30 s |
+| Python unit suite | 44 tests, 1.4 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
 ---
@@ -205,6 +210,40 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-29 — agent — an external audit answered, and the three defects it exposed
+
+- Did: **answered an external audit** of the Ø16 plan in
+  `docs/AUDIT-2026-12-29-cutting-plan.md` — confirmed what it got right (7 bars is
+  the minimum; the balance balances), corrected the one number it got wrong (the
+  40 mm is 20 mm end trim + 4 × 5 mm kerf, not "10 mm per piece"), and accepted
+  four items into the backlog (P2-13 tie-break, P4-09 offcut classes, P4-10 kerf
+  models, P4-11 plan comparison; multiple stock lengths remain V1-03).
+- Fixed the defects the audit's own PDF exposed: the `BARS BY DIAMETER` table had
+  six columns of values and five headings (**Grade** header missing); a missing
+  grade was named in the PDF but **blank** in the workbook, the CSV and the screen
+  (now one wording, `App\Job\PlanText`, plus a warning sentence on page 1, in
+  the Summary and as a banner — [ADR-0017](ADR/0017-a-plan-names-what-the-schedule-did-not.md));
+  the PDF `/Title` read *"... RebarCut Š cutting plan"* because WinAnsi bytes were
+  read as PDFDocEncoding (metadata is now UTF-16BE); the offcut register had no
+  headings and a bare `2.56` (now `Length / Qty / Total / Class`, `2.56 m`).
+- Added **`tools/plan_alternatives.py`** — every minimum-bar plan for a group,
+  OR-Tools-free: Ø16 has 13 feasible patterns, 7 bars, **10** minimum-bar plans,
+  exactly **3** of them two-pattern, and ours is the one with 0 scrap and the
+  largest smallest offcut (1 020 mm). That is the audit's "show what alternatives
+  exist" feature, as evidence first.
+- Also repaired `Text::cut()` without mbstring (it returned `''` instead of `'Ø'`
+  for `cut('Ø12', 1)` — a byte-trimming bug this sandbox's PHP triggered).
+- Verified: **225 PHP tests / 1 572 assertions / 0 failures**, **44 Python tests**
+  (9 new for the enumeration), `tsc --noEmit`, `npm run build`,
+  `check_frontend.py`, `check_docs.py` (37 files). PDF now 3 pages / 34 792 B
+  (12 m), 4 / 51 307 (6 m), 73 / 2 113 901 (2 000 bars), and 3 / 35 141 with
+  `--no-grade`. The graded workbook still hashes to `a7071af0…` — no plan changed.
+- Not verified: the plan screen's banner in a real browser (no browser here); the
+  audit's offcut-value argument in economic terms, which needs the customer's
+  rack policy.
+- Next: decide P2-13 (tie-break) vs P3-09 (plans into MariaDB), and print the
+  `--no-grade` PDF on your PC to confirm the warning reads the way you want.
+
 ### 2026-12-28 — agent — the printed plan: a PDF the app writes itself
 
 - Did: **the layout decisions** the report had been waiting on since ADR-0012 —
@@ -223,8 +262,8 @@ Newest first. One entry per session; facts and file paths.
   offcuts grouped by diameter. **Route** `GET /api/optimisations/{id}/export.pdf`
   behind `guardDownload` and a **PDF button** on the plan screen. `tools/export_pdf.php`
   for a file from the fixtures, `tools/pdf_check.py` to re-read it with pypdf.
-- Verified: 12 m plan → **3 pages, 34 028 B**, 6 m → 4 pages, 50 545 B, 2 000 bars →
-  **73 pages, 2 113 137 B in 1.6 s** (php-wasm; memory reporting is stubbed in that
+- Verified: 12 m plan → **3 pages, 34 792 B**, 6 m → 4 pages, 51 307 B, 2 000 bars →
+  **73 pages, 2 113 901 B in 1.6 s** (php-wasm; memory reporting is stubbed in that
   runtime, so no memory figure is claimed). pypdf: A4 media box, extractable text
   with `Ø12` intact, 248 filled rectangles, `Page 1 of 3`; pages rendered to
   `docs/images/pdf-summary.png` and `pdf-cutting-plan.png` and inspected. PHP
