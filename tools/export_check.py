@@ -168,28 +168,55 @@ def main() -> int:
         if needle not in tail:
             fail(f"the small print is missing '{needle}'")
 
-    # A report, not a spreadsheet: no filter arrows, no gridlines.
+    # A spreadsheet, not a poster: no filter arrows, but the gridlines stay. A
+    # reader who sees a white page cannot tell a table from a margin.
     for sheet in book:
         if sheet.auto_filter.ref:
             fail(f"{sheet.title} carries an autofilter, which is what made the old export unreadable")
-        if sheet.sheet_view.showGridLines:
-            fail(f"{sheet.title} shows gridlines")
+        # None means "attribute absent", which is how Excel writes "on".
+        if sheet.sheet_view.showGridLines is False:
+            fail(f"{sheet.title} hides its gridlines; the sheet must read as an Excel sheet")
 
     plan = book["Cutting plan"]
     if plan.page_setup.orientation != "landscape":
         fail(f"the cutting plan prints {plan.page_setup.orientation}, expected landscape")
 
     bars = 0
-    strip_cells = 0
-    for row in plan.iter_rows(min_row=1, max_row=plan.max_row, min_col=1, max_col=54):
+    pieces = 0
+    for row in plan.iter_rows(min_row=1, max_row=plan.max_row, min_col=1, max_col=7):
         if isinstance(row[0].value, int) and isinstance(row[1].value, str) and " + " in row[1].value:
             bars += 1
-            strip_cells += sum(1 for cell in row[6:54] if cell.fill and cell.fill.fgColor.rgb not in (None, "00000000"))
+            pieces += len(row[1].value.split(" + "))
 
     if bars == 0:
         fail("no bar rows recognised in the cutting plan")
-    if strip_cells < bars * 10:
-        fail("the drawn bar strips are missing or empty")
+
+    # The bar layout is a drawing, not a run of fills: openpyxl cannot see it, so
+    # the shape count comes out of the part itself. One rectangle per cut, plus a
+    # tail for every bar, all anchored in column G with a white hairline outline.
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        if "xl/drawings/drawing1.xml" not in names:
+            fail("the cutting plan has no drawing part; the bars are not drawn at all")
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+        if "xl/worksheets/_rels/sheet2.xml.rels" not in names:
+            fail("the cutting plan does not reach its drawing: no sheet2 rels")
+        sheet_two = archive.read("xl/worksheets/sheet2.xml").decode()
+        content_types = archive.read("[Content_Types].xml").decode()
+
+    shapes = drawing.count("<xdr:oneCellAnchor>")
+    straight = drawing.count('<xdr:col>6</xdr:col>')
+    outlined = drawing.count('<a:ln w="13335">')
+    if shapes != pieces + bars:
+        fail(f"the drawing has {shapes} rectangles for {pieces} cuts in {bars} bars")
+    if straight != shapes:
+        fail(f"{shapes - straight} of {shapes} bars are not anchored in column G")
+    if outlined != shapes:
+        fail("a bar without a white outline lets equal pieces merge into one block")
+    if '<drawing r:id=' not in sheet_two:
+        fail("the cutting plan does not display its drawing")
+    if "officedocument.drawing+xml" not in content_types:
+        fail("the package does not declare the drawing part")
 
     # The patterns sheet is the same 23 bars grouped by run: its multiplicities
     # must add up to the bar count the cutting sheet draws, or the two disagree
@@ -215,7 +242,7 @@ def main() -> int:
     if offcuts["A2"].value != "Offcuts and scrap":
         fail(f"the offcut sheet has lost its title (A2 = {offcuts['A2'].value!r})")
 
-    print(f"ok    {len(book.sheetnames)} sheets, {bars} stock bars drawn, {strip_cells} coloured strip cells")
+    print(f"ok    {len(book.sheetnames)} sheets, {bars} stock bars drawn as {shapes} shapes ({pieces} cuts)")
     print(f"ok    answer: {answer}")
     print(f"ok    bars to buy: {cards['Bars to buy']} · utilisation {cards['Steel utilisation']:.1%}")
     print(f"ok    reusable offcut: {cards['Reusable offcut']} m")

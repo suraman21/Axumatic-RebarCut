@@ -11,8 +11,8 @@ namespace App\Spreadsheet;
  * and it must do so on shared hosting where `ext-zip`, `ext-xml` and Composer
  * packages may be missing. So the file is assembled from strings: a stored zip
  * (`Zip`), inline strings, solid fills, thin borders, frozen headers, merged
- * title cells and column widths. No shared-string table, no themes, no charts,
- * no formulas.
+ * title cells, column widths, and drawn rectangles for the bar layout. No
+ * shared-string table, no themes, no charts, no formulas.
  *
  * The result opens in Excel, LibreOffice and Google Sheets; `tests/php` checks
  * the XML, and `tools/export_check.py` opens the real file with openpyxl.
@@ -76,21 +76,47 @@ final class Xlsx
             'xl/styles.xml' => $this->styles->toXml(),
         ];
 
+        $drawings = 0;
         foreach ($this->sheets as $index => $sheet) {
             $entries['xl/worksheets/sheet' . ($index + 1) . '.xml'] = $sheet->toXml();
+            if (!$sheet->hasShapes()) {
+                continue;
+            }
+            // A drawing is a part, and the sheet reaches it through its own
+            // relationship file — one per sheet that draws something.
+            $drawings++;
+            $entries['xl/drawings/drawing' . $drawings . '.xml'] = $sheet->drawingXml();
+            $entries['xl/worksheets/_rels/sheet' . ($index + 1) . '.xml.rels'] = $this->sheetRels($drawings);
         }
 
         return Zip::store($entries);
     }
 
+    /** The relationship from a sheet to the drawing it displays. */
+    private function sheetRels(int $drawing): string
+    {
+        return self::declaration()
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"'
+            . ' Target="../drawings/drawing' . $drawing . '.xml"/>'
+            . '</Relationships>';
+    }
+
     private function contentTypes(): string
     {
         $overrides = '';
+        $drawings = 0;
         foreach ($this->sheets as $index => $sheet) {
             $overrides .= sprintf(
                 '<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>',
                 $index + 1
             );
+            if ($sheet->hasShapes()) {
+                $overrides .= sprintf(
+                    '<Override PartName="/xl/drawings/drawing%d.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>',
+                    ++$drawings
+                );
+            }
         }
 
         return self::declaration()

@@ -6,6 +6,11 @@ fills, merges, column widths, row heights, alignment, bold and font size. It is
 not Excel — no text wrapping of long strings, kerning is approximate — but it is
 close enough to judge hierarchy, spacing and colour.
 
+Two things openpyxl cannot show are read straight out of the package: the
+gridlines (the sheet's own view flag) and the drawn bar layout, which lives in
+`xl/drawings/drawingN.xml` as one anchored rectangle per cut. Without the second
+the cutting plan renders as a row of empty cells and looks like a bug.
+
     python tools/render_workbook.py plan.xlsx Summary out.png [--rows 40]
 """
 from __future__ import annotations
@@ -13,9 +18,19 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import re
+import zipfile
+from xml.etree import ElementTree
+
 from PIL import Image, ImageDraw, ImageFont
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
+
+DRAWING_NS = {
+    "xdr": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+}
+EMU_PER_PX = 9525
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 SCALE = 1.0
@@ -78,6 +93,43 @@ def wrap(draw, text, f, width) -> list[str]:
     return lines or [text]
 
 
+def sheet_drawing(path: Path, index: int) -> str | None:
+    """The drawing part a sheet displays, found through its relationship file."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            rels = archive.read(f"xl/worksheets/_rels/sheet{index}.xml.rels").decode()
+            target = re.search(r'Target="\.\./(drawings/drawing\d+\.xml)"', rels)
+            return archive.read("xl/" + target.group(1)).decode() if target else None
+    except KeyError:
+        return None
+
+
+def paint_shapes(draw, xml: str, xs: dict, ys: dict, widths: dict, heights: dict) -> int:
+    """Paint the anchored rectangles a sheet draws over its cells."""
+    painted = 0
+    for anchor in ElementTree.fromstring(xml).findall("xdr:oneCellAnchor", DRAWING_NS):
+        column = int(anchor.find("xdr:from/xdr:col", DRAWING_NS).text) + 1
+        row = int(anchor.find("xdr:from/xdr:row", DRAWING_NS).text) + 1
+        if column not in xs or row not in ys:
+            continue
+        dx = int(anchor.find("xdr:from/xdr:colOff", DRAWING_NS).text) / EMU_PER_PX
+        dy = int(anchor.find("xdr:from/xdr:rowOff", DRAWING_NS).text) / EMU_PER_PX
+        ext = anchor.find("xdr:ext", DRAWING_NS)
+        cx, cy = int(ext.get("cx")) / EMU_PER_PX, int(ext.get("cy")) / EMU_PER_PX
+        colour = anchor.find(".//a:solidFill/a:srgbClr", DRAWING_NS)
+        if colour is None:
+            continue
+        x0, y0 = xs[column] + dx, ys[row] + dy
+        draw.rectangle(
+            [round(x0), round(y0), round(x0 + cx), round(y0 + cy)],
+            fill="#" + colour.get("val"),
+            outline="white",
+            width=1,
+        )
+        painted += 1
+    return painted
+
+
 def argb(color) -> str | None:
     value = getattr(color, "rgb", None)
     if not isinstance(value, str) or len(value) != 8:
@@ -137,6 +189,17 @@ def main() -> int:
         ys[index] = y
         y += heights[index]
 
+    # The gridlines Excel would print: one hairline per cell boundary, across the
+    # used range. A sheet with them turned off is deliberately flat, so respect
+    # the flag rather than always drawing a grid.
+    if sheet.sheet_view.showGridLines is not False:
+        bottom = ys[max(ys)] + heights[max(ys)]
+        right = xs[max(xs)] + widths[max(xs)]
+        for index in sorted(xs):
+            draw.line([xs[index], margin_y, xs[index], bottom], fill="#E6EAE6", width=1)
+        for index in sorted(ys):
+            draw.line([margin_x, ys[index], right, ys[index]], fill="#E6EAE6", width=1)
+
     for row in range(1, min(sheet.max_row, max_rows) + 1):
         for column in range(1, sheet.max_column + 1):
             if (row, column) in covered:
@@ -186,6 +249,12 @@ def main() -> int:
                 else:
                     tx = x0 + 5
                 draw.text((tx, ty + index * size * PT_TO_PX * 1.25), line, font=f, fill=colour)
+
+    drawing = sheet_drawing(path, book.sheetnames.index(sheet_name) + 1)
+    if drawing:
+        painted = paint_shapes(draw, drawing, xs, ys, widths, heights)
+        if painted:
+            print(f"  drew {painted} shapes from the drawing part")
 
     image.save(out)
     print(f"rendered {sheet_name} → {out} ({image.size[0]}×{image.size[1]})")

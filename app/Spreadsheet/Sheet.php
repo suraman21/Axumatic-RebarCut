@@ -23,15 +23,36 @@ final class Sheet
     /** @var array<int,float> */
     private array $heights = [];
 
+    /**
+     * Rectangles drawn over the cells — the bar layout, one shape per cut.
+     *
+     * A drawn bar is *not* a row of filled cells: cells snap to the column grid,
+     * so a 2 350 mm piece and a 2 560 mm offcut can land on the same number of
+     * cells and the picture stops being proportional. A shape has an exact EMU
+     * width, keeps its own outline, and stays the same size in Excel, LibreOffice
+     * and Google Sheets.
+     *
+     * @var list<array{row:int,col:int,x:int,y:int,w:int,h:int,fill:string,name:string}>
+     */
+    private array $shapes = [];
+
     private int $mergeBottom = 0;
     private int $mergeRight = 0;
 
     private int $freezeRows = 0;
     private int $freezeCols = 0;
     private ?string $filter = null;
-    private bool $gridlines = false;
+    /**
+     * Gridlines on by default. A workbook is a spreadsheet before it is a
+     * report: turn the grid off and every gap between two tables becomes a white
+     * hole the reader has to interpret. The design keeps them, so we do too.
+     */
+    private bool $gridlines = true;
     private bool $defaultTab = false;
     private int $zoom = 100;
+
+    /** The white hairline round a shape: 1.4 px, the width the design uses. */
+    private const SHAPE_EDGE = 13335;
     private string $orientation = 'portrait';
     private int $paperSize = 9;
 
@@ -100,6 +121,71 @@ final class Sheet
     {
         $this->heights[$row] = $height;
         return $this;
+    }
+
+    /**
+     * Draw a rectangle whose top-left corner sits `$x` EMU into column `$col` and
+     * `$y` EMU below the top of row `$row`, `$w` × `$h` EMU in size.
+     *
+     * 1 EMU is 1/914 400 inch; a character is about 7 px and a px is 9 525 EMU,
+     * which is the arithmetic the caller uses. Row and column are 1-based here,
+     * as everywhere else in this class.
+     */
+    public function rect(int $row, int $col, int $x, int $y, int $w, int $h, string $fill, string $name = ''): self
+    {
+        $this->shapes[] = [
+            'row' => $row,
+            'col' => $col,
+            'x' => $x,
+            'y' => $y,
+            'w' => $w,
+            'h' => $h,
+            'fill' => $fill,
+            'name' => $name,
+        ];
+        $this->mergeBottom = max($this->mergeBottom, $row);
+        $this->mergeRight = max($this->mergeRight, $col);
+
+        return $this;
+    }
+
+    public function hasShapes(): bool
+    {
+        return $this->shapes !== [];
+    }
+
+    /**
+     * The drawing part for this sheet: one anchored rectangle per shape, in the
+     * order they were added, each with a white hairline so two pieces of the
+     * same length still read as two pieces.
+     */
+    public function drawingXml(): string
+    {
+        $xml = Xlsx::declaration()
+            . '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"'
+            . ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">';
+
+        foreach ($this->shapes as $index => $shape) {
+            $id = $index + 1;
+            $name = $shape['name'] === '' ? 'Rect ' . $id : $shape['name'];
+            $xml .= '<xdr:oneCellAnchor>'
+                . '<xdr:from><xdr:col>' . ($shape['col'] - 1) . '</xdr:col><xdr:colOff>' . $shape['x'] . '</xdr:colOff>'
+                . '<xdr:row>' . ($shape['row'] - 1) . '</xdr:row><xdr:rowOff>' . $shape['y'] . '</xdr:rowOff></xdr:from>'
+                . '<xdr:ext cx="' . $shape['w'] . '" cy="' . $shape['h'] . '"/>'
+                . '<xdr:sp><xdr:nvSpPr>'
+                . '<xdr:cNvPr id="' . $id . '" name="' . Xlsx::escape($name) . '"/>'
+                . '<xdr:cNvSpPr><a:spLocks noGrp="1"/></xdr:cNvSpPr>'
+                . '</xdr:nvSpPr><xdr:spPr>'
+                . '<a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $shape['w'] . '" cy="' . $shape['h'] . '"/></a:xfrm>'
+                . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+                . '<a:solidFill><a:srgbClr val="' . substr($shape['fill'], -6) . '"/></a:solidFill>'
+                . '<a:ln w="' . self::SHAPE_EDGE . '"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>'
+                . '<a:prstDash val="solid"/></a:ln>'
+                . '</xdr:spPr></xdr:sp><xdr:clientData/>'
+                . '</xdr:oneCellAnchor>';
+        }
+
+        return $xml . '</xdr:wsDr>';
     }
 
     public function freeze(int $rows, int $cols = 0): self
@@ -223,8 +309,15 @@ final class Sheet
         }
 
         $xml .= '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
-            . '<pageSetup orientation="' . $this->orientation . '" fitToWidth="1" fitToHeight="0" paperSize="' . $this->paperSize . '"/>'
-            . '</worksheet>';
+            . '<pageSetup orientation="' . $this->orientation . '" fitToWidth="1" fitToHeight="0" paperSize="' . $this->paperSize . '"/>';
+
+        // After pageSetup: that is where the schema puts <drawing>, and Excel is
+        // strict about the order of a worksheet's children.
+        if ($this->shapes !== []) {
+            $xml .= '<drawing r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>';
+        }
+
+        $xml .= '</worksheet>';
 
         return $xml;
     }

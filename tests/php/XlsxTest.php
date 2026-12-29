@@ -102,7 +102,8 @@ return [
 
         Assert::contains('<pane xSplit="1" ySplit="3" topLeftCell="B4" activePane="bottomRight" state="frozen"/>', $xml);
         Assert::contains('<col min="1" max="1" width="12.5" customWidth="1"/>', $xml);
-        Assert::contains('showGridLines="0"', $xml);
+        // Gridlines stay on: a workbook without them reads as a white page.
+        Assert::false(strpos($xml, 'showGridLines="0"') !== false, 'gridlines must be on by default');
     },
 
     'merges are written once and referenced in the sheet' => static function (): void {
