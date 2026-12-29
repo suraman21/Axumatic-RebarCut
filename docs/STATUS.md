@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and restart the local app, then run the messy workbook through the **automatic** import again — on this build it reads 104 pieces / 261 180 mm and the plan is 23 bars, and if any block still cannot be read the preview asks before a plan is built instead of planning 28 of 104 pieces
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and restart the local app, then send the **real** `Axumatic-RebarCut-Messy-Import-Test.xlsx` through the automatic import — on this build it reads 104 pieces / 261 180 mm from both blocks with nothing to answer and plans 23 bars, and the same file is committed as a regression fixture. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -214,6 +214,58 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-29 — agent — the real messy workbook: a heading may put words in front of the name
+
+- **The file arrived, and it was a different shape of the same mess.** The
+  operator's `Axumatic-RebarCut-Messy-Import-Test.xlsx` (5 463 B, one sheet
+  `Workshop Register`, committed as `tests/fixtures/bbs/messy-import-test.xlsx`)
+  reads `Mark / Ref | Rebar Dia. | Cut Length / Required Length | Required Qty |
+  UOM | Remarks`, then a second block headed `Bar mark | Bar dia | Length |
+  Quantity | Unit | Site note`. Nothing was missing this time — the first block's
+  headings were *worded* differently — and the automatic path still read **28
+  pieces of 104** (Ø16 only, 89.7 %), the Ø12 block set aside as having no
+  quantity column.
+- **Cause, precisely:** `_match_columns()` knew `dia`, `length` and `qty` only as
+  the *first* word of a heading, so `Rebar Dia.` and `Required Qty` matched
+  nothing. The block was then `table_incomplete` — which is why the plan asked
+  rather than lied; the question was the reader not recognising words an engineer
+  writes every day.
+- **Fix: a third match strength, `contains`** ([ADR-0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md)).
+  A heading's field name may appear with words in front of it — as whole words, at
+  least three letters, never in a cell carrying digits, never in a glued band
+  (`FOUNDATION WORKS` over `Bar Mark`), and only where the values below do not
+  contradict it. `exact`/`prefix`/`contains` are all *stated*; the values only
+  have to not argue.
+- **Two smaller defects the same file exposed.** The title line "ALL REINFORCEMENT
+  QUANTITIES ARE PER ONE FOOTING" fitted the values below it and stole the table
+  from the real heading two rows down, which it then swallowed as data — a
+  candidate that names no required column now has to beat what sits within four
+  rows of it. And the legend line "Subtotal and grand-total lines are included."
+  was listed as the sheet's *arithmetic* because it begins with the word
+  "Subtotal"; a label ends with a number or a unit, a clause has a verb in it.
+- **Result on the real file:** 4 rows / **104 pieces / 261 180 mm / 0 questions /
+  0 blocks unread**; Ø12 76 (185.8 m), Ø16 28 (75.38 m); three units in one column
+  (`2.35 m`, `2,950 mm`, `243.5 cm`) and counts written with their unit
+  (`12 pcs`, `16 No.`); subtotals 15/16, grand total 18 skipped as arithmetic,
+  rows 20–24 as notes. Through PHP: `needs_attention: 0`, *"2 tables found"*,
+  *"3 summary rows skipped"*, *"5 note lines skipped … and 1 more"*, and
+  *"Columns understood from their headings: "Required Qty" → quantity"*. The plan
+  is **23 bars, Ø12 16 / Ø16 7, 94.63 %, every group `PROVEN_OPTIMAL`** — the
+  operator's own take-off.
+- **Verified:** **102 Python tests / 3 skipped** (10 new: `RealMessyWorkbookTests`
+  — the numbers, the three units, the headings, the skipped rows, the plan — and
+  `HeadingWordingTests`, pinning the allowance in both directions), **261 PHP tests / 1 852 assertions / 0 failures**
+  (3 new: `contains` surviving the pass-through, the wording for a qualified
+  heading, and the recorded payload through `RowValidator`), `check_docs.py` 0.
+  The footing baseline is unchanged (8 rows / 104 pieces / 261 180 mm /
+  0 questions), as is the reconstructed comparison workbook.
+- **Not claimed:** this is one file. The class of mess it proves is *heading
+  wording* and *mixed units and text counts*; abbreviation-only headings (`Qnt`),
+  a values-only sheet whose diameter alternative names the quantity column, and
+  anything needing `mapping_override` still end in a question (TASKS P4), which is
+  the outcome the reader may leave on the table — a question is recoverable, a
+  silent partial plan is not.
 
 ### 2026-12-29 — agent — a plan says what it covers: the 104-piece vs 28-piece report
 

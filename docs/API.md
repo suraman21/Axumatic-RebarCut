@@ -131,7 +131,8 @@ Response `201`:
 * `header.header_rows` has two entries when a merged group title sits above the
   column titles ("Bar | Cutting" over "Mark | Dia | Length").
 * `header.match` says how each field was recognised: `exact` (the heading *is*
-  a known name), `prefix` (it starts with one), or absent.
+  a known name), `prefix` (it starts with one), `contains` (the name is in the
+  heading with words in front of it), or absent.
 
 An upload **succeeds even when nothing can be read**: the file is stored,
 `sheets[]` still lists every sheet, `preview` is `null` and `preview_error`
@@ -333,11 +334,16 @@ Response `200` — the preview plus the updated upload record:
 * **`answers`** echoes the decisions in force — `mapping`, `dedupe`,
   `length_unit`, `incomplete` — so the next preview and the plan request can carry
   them instead of asking again. Send it back verbatim.
-* `columns[field].match` is `exact`, `prefix`, `assumed`, **`inferred`** — the
+* `columns[field].match` is `exact` (the heading *is* the field's name),
+  **`contains`** (the name appears in the heading with words around it, as in
+  "Required Qty" or "Rebar Dia." — [ADR-0023](ADR/0023-a-heading-may-put-words-in-front-of-the-name.md)),
+  `prefix` (the heading starts with the name), `assumed`, **`inferred`** — the
   heading did not say what the column is and the **values** did
   ([ADR-0019](ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md)) — or
   **`confirmed`**, which means a person answered the question. The preview prints
-  the heading it came from, not just the field.
+  the heading it came from, not just the field. `exact`, `prefix` and `contains`
+  are *stated*: the sheet named the column, so its own values only have to not
+  contradict it.
 * `columns[field].confidence` is `high`, `medium` or `low`
   ([ADR-0020](ADR/0020-confidence-questions-and-what-may-not-reach-a-plan.md)).
   **Only `high` is silent**: anything below it appears as a `check` note, so a
@@ -913,7 +919,7 @@ would be used, and which sheet the reader would pick.
 ```
 
 `row_index` is zero-based. `match` says how each field was recognised (`exact`,
-`prefix`, or absent when the field is not in the file). `missing` lists required
+`prefix`, `contains`, or absent when the field is not in the file). `missing` lists required
 fields that were not found — an empty list means the sheet can be parsed without
 asking the user anything. `tables[]` is the whole worksheet, top to bottom.
 

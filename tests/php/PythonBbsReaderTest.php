@@ -345,6 +345,31 @@ return [
         Assert::same(10, $payload['attention'][1]['rows']);
     },
 
+    'a heading that names the column after a qualifier survives the pass-through' => static function (): void {
+        // "Required Qty" is the quantity and "Rebar Dia." is the diameter. The
+        // reader says so with match "contains"; the field is validated against a
+        // list of matches, and a value missing from that list is silently turned
+        // into "assumed" — which turns a heading the reader understood into a
+        // column it had to guess at.
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'sheet' => ['index' => 0, 'name' => 'Workshop Register'],
+                'columns' => [
+                    'quantity' => ['column' => 3, 'header' => 'Required Qty', 'match' => 'contains', 'confidence' => 'high'],
+                    'diameter_mm' => ['column' => 1, 'header' => 'Rebar Dia.', 'match' => 'contains', 'confidence' => 'high'],
+                ],
+                'rows' => [],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+
+        Assert::same('contains', $payload['columns']['quantity']['match']);
+        Assert::same('contains', $payload['columns']['diameter_mm']['match']);
+        Assert::same('Required Qty', $payload['columns']['quantity']['header']);
+    },
+
     'a missing column comes back with the columns that were found' => static function (): void {
         $runner = new \Tests\Support\FakeRunner([
             new ProcessResult(2, json_encode([

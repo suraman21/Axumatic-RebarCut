@@ -255,7 +255,7 @@ final class PythonBbsReader implements BbsReader
                 'header' => self::text($entry['header'] ?? '', 60),
                 'match' => in_array(
                     $entry['match'] ?? '',
-                    ['exact', 'prefix', 'assumed', 'inferred', 'confirmed'],
+                    ['exact', 'prefix', 'contains', 'assumed', 'inferred', 'confirmed'],
                     true
                 )
                     ? (string) ($entry['match'] ?? 'assumed')

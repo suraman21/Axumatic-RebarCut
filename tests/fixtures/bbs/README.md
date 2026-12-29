@@ -3,7 +3,9 @@
 | File | Provenance | Used by |
 |---|---|---|
 | `footing-schedule.xlsx` | **The customer's own file** (exported 2026-12-26 from their footing schedule app, 7 849 B, one sheet "Reinforcement Schedule") | `tests/test_bbs.py` (reader), `tools/pipeline.php` (end-to-end) |
+| `messy-import-test.xlsx` | **The operator's own messy workbook** (`Axumatic-RebarCut-Messy-Import-Test.xlsx`, 5 463 B, one sheet "Workshop Register", 2026-12-29) — a synthetic mess test: two blocks that word the same columns differently, three units, counts written as text, subtotals, a grand total, a notes block | `tests/test_bbs.py` (`RealMessyWorkbookTests`), `tests/php/RowValidatorTest.php` |
 | `parsed.json` | Output of `python -m optimizer.bbs parse --file footing-schedule.xlsx --grade B500BWR` | `tests/php/RowValidatorTest.php`, `JobBuilderTest.php`, `OptimisationServiceTest.php`, `PlanReportTest.php` |
+| `messy-parsed.json` | Output of `python -m optimizer.bbs parse --file messy-import-test.xlsx` | `tests/php/RowValidatorTest.php` |
 | `job-12m.json` | The job `JobBuilder` must produce for `parsed.json` at 12 000 mm stock; `JobBuilderTest` asserts byte-equality | `JobBuilderTest.php`, `ResultValidatorTest.php` |
 | `engine-12m.json` | Real output of `python -m optimizer.cli --job job-12m.json`, saved verbatim | `ResultValidatorTest.php`, `OptimisationServiceTest.php`, `PlanReportTest.php` |
 
@@ -32,5 +34,22 @@ python3 -m optimizer.cli --job tests/fixtures/bbs/job-12m.json \
     --out tests/fixtures/bbs/engine-12m.json
 ```
 
+The messy workbook is the second expectation, and the one that proves the reading
+is general rather than tuned to one layout:
+
+```
+4 rows → 104 pieces / 261 180 mm · 0 questions · 0 blocks unread
+Ø12: 76 pieces, 185.80 m   Ø16: 28 pieces, 75.38 m
+2.35 m · 2,950 mm · 243.5 cm · 3.035 m      (three units in one column)
+64 · 12 pcs · 16 No. · 12                   (counts written as text)
+23 bars → 94.63 % · every group PROVEN_OPTIMAL
+```
+
 If a real schedule breaks the reader, add it here (P1-13) with the smallest
-possible sheet that still reproduces the failure.
+possible sheet that still reproduces the failure. Regenerate `messy-parsed.json`
+the same way as the others:
+
+```bash
+python3 -m optimizer.bbs parse --file tests/fixtures/bbs/messy-import-test.xlsx \
+    --out tests/fixtures/bbs/messy-parsed.json
+```

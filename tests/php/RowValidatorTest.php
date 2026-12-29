@@ -29,6 +29,40 @@ return [
         Assert::same(28, $byDiameter[1]['pieces']);
     },
 
+    'the messy workshop register imports whole and asks nothing' => static function (): void {
+        // The operator's own messy file (tests/fixtures/bbs/messy-import-test.xlsx),
+        // read by the real Python reader and saved verbatim. Two blocks that word
+        // their headings differently, three units of length, counts written with
+        // their unit in the text, subtotals, a grand total and five legend lines —
+        // and still nothing to answer: 104 pieces over 261.18 m, Ø12 76 / Ø16 28.
+        $preview = (new RowValidator())->review(fixture('messy-parsed.json'));
+
+        Assert::same(4, count($preview->rows));
+        Assert::same([], $preview->flaggedRows());
+        Assert::same(104, $preview->importablePieces());
+        Assert::same(261180, $preview->importableLengthMm());
+        Assert::same(null, $preview->openQuestion());
+        Assert::same(0, $preview->summary()['blocks_unread']);
+        Assert::same('Workshop Register', $preview->sheet['name'] ?? null);
+
+        $byDiameter = $preview->byDiameter();
+        Assert::same([12, 76, 185800], [$byDiameter[0]['diameter_mm'], $byDiameter[0]['pieces'], $byDiameter[0]['total_length_mm']]);
+        Assert::same([16, 28, 75380], [$byDiameter[1]['diameter_mm'], $byDiameter[1]['pieces'], $byDiameter[1]['total_length_mm']]);
+
+        $byCode = [];
+        foreach ($preview->toArray()['notes'] as $note) {
+            $byCode[$note['code']] = $note;
+        }
+        Assert::contains('2 tables found', $byCode['several_tables']['title']);
+        Assert::contains('3 summary rows skipped', $byCode['summary_rows_skipped']['title']);
+        Assert::contains('5 note lines skipped', $byCode['note_rows_skipped']['title']);
+        Assert::contains('and 1 more', $byCode['note_rows_skipped']['detail']);
+        // The headings named the columns; the reader saw past the extra words.
+        Assert::same('Columns understood from their headings', $byCode['columns_interpreted']['title']);
+        Assert::contains('“Required Qty” → quantity', $byCode['columns_interpreted']['detail']);
+        Assert::false(str_contains($byCode['columns_interpreted']['detail'], 'read from the values'));
+    },
+
     'reader problems become readable row messages' => static function (): void {
         $payload = [
             'sheet' => ['index' => 0, 'name' => 'S1'],
