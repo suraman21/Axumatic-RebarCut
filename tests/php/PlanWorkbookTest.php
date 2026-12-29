@@ -193,8 +193,11 @@ return [
         Assert::contains('<v>9400</v>', $sheet);   // cut total of bar 1
         Assert::contains('<v>2560</v>', $sheet);   // its remainder
 
-        // The drawing is labelled with the scale it is drawn at.
-        Assert::contains('drawn to scale', $sheet);
+        // The drawing is labelled with the scale it is drawn at: the header of
+        // the strip column says it is proportional, so a reader knows a long
+        // block is a long piece rather than a wide bar.
+        Assert::contains('PROPORTIONAL SCALE', $sheet);
+        Assert::contains('BAR LAYOUT • 12 000 mm STOCK', $sheet);
     },
 
     'the drawn bar marks every cut, so equal pieces do not merge into one block' => static function (): void {
@@ -219,12 +222,50 @@ return [
         Assert::contains('>reusable<', $sheet);
     },
 
+    'the whole workbook is drawn in the one house style' => static function (): void {
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+        $styles = $book['xl/styles.xml'];
+
+        // One typeface pair: body text in Aptos, the big numbers and the sheet
+        // titles in Aptos Display. Anything else means a style slipped in from
+        // the old sheet.
+        Assert::contains('val="Aptos Display"', $styles);
+        Assert::true(substr_count($styles, 'val="Aptos"') >= 1, 'the body typeface is missing');
+        Assert::false(strpos($styles, 'val="Calibri"') !== false, 'the workbook still names a second typeface');
+
+        // The five surfaces the design is built from, named once in the style
+        // table and reused by every sheet.
+        foreach ([
+            'FF075B4B' => 'the brand band and the section tiles',
+            'FF0F806A' => 'the column-header band',
+            'FFE6F3ED' => 'the KPI tiles and the totals',
+            'FFF3F8F5' => 'the zebra stripe',
+        ] as $colour => $what) {
+            Assert::contains('<fgColor rgb="' . $colour . '"/>', $styles);
+        }
+        // The hairline is a border, not a fill: one box round every cell in the
+        // used range is what turns a board of cells into a table.
+        Assert::contains('<color rgb="FFCADAD2"/>', $styles);
+
+        // A group band names the diameter, its grade, its bar count, its
+        // utilisation and whether the count is proven — one line, no table.
+        $cutting = $book['xl/worksheets/sheet2.xml'];
+        Assert::contains('Ø12  B500BWR  ·  16 bars  ·  96.8 % used  ·  proven optimal', $cutting);
+        Assert::contains('Ø16  B500BWR  ·  7 bars  ·  ', $cutting);
+
+        // Every sheet opens the same way: the kicker, then the title at 24 pt.
+        foreach ([1, 2, 3, 4] as $index) {
+            $sheet = $book['xl/worksheets/sheet' . $index . '.xml'];
+            Assert::contains('AXUMATIC REBARCUT', $sheet);
+        }
+    },
+
     'the drawn bar uses the plan palette, not arbitrary colours' => static function (): void {
         $book = entries(CuttingPlanWorkbook::build(plan('12m')));
         $styles = $book['xl/styles.xml'];
 
-        Assert::contains('rgb="FF2B4CFF"', $styles);   // first cut length
-        Assert::contains('rgb="FF0F9D8A"', $styles);   // second cut length
+        Assert::contains('rgb="FF315FE8"', $styles);   // first cut length
+        Assert::contains('rgb="FF159B83"', $styles);   // third cut length
         Assert::contains('rgb="FFB9EBDD"', $styles);   // reusable offcut
         Assert::contains('rgb="FFF7C9C9"', $styles);   // scrap
     },

@@ -2,15 +2,15 @@ import type { BarPlan, PlanDetail, PlanGroup } from '../api/client';
 
 /**
  * The colours a cut length is drawn in — the same list, in the same order, as
- * `App\Spreadsheet\Palette` in PHP, so a 2 350 mm piece is brand blue on screen
- * and brand blue in the workbook. Twelve entries is enough for a real schedule
+ * `App\Spreadsheet\Palette` in PHP, so a 2 350 mm piece is cobalt on screen and
+ * cobalt in the workbook. Twelve entries is enough for a real schedule
  * and still distinguishable in greyscale.
  */
 export const PIECE_COLOURS = [
-  '#2B4CFF',
-  '#FF6A2B',
-  '#0F9D8A',
-  '#8A4FFF',
+  '#315FE8',
+  '#E98243',
+  '#159B83',
+  '#8560C7',
   '#C2185B',
   '#1565C0',
   '#7CB342',

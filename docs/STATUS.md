@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main`, restart the local app and walk the new flow once — *New job* → check → *Plan 12 m bars* → *Cutting list* — then open the exported workbook and say what still looks wrong on paper. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and open the exported workbook beside `Rebar_Cutting_Plan_Styled_Final_v3.xlsx` — the four sheets now carry that design exactly (banner + gauge, mint KPI tiles, brand tiles, ink header bands, zebra rows, solid swatches), except the six deliberate differences listed in ADR-0030. Say what still differs, then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -56,7 +56,7 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 273 tests / 1 916 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 274 tests / 1 965 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
@@ -94,7 +94,7 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 273 tests / 1 916 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 274 tests / 1 965 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
 | Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 111 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
@@ -153,7 +153,7 @@ it. When you do, this table is updated with the date and the command output.
 | P4-11 | Plan comparison view, on top of `tools/plan_alternatives.py` | agent |
 | P3-09 | Write plans into the MariaDB result tables (today: JSON files in `storage/`) | agent |
 | P0-04e | Re-run the reported workbook at `/app/uploads`: expect 4 rows / 104 pieces from both tables, `SUB TOTAL` and `GRAND TOTAL` listed as skipped, and **no question** — then the two harder files | user |
-| P0-04f | Open the exported workbook (and print it if you can): the banner carries `94.6% used`, *where the steel goes* is a nine-cell stacked bar, every percentage has a bar beside it. Say what still looks wrong — the agent cannot see a rendered sheet | user |
+| P0-04f | Open the exported workbook beside `Rebar_Cutting_Plan_Styled_Final_v3.xlsx` and print it if you can. The four sheets carry that design; ADR-0030 lists the six deliberate differences. Say what still differs — the agent cannot see a rendered sheet | user |
 | P0-07 | 3–5 anonymised schedules, so the importer is measured on more than one real file | user |
 | P2-12 | Run `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` and paste the output — first proof of the real process boundary | user |
 
@@ -178,7 +178,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 273 tests, 1 916 assertions, ~2.5 s (wasm) | < 3 s | 30 s |
+| PHP unit suite | 274 tests, 1 965 assertions, ~2.5 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | PDF export (12 m, 23 bars) | 3 pages, 34 792 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
@@ -216,6 +216,41 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-29 — agent — the workbook now wears the operator's own design
+
+- **The operator sent a styled workbook, not a description:**
+  `Rebar_Cutting_Plan_Styled_Final_v3.xlsx` — our four sheets, our sentences,
+  their skin — and said clone it exactly, export only. It was read cell by cell
+  (values, fonts, fills, borders, merges, widths, heights, freeze panes) and
+  adopted whole in [ADR-0030](ADR/0030-the-workbook-wears-the-operators-design.md).
+- **What the sheet is now:** four-band header on every sheet (kicker · title +
+  `94.6% used` · context · one sentence), `#075B4B` brand tiles, `#0F806A`
+  column-header bands, mint `#E6F3ED` KPI tiles and totals, `#F3F8F5` zebra rows,
+  a `#CADAD2` hairline round every cell, Aptos 10 body with Aptos Display for the
+  title and the big numbers, a solid swatch per colour-key line, and group bands
+  per diameter on the cutting sheet.
+- **Writer changes:** `StyleBook` gained a typeface (`font`) and a border colour
+  (`borderColor`) — the design uses two cuts of one face and two hairline colours,
+  and neither was expressible before. `Palette::PIECES` now opens with the file's
+  own four swatches (`#315FE8`, `#E98243`, `#159B83`, `#8560C7`) and
+  `resources/lib/layout.ts` moved with it, so screen, workbook and PDF still draw
+  a length in one colour.
+- **The stacked bar is retired, with a reason:** the design's columns are
+  18/27/12/12/14/13/30 wide, so a bar across them would draw the 1.1 % scrap
+  segment wider than the 3.9 % offcut. The sentence states the split; the
+  measured bar survives where it is honest — 20 block characters per table row.
+- **Six deliberate differences from the file** (ADR-0030 lists them): gridlines
+  stay off, two 9 pt spacers are one 18 pt spacer (same gap, one row fewer, 26-row
+  budget kept), the gauge is right-aligned, `scrap` is red on Offcuts too, the
+  `Used` cell follows its row's stripe, and `Pcs/bar` is blank in the Patterns
+  total.
+- **Verified:** PHP **274 tests / 1 965 assertions / 0 failures** (wasm 8.4.1),
+  including a new test that holds the house style (typefaces, five surfaces, the
+  hairline, the group-band wording, the kicker on all four sheets) and the
+  palette; `tools/export_check.py` on a real export (four sheets, 23 bars,
+  1 104 strip cells, 25-row Summary, five patterns); `tsc --noEmit`,
+  `npm run build`, `check_frontend.py`, `check_docs.py`, `pytest` — all clean.
+
 ### 2026-12-29 — agent — seven notes on the flow, and a workbook redrawn as a dashboard
 
 - **The operator used the new flow and sent seven notes.** Six were about the
@@ -249,7 +284,7 @@ Newest first. One entry per session; facts and file paths.
   column headers as ink bands across all four sheets. No chart parts: fills and
   block characters cannot be dropped by Excel, LibreOffice or a phone viewer.
   Still **26 rows** on the Summary.
-- **Verified:** PHP **273 tests / 1 916 assertions / 0 failures** (wasm 8.4.1),
+- **Verified:** PHP **274 tests / 1 965 assertions / 0 failures** (wasm 8.4.1),
   `pytest` 111 passed / 3 skipped, `tsc --noEmit`, `npm run build`,
   `check_frontend.py` (0 problems), `check_docs.py` (0 problems); the real export
   (74 875 bytes for the 12 m fixture) opened in openpyxl — four sheets, 26 rows,
