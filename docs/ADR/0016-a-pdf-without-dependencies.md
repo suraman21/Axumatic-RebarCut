@@ -89,4 +89,4 @@ asserts that a *stranger* can read it.
   media box, escaping, WinAnsi, widths, determinism, the top-left flip.
 - `tests/php/PlanPdfTest.php` — the report itself, including 2 000 bars.
 - `tools/pdf_check.py` — pypdf: `%PDF-1.4`, A4, text with `Ø12`, `Page 1 of 3`.
-- `tools/export_pdf.php` — `--bars 2000`: 73 pages, 2 113 137 bytes.
+- `tools/export_pdf.php` — `--bars 2000`: 73 pages, 2 113 901 bytes.

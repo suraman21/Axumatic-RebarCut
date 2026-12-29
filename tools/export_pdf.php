@@ -8,6 +8,7 @@
  *   php tools/export_pdf.php --stock 6m --out cutting-plan-6m.pdf
  *   php tools/export_pdf.php --out -                 # base64 on stdout, for checks
  *   php tools/export_pdf.php --bars 2000 --out big.pdf   # layout stress, see below
+ *   php tools/export_pdf.php --no-grade --out plain.pdf  # a schedule with no grade column
  *
  * Why this exists: the PDF writer is pure PHP with no extensions and no Composer
  * (Dompdf could not be installed), so it can be exercised anywhere PHP runs. The
@@ -29,7 +30,7 @@ use App\Pdf\CuttingPlanPdf;
 /** @return array<string,string|null> */
 function arguments(array $argv): array
 {
-    $options = ['out' => null, 'stock' => '12m', 'bars' => null];
+    $options = ['out' => null, 'stock' => '12m', 'bars' => null, 'no-grade' => null];
 
     for ($index = 1; $index < count($argv); $index++) {
         $argument = $argv[$index];
@@ -37,6 +38,12 @@ function arguments(array $argv): array
             continue;
         }
         $name = substr($argument, 2);
+        if ($name === 'no-grade') {
+            // A flag, not an option: it reproduces a BBS that has no grade
+            // column, which is what the customer's own file looks like.
+            $options['no-grade'] = '1';
+            continue;
+        }
         $value = $argv[$index + 1] ?? null;
         if ($value === null || str_starts_with($value, '--')) {
             fwrite(STDERR, "Missing value for --{$name}\n");
@@ -97,11 +104,16 @@ function with_bars(array $plan, int $bars): array
 $options = arguments($argv);
 $out = $options['out'];
 if ($out === null) {
-    fwrite(STDERR, "Usage: php tools/export_pdf.php --out <file|-> [--stock 6m|12m] [--bars N]\n");
+    fwrite(STDERR, "Usage: php tools/export_pdf.php --out <file|-> [--stock 6m|12m] [--bars N] [--no-grade]\n");
     exit(2);
 }
 
 $plan = fixture_plan((string) $options['stock']);
+if ($options['no-grade'] !== null) {
+    foreach ($plan['groups'] as $index => $group) {
+        $plan['groups'][$index]['grade'] = '';
+    }
+}
 if ($options['bars'] !== null) {
     $plan = with_bars($plan, (int) $options['bars']);
 }

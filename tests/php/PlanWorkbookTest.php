@@ -121,6 +121,26 @@ return [
         Assert::contains('showGridLines="0"', $summary);
     },
 
+    'a schedule with no grade is labelled and warned about in the workbook too' => static function (): void {
+        // Same wording as the PDF and the screen (App\Job\PlanText): one
+        // sentence, written once, so the three artefacts cannot disagree.
+        $plan = plan('12m');
+        foreach ($plan['groups'] as $index => $group) {
+            $plan['groups'][$index]['grade'] = '';
+        }
+
+        $summary = entries(CuttingPlanWorkbook::build($plan))['xl/worksheets/sheet1.xml'];
+
+        Assert::contains('grade not given', $summary);
+        Assert::contains('Note  No grade is given for Ø12 and Ø16', $summary);
+        Assert::contains('must not be mixed', $summary);
+
+        // The graded fixture says nothing of the sort.
+        $graded = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
+        Assert::false(strpos($graded, 'No grade is given') !== false);
+        Assert::contains('B500BWR', $graded);
+    },
+
     'the summary shows the mass bought as well as the mass cut' => static function (): void {
         $summary = entries(CuttingPlanWorkbook::build(plan('12m')))['xl/worksheets/sheet1.xml'];
 

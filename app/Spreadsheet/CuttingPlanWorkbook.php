@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Spreadsheet;
 
+use App\Job\PlanText;
 use App\Job\PlanSummary;
 
 /**
@@ -146,6 +147,14 @@ final class CuttingPlanWorkbook
         );
 
         $row = self::diameterTable($sheet, $plan, $totals, 11);
+
+        // A missing grade is an assumption about the drawing, not a layout
+        // detail: it gets its own line, and only when there is something to say.
+        $gradeNote = PlanText::gradeNote($plan);
+        if ($gradeNote !== '') {
+            self::line($sheet, $row, 'Note  ' . $gradeNote, ['size' => 9, 'color' => '#B4690E', 'wrap' => true], 30);
+            $row++;
+        }
         $row = self::colourKey($sheet, $plan, $row + 1);
         self::footnotes($sheet, $plan, $totals, $row + 1);
     }
@@ -269,7 +278,7 @@ final class CuttingPlanWorkbook
 
         foreach (self::groups($plan) as $group) {
             $style = self::dataStyle();
-            $sheet->cell($row, 2, sprintf('Ø%d  %s', (int) ($group['diameter'] ?? 0), (string) ($group['grade'] ?? '')), $style);
+            $sheet->cell($row, 2, sprintf('Ø%d  %s', (int) ($group['diameter'] ?? 0), PlanText::grade($group['grade'] ?? '')), $style);
             $sheet->cell($row, 3, (int) ($group['bars_needed'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
             $sheet->cell($row, 4, (int) ($group['pieces'] ?? 0), $style + ['align' => 'right', 'numFmt' => '#,##0']);
             $sheet->cell($row, 5, ((int) ($group['useful_mm'] ?? 0)) / 1000, $style + ['align' => 'right', 'numFmt' => '#,##0.00']);
@@ -434,7 +443,7 @@ final class CuttingPlanWorkbook
                 sprintf(
                     'Ø%d  %s  ·  %s bars  ·  %.1f %% used  ·  %s',
                     $diameter,
-                    (string) ($group['grade'] ?? 'grade not given'),
+                    PlanText::grade($group['grade'] ?? ''),
                     self::thousands((int) ($group['bars_needed'] ?? 0)),
                     (float) ($group['utilisation_pct'] ?? 0),
                     self::humanLabel((string) ($group['optimality'] ?? ''))

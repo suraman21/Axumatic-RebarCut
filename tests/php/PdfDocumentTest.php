@@ -120,6 +120,30 @@ return [
         Assert::contains('/CreationDate (D:20261228091504Z)', $document->bytes());
     },
 
+    'the document title is UTF-16, so an em dash is a dash and not a Š' => static function (): void {
+        // Page text is WinAnsi, but /Title is a PDF *text string*: readers
+        // decode it as PDFDocEncoding, where 0x97 is "Š". Writing WinAnsi bytes
+        // here titled the file "Axumatic RebarCut Š cutting plan".
+        $document = (new PdfDocument())->title('Axumatic RebarCut — cutting plan');
+        $document->addPage()->text(40, 40, 'x');
+        $bytes = $document->bytes();
+
+        Assert::contains('/Title <FEFF0041', $bytes);
+        Assert::contains('2014', $bytes, 'the em dash is U+2014');
+        Assert::false(strpos($bytes, '/Title (') !== false, 'a literal WinAnsi title is the bug this replaces');
+    },
+
+    'UTF-16BE metadata needs no mbstring and keeps Ø and a surrogate pair' => static function (): void {
+        Assert::same('<FEFF0041>', PdfDocument::utf16Text('A'));
+        Assert::same('<FEFF00D8>', PdfDocument::utf16Text('Ø'));
+        Assert::same('<FEFF2014>', PdfDocument::utf16Text('—'));
+        Assert::same('<FEFF00B7>', PdfDocument::utf16Text('·'));
+        // Outside the BMP: a surrogate pair, not one wide codepoint.
+        Assert::same('<FEFFD83DDE00>', PdfDocument::utf16Text('😀'));
+        // Malformed input still yields a valid string.
+        Assert::same('<FEFF003F>', PdfDocument::utf16Text("\xE2\x82"));
+    },
+
     'a page counts from the top, the file counts from the bottom' => static function (): void {
         // The single most likely place for a sign error: a rectangle 40 pt from
         // the top must become 801.89 pt from the bottom of an A4 page.

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanDetail, PlanGroup } from '../api/client';
-import { IconDownload } from './Icons';
+import { IconAlert, IconDownload } from './Icons';
 import { BarLine, LengthKey } from './BarLine';
 import {
   REUSABLE_COLOUR,
@@ -49,7 +49,8 @@ function GroupCard({ plan, group }: { plan: PlanDetail; group: PlanGroup }) {
     <div className="group-card">
       <div className="group-card__head">
         <div>
-          <strong>Ø{group.diameter}</strong> {group.grade ? <span className="muted">{group.grade}</span> : null}
+          <strong>Ø{group.diameter}</strong>{' '}
+          <span className="muted">{group.grade.trim() || 'grade not given'}</span>
           <p className="muted small-note">
             {qty(group.bars_needed)} bars of {qty(stock)} mm · {qty(group.pieces)} pieces ·{' '}
             {metres(group.useful_mm)} m cut · {pct(group.utilisation_pct)} used ·{' '}
@@ -185,6 +186,11 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
   const proven = isProven(plan.optimality);
   const { trim, kerf } = params(plan);
 
+  // A schedule without a grade is planned — grouped by diameter — but the
+  // fitter must be told, on this screen, before steel is ordered. Same wording
+  // as `App\Job\PlanText::gradeNote()`, which writes the PDF and the workbook.
+  const ungraded = plan.groups.filter((group) => !group.grade.trim()).map((group) => `Ø${group.diameter}`);
+
   return (
     <>
       <div className="result-hero">
@@ -200,6 +206,21 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           </span>
         </div>
       </div>
+
+      {ungraded.length > 0 ? (
+        <div className="banner banner--warn" role="status">
+          <span className="banner__icon">
+            <IconAlert width={15} height={15} />
+          </span>
+          <div>
+            <strong>No grade is given for {ungraded.join(' and ')}.</strong>
+            <p>
+              Each is planned as one group by diameter only. Confirm the grade before ordering: two grades of the
+              same diameter must not be mixed in one plan.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="row plan-actions">
         <a

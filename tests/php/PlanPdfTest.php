@@ -59,6 +59,47 @@ return [
         Assert::contains('3035 + 3035 + 2435 + 2435', $pages[1]);
     },
 
+    'every table names its columns, including the grade' => static function (): void {
+        // Six values in a row and five headings is how the bar counts ended up
+        // under a heading meant for the grade.
+        $pdf = CuttingPlanPdf::build(plan('12m'));
+        $summary = pdf_text($pdf, 1);
+
+        foreach (['Diameter', 'Grade', 'Bars', 'Pieces', 'Cut (m)', 'Used'] as $heading) {
+            Assert::contains($heading, $summary);
+        }
+        Assert::contains('B500BWR', $summary);
+
+        // And the offcut register: "2.56" on its own was a mystery number.
+        $offcuts = pdf_text($pdf, 3);
+        foreach (['Length', 'Qty', 'Total', 'Class'] as $heading) {
+            Assert::contains($heading, $offcuts);
+        }
+        Assert::contains('2.56 m', $offcuts);
+    },
+
+    'a schedule with no grade says so on the page, not in an empty cell' => static function (): void {
+        // The customer's own file has no grade column. The plan is still valid —
+        // grouped by diameter — but it has to say that out loud.
+        $plan = plan('12m');
+        foreach ($plan['groups'] as $index => $group) {
+            $plan['groups'][$index]['grade'] = '';
+        }
+
+        $pdf = CuttingPlanPdf::build($plan);
+
+        Assert::contains('grade not given', pdf_text($pdf, 1));
+        Assert::contains('No grade is given for Ø12 and Ø16', pdf_text($pdf, 1));
+        Assert::contains('must not be mixed', pdf_text($pdf, 1));
+
+        // Named on every page that shows the group, not just the summary.
+        Assert::contains('grade not given', pdf_text($pdf, 2));
+        Assert::contains('grade not given', pdf_text($pdf, 3));
+
+        // A graded plan must not carry the warning at all.
+        Assert::false(strpos(pdf_page(CuttingPlanPdf::build(plan('12m')), 1), 'No grade is given') !== false);
+    },
+
     'a 6 m plan renders with its own answer' => static function (): void {
         $pdf = CuttingPlanPdf::build(plan('6m'));
 
@@ -131,6 +172,22 @@ function pdf_page(string $pdf, int $number): string
     Assert::true(isset($pages[$number - 1]), 'page ' . $number . ' is missing');
 
     return $pages[$number - 1];
+}
+
+/**
+ * The text of page `$number`, with PDF literal escapes undone and the few
+ * WinAnsi characters the report uses turned back into UTF-8 — so a test can ask
+ * for `Cut (m)` or `Ø12` the way the reader sees them.
+ */
+function pdf_text(string $pdf, int $number): string
+{
+    $stream = pdf_page($pdf, $number);
+
+    return str_replace(
+        ['\\(', '\\)', '\\\\', "\xD8", "\xB7", "\x97", "\xD7", "\x96"],
+        ['(', ')', '\\', 'Ø', '·', '—', '×', '–'],
+        $stream
+    );
 }
 
 /** @return list<string> each page's content stream, in order */

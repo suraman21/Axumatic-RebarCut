@@ -54,7 +54,8 @@ final class PlanCsv
 
         foreach ($groups as $group) {
             $diameter = (int) ($group['diameter'] ?? 0);
-            $grade = (string) ($group['grade'] ?? '');
+            // A blank grade cell in a spreadsheet reads as "same as above".
+            $grade = PlanText::grade($group['grade'] ?? '');
             $bars = is_array($group['bars'] ?? null) ? $group['bars'] : [];
 
             foreach ($bars as $index => $bar) {

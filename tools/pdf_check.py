@@ -9,6 +9,7 @@ independent implementation) and to **PyMuPDF** for a page image.
     python tools/pdf_check.py                       # builds via tools/export_pdf.php
     python tools/pdf_check.py --file plan.pdf
     python tools/pdf_check.py --bars 2000           # layout stress, page breaks
+    python tools/pdf_check.py --no-grade            # the customer's case: no grade column
 
 Exit code 0 = readable and correct, 1 = a check failed, 2 = a dependency is
 missing (or PHP).
@@ -30,10 +31,12 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def build(out: Path, stock: str, bars: int | None) -> None:
+def build(out: Path, stock: str, bars: int | None, no_grade: bool = False) -> None:
     command = [str(Path("php")), str(ROOT / "tools" / "export_pdf.php"), "--out", str(out), "--stock", stock]
     if bars:
         command += ["--bars", str(bars)]
+    if no_grade:
+        command += ["--no-grade"]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=300)
     except FileNotFoundError:
@@ -51,6 +54,7 @@ def main() -> int:
     parser.add_argument("--file", type=Path, help="a PDF produced by the app")
     parser.add_argument("--stock", default="12m", choices=["6m", "12m"])
     parser.add_argument("--bars", type=int, help="layout stress: duplicate the bars up to N")
+    parser.add_argument("--no-grade", action="store_true", help="render a schedule with no grade column")
     parser.add_argument("--png", type=Path, help="also write page 1 as a PNG (needs PyMuPDF)")
     options = parser.parse_args()
 
@@ -64,7 +68,7 @@ def main() -> int:
     temporary = None
     if path is None:
         temporary = Path(tempfile.mkstemp(suffix=".pdf")[1])
-        build(temporary, options.stock, options.bars)
+        build(temporary, options.stock, options.bars, options.no_grade)
         path = temporary
 
     data = path.read_bytes()
@@ -123,6 +127,13 @@ def main() -> int:
     filled = data.count(b" re f")
     if filled < 20:
         fail(f"only {filled} filled rectangles in the whole document")
+
+    if options.no_grade:
+        if "No grade is given for" not in text:
+            fail("a schedule without a grade must say so on page 1")
+        if "grade not given" not in text:
+            fail("a missing grade must be named, not left blank")
+        print("ok    the missing grade is named and warned about")
 
     if options.bars:
         if len(pages) < 3:
