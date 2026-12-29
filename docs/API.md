@@ -162,7 +162,7 @@ never silently dropped.
         "uploaded_at": "2026-12-28T09:15:00Z",
         "sheet": { "index": 0, "name": "Reinforcement Schedule" },
         "stats": { "rows": 8, "pieces": 104, "total_length_mm": 261180, … },
-        "bars_needed": 23 }
+        "bars_needed": 23, "copies": 1, "copy_ids": ["2f7c…"] }
     ]
   }
 }
@@ -172,6 +172,13 @@ never silently dropped.
 the newest stored plan, not recomputed). Ordering is newest first, by whole
 milliseconds, so two uploads in the same second still come back in the order
 they happened.
+
+**One file is one row.** Uploads are grouped by the SHA-256 of their bytes, so a
+schedule imported three times — same content, any name — is one row with
+`copies: 3` and every id in `copy_ids`, each still fetchable. `bars_needed` is
+looked for across all the copies, because the plan may have been run on any of
+them. The screen says "the same file was imported 3 times" rather than showing
+three rows the operator has to guess between.
 
 ### 2.3 `POST /api/uploads/{id}/preview`
 
@@ -225,9 +232,13 @@ Response `200` — the preview plus the updated upload record:
                     "confidence": { "diameter_mm": "high", "length_mm": "high",
                                      "quantity": "high" } } ],
       "tables_incomplete": [ { "sheet_name": "Beams", "header_row": 14,
-                                "missing": ["quantity"], "inferred": [] } ],
+                                "missing": ["quantity"],
+                                "has": ["diameter_mm", "length_mm"], "inferred": [] } ],
       "skipped": [ { "sheet": "Footings", "source_row": 12, "reason": "summary",
-                      "label": "GRAND TOTAL", "text": "GRAND TOTAL 104", "value": 104 } ],
+                      "label": "GRAND TOTAL", "text": "GRAND TOTAL 104", "value": 104 },
+                    { "sheet": "Footings", "source_row": 13, "reason": "note",
+                      "label": "1) Lengths are not all in the same unit.",
+                      "text": "1) Lengths are not all in the same unit.", "value": null } ],
       "answers": { "mapping": {}, "dedupe": null, "length_unit": null },
       "columns": {
         "diameter_mm": { "column": 0, "header": "Item", "match": "inferred",
@@ -304,8 +315,9 @@ Response `200` — the preview plus the updated upload record:
   `column_uncertain`, `column_conflict`, `length_unit_ambiguous`,
   `duplicate_across_sheets`, `repeats_kept`, `duplicate_rows`,
   `rows_need_attention` (warn), `several_tables`, `columns_interpreted`,
-  `summary_rows_skipped`, `table_incomplete` (warn). `open_question` is the first
-  `check` note — the one question the screen is waiting for.
+  `columns_borrowed`, `summary_rows_skipped`, `note_rows_skipped`,
+  `table_incomplete` (warn). `open_question` is the first `check` note — the one
+  question the screen is waiting for.
 * **A question is answerable from the payload.** `notes[].options[]` carries the
   values to send back (`value`), a label for a person (`label`, e.g. the column
   heading) and `sample` (the numbers that made it a candidate). Answer a column
@@ -336,13 +348,16 @@ Response `200` — the preview plus the updated upload record:
   `tables_read` and `rows`, and which one was `selected`. A sheet with no table is
   listed with `tables_read: 0`, not omitted — a workbook that splits its bars over
   three sheets says so.
-* `skipped[]` is the sheet's own arithmetic: `SUB TOTAL`, `GRAND TOTAL`,
-  `S/Total`, `TOTAL:`, `Σ`. They are **not** rows and **not** errors; they are
-  listed with their label, their sheet row, their sheet and the value they state,
-  so the operator can check the import against them. `reason` says why a line is
-  not a bar: `summary` (the sheet totalling itself) or `repeat` (the same bar
-  already read from another worksheet, kept out because the operator answered
-  `drop`).
+* `skipped[]` is every line of the sheet that is not a bar: `SUB TOTAL`,
+  `GRAND TOTAL`, `S/Total`, `TOTAL:`, `Σ` (`reason: "summary"`), a legend printed
+  inside or under a block — `1) Lengths are not all in the same unit.`
+  (`reason: "note"`) — and, when the operator answered `drop`, the second copy of
+  a bar read from another worksheet (`reason: "repeat"`). They are **not** rows
+  and **not** errors; they are listed with their label, their sheet row, their
+  sheet and the value they state, so the operator can check the import against
+  them. A note line is recognised by being a sentence with no measurement in it,
+  so it is neither a bar with three empty fields nor a question about a mistake
+  the sheet did not make.
 * `fields[]` is the same information per schedule field, in reading order —
   `confirmed`, `interpreted`, `check` or `missing`, with the reader's
   `confidence` beside it so a confirmed-but-unsure column still shows as such. A field the file does not
@@ -926,7 +941,8 @@ asking the user anything. `tables[]` is the whole worksheet, top to bottom.
 `units.source` is one of `header`, `cell`, `magnitude`, `answer`, `default`.
 `attention` is a list of machine codes — `length_unit_ambiguous`,
 `duplicate_rows`, `rows_need_attention`, `several_tables`,
-`columns_interpreted`, `summary_rows_skipped`, `table_incomplete` — each with a
+`columns_interpreted`, `columns_borrowed`, `summary_rows_skipped`,
+`note_rows_skipped`, `table_incomplete` — each with a
 `severity`: **`action`** (a human must resolve it: the unit, duplicates, rows with
 problems, a table that could not be read) or **`info`** (how the file was read).
 `stats.questions` counts only the first kind, so a workbook the reader understood
@@ -941,6 +957,9 @@ Rules the reader follows, and why:
 | The heading is the best-scoring text row in the first 40, alone or merged with the row below | schedules have titles, notes, merged banners and two-row headings |
 | Every table on the sheet is read, top to bottom | one worksheet often holds two structures |
 | A subtotal is skipped, and a run of three empty rows ends a table | a footer is not a piece, and a second table may follow one |
+| A sentence with no measurement in it is a note line, not a bar | schedules explain themselves: "1) Lengths are not all in the same unit." is commentary in the diameter column, and asking the operator to fix it is a false alarm |
+| A heading missing from a repeated block is taken from the block above, when the column lines up and the values agree | the second block of a schedule often repeats its heading with one name lost; the heading is in the sheet, one row up |
+| A totals row is never part of a heading | "SUB TOTAL 28" above the next block is arithmetic, not a column called "28" |
 | A single text cell above a heading ("FOOTING F2") names the members below it | the member is optional data, so it is a fallback, never an override |
 | Unknown fields are dropped, never invented; only diameter, cutting length and quantity are required | PHP maps only the fields it knows (`FIELD_ALIASES`) |
 | Headings are matched by name first, then by value: a "Size" column of 12/16/20 is a diameter, a "Size" column of 2350 is a length | real schedules do not use the words in the manual |

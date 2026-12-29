@@ -139,6 +139,9 @@ export function Schedules({
                       {record.sheet?.name ? `${record.sheet.name} · ` : ''}
                       {record.stats ? `${qty(record.stats.pieces)} pieces · ${metres(record.stats.total_length_mm)} m` : 'not read'}
                       {` · ${timestamp(record.uploaded_at)}`}
+                      {record.copies && record.copies > 1
+                        ? ` · the same file was imported ${qty(record.copies)} times`
+                        : ''}
                     </small>
                   </span>
                   <span className="list__meta">

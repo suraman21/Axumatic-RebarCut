@@ -339,6 +339,178 @@ return [
         Assert::same(104 - $lost, $array['summary']['pieces']);
     },
 
+    'a heading the reader knows is not blamed for a doubt about its values' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['columns']['diameter_mm']['confidence'] = 'medium';
+        $payload['attention'] = [[
+            'code' => 'column_uncertain',
+            'kind' => 'columns',
+            'severity' => 'action',
+            'field' => 'diameter_mm',
+            'confidence' => 'medium',
+            'match' => 'exact',
+            'heading_known' => true,
+            'column' => 1,
+            'header' => 'Bar dia',
+            'samples' => ['150 c/c', '200 c/c'],
+            'question' => 'Which column holds the bar diameter?',
+            'suggested' => 1,
+            'options' => [
+                ['column' => 1, 'header' => 'Bar dia', 'samples' => ['150 c/c', '200 c/c'], 'chosen' => true],
+            ],
+        ]];
+
+        $note = (new RowValidator())->review($payload)->toArray()['notes'][0];
+
+        // The heading is right; the values are what made the reader doubt it.
+        Assert::contains('The heading “Bar dia” says this is the diameter', $note['detail']);
+        Assert::contains('do not all agree with it', $note['detail']);
+        Assert::same(false, str_contains($note['detail'], 'does not say what the column is'));
+    },
+
+    'a heading the reader did not know is said to be unknown, not wrong' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['columns']['diameter_mm']['confidence'] = 'low';
+        $payload['attention'] = [[
+            'code' => 'column_uncertain',
+            'kind' => 'columns',
+            'severity' => 'action',
+            'field' => 'diameter_mm',
+            'confidence' => 'low',
+            'match' => 'inferred',
+            'heading_known' => false,
+            'column' => 1,
+            'header' => 'Bar dia',
+            'samples' => ['16 mm', 'D-16'],
+            'question' => 'Which column holds the bar diameter?',
+            'suggested' => 1,
+            'options' => [
+                ['column' => 1, 'header' => 'Bar dia', 'samples' => ['16 mm', 'D-16'], 'chosen' => true],
+            ],
+        ]];
+
+        $note = (new RowValidator())->review($payload)->toArray()['notes'][0];
+
+        Assert::contains('is not a name the reader knew', $note['detail']);
+        Assert::contains('16 mm, D-16', $note['detail']);
+        // And the answer offered is the heading the operator sees, not "column B".
+        Assert::contains('Bar dia', $note['options'][0]['label']);
+    },
+
+    'the legend lines a sheet prints inside its table are named, not asked about' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['skipped'] = [
+            ['sheet_index' => 0, 'sheet' => 'BBS', 'source_row' => 16, 'reason' => 'note',
+             'label' => '1) Lengths are not all in the same unit.', 'text' => '1) Lengths are not all in the same unit.'], 
+            ['sheet_index' => 0, 'sheet' => 'BBS', 'source_row' => 17, 'reason' => 'note',
+             'label' => '2) Quantities may contain text such as "pcs".', 'text' => '2) Quantities may contain text such as "pcs".'],
+            ['sheet_index' => 0, 'sheet' => 'BBS', 'source_row' => 12, 'reason' => 'summary',
+             'label' => 'SUB TOTAL', 'text' => 'SUB TOTAL 104', 'value' => 104],
+        ];
+        $payload['attention'] = [
+            [
+                'code' => 'summary_rows_skipped',
+                'kind' => 'skipped',
+                'severity' => 'info',
+                'rows' => 1,
+                'details' => [$payload['skipped'][2]],
+            ],
+            [
+                'code' => 'note_rows_skipped',
+                'kind' => 'skipped',
+                'severity' => 'info',
+                'rows' => 2,
+                'details' => [$payload['skipped'][0], $payload['skipped'][1]],
+            ],
+        ];
+
+        $preview = (new RowValidator())->review($payload);
+        $array = $preview->toArray();
+        $note = $array['notes'][1];
+
+        Assert::same('note_rows_skipped', $note['code']);
+        Assert::same('ok', $note['state']);
+        Assert::contains('2 note lines skipped', $note['title']);
+        Assert::contains('Lengths are not all in the same unit', $note['detail']);
+        Assert::contains('(row 16)', $note['detail']);
+        Assert::contains('commentary, not bars', $note['detail']);
+        // Notes never hold a plan: the rows are still importable.
+        Assert::same(null, $preview->openQuestion() === null ? null : $preview->openQuestion()['code']);
+        Assert::same(104, $preview->importablePieces());
+    },
+
+    'a heading completed from the block above is announced, not hidden' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['columns'] = [
+            'diameter_mm' => ['column' => 3, 'header' => 'Dia (mm)', 'match' => 'exact', 'confidence' => 'high', 'unit' => ''],
+            'length_mm' => ['column' => 6, 'header' => 'Cutting Length (mm)', 'match' => 'prefix', 'confidence' => 'high', 'unit' => 'mm'],
+            'quantity' => ['column' => 3, 'header' => 'Qty', 'match' => 'assumed', 'confidence' => 'high', 'unit' => ''],
+        ];
+        $payload['attention'] = [[
+            'code' => 'columns_borrowed',
+            'kind' => 'columns',
+            'severity' => 'info',
+            'fields' => ['quantity'],
+            'rows' => 1,
+            'borrowed' => [[
+                'field' => 'quantity',
+                'column' => 3,
+                'header' => 'Qty',
+                'header_row' => 8,
+                'from_row' => 4,
+                'samples' => ['16', '12'],
+            ]],
+        ]];
+
+        $array = (new RowValidator())->review($payload)->toArray();
+        $note = $array['notes'][0];
+
+        Assert::same('ok', $note['state']);
+        Assert::contains('Qty', $note['detail']);
+        Assert::contains('heading row 4', $note['detail']);
+        // The chip says where the heading came from.
+        $quantity = null;
+        foreach ($array['fields'] as $field) {
+            if ($field['field'] === 'quantity') {
+                $quantity = $field;
+            }
+        }
+        Assert::notNull($quantity);
+        Assert::contains('completed from the block above', $quantity['note']);
+    },
+
+    'a column question offers headings and values, not letters' => static function (): void {
+        $payload = fixture('parsed.json');
+        $payload['attention'] = [[
+            'code' => 'column_conflict',
+            'kind' => 'columns',
+            'severity' => 'action',
+            'field' => 'diameter_mm',
+            'confidence' => 'low',
+            'match' => 'inferred',
+            'column' => 4,
+            'header' => 'X',
+            'samples' => ['16', '12'],
+            'rivals' => ['quantity'],
+            'question' => 'Which column holds the bar diameter?',
+            'suggested' => 4,
+            'options' => [
+                ['column' => 4, 'header' => 'X', 'chosen' => true, 'samples' => ['16', '12'], 'evidence' => 1.5],
+                ['column' => 5, 'header' => 'Y', 'chosen' => false, 'samples' => ['16', '12'], 'evidence' => 1.5],
+            ],
+        ]];
+
+        $note = (new RowValidator())->review($payload)->toArray()['notes'][0];
+
+        Assert::same('“X”', $note['options'][0]['label']);
+        Assert::same('“Y”', $note['options'][1]['label']);
+        Assert::same('16, 12', $note['options'][1]['sample']);
+        // Both are named in the sentence, so the choice can be made from the note
+        // alone.
+        Assert::contains('“X” or “Y” (16, 12) would do', $note['detail']);
+        Assert::same('check', $note['state']);
+    },
+
     'row labels identify the spreadsheet line' => static function (): void {
         $row = (new RowValidator())->review(fixture('parsed.json'))->rows[0];
         Assert::contains('F1', $row->label());

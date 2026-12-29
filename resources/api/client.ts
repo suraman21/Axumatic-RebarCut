@@ -222,8 +222,12 @@ export type PreviewSummary = {
 export type SkippedRow = {
   sheet?: string;
   source_row: number;
-  /** `summary` — the sheet's own subtotal; `repeat` — the same bar on another sheet. */
-  reason?: 'summary' | 'repeat';
+  /**
+   * `summary` — the sheet's own subtotal; `note` — a legend line printed inside the
+   * table; `repeat` — the same bar already read from another sheet.
+   */
+  reason?: 'summary' | 'note' | 'repeat';
+  sheet_index?: number;
   label: string;
   text: string;
   value: number | null;
@@ -356,6 +360,12 @@ export type UploadRecord = {
   sheet?: { index: number; name: string } | null;
   stats?: PreviewSummary | null;
   bars_needed?: number | null;
+  /**
+   * How many times the same bytes were uploaded, and their ids. One file is one
+   * row in the list even when it was imported more than once.
+   */
+  copies?: number;
+  copy_ids?: string[];
 };
 
 export type UploadResponse = {

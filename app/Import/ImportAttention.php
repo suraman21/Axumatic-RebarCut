@@ -66,9 +66,17 @@ final class ImportAttention
     public static function fields(array $columns, array $units, array $notes): array
     {
         $checking = [];
+        $borrowed = [];
         foreach ($notes as $note) {
             if (($note['state'] ?? '') === 'check' && isset($note['field'])) {
                 $checking[(string) $note['field']] = (string) ($note['question'] ?? $note['detail'] ?? '');
+            }
+            if (($note['code'] ?? '') === 'columns_borrowed') {
+                foreach (is_array($note['borrowed'] ?? null) ? $note['borrowed'] : [] as $entry) {
+                    if (is_array($entry) && isset($entry['field'])) {
+                        $borrowed[(string) $entry['field']] = $entry;
+                    }
+                }
             }
         }
 
@@ -91,6 +99,12 @@ final class ImportAttention
                 } elseif (($column['match'] ?? 'exact') !== 'exact') {
                     $state = 'interpreted';
                     $note = '“' . (string) ($column['header'] ?? '') . '” understood as ' . strtolower($label);
+                }
+                if (isset($borrowed[$field])) {
+                    $state = 'interpreted';
+                    $note = '“' . (string) ($borrowed[$field]['header'] ?? '')
+                        . '” completed from the block above (heading row '
+                        . (int) ($borrowed[$field]['from_row'] ?? 0) . ')';
                 }
                 if ($field === 'length_mm' || $field === 'spacing_mm') {
                     $unit = (string) ($column['unit'] ?? '');
@@ -158,6 +172,8 @@ final class ImportAttention
             'table_incomplete' => self::incompleteNote($item),
             'column_uncertain' => self::columnNote($item),
             'column_conflict' => self::columnNote($item),
+            'note_rows_skipped' => self::noteRowsNote($item),
+            'columns_borrowed' => self::borrowedNote($item),
             'duplicate_across_sheets' => self::sheetRepeatNote($item),
             'repeats_kept' => self::sheetRepeatNote($item),
             default => null,
@@ -322,18 +338,22 @@ final class ImportAttention
                 . (is_numeric($value) ? ': ' . self::count((int) $value) : '');
         }
 
+        $rows = (int) ($item['rows'] ?? count($details));
+
         return [
             'code' => 'summary_rows_skipped',
             'kind' => 'skipped',
             'state' => 'ok',
-            'title' => self::plural((int) ($item['rows'] ?? count($details)), 'summary row', 'summary rows')
-                . ' skipped',
+            'title' => self::plural($rows, 'summary row', 'summary rows') . ' skipped',
             'detail' => ($bits === []
                 ? 'The sheet totals its own rows.'
                 : implode('; ', $bits) . '.')
-                . ' They are the sheet\'s arithmetic, not bars, so they are left out of the import —'
-                . ' the plan is recalculated from the rows themselves.',
-            'rows' => (int) ($item['rows'] ?? count($details)),
+                . ($rows === 1
+                    ? ' It is the sheet\'s own arithmetic, not a bar, so it is left out of the import —'
+                        . ' the plan is recalculated from the rows themselves.'
+                    : ' They are the sheet\'s own arithmetic, not bars, so they are left out of the import —'
+                        . ' the plan is recalculated from the rows themselves.'),
+            'rows' => $rows,
             'details' => array_slice($details, 0, 10),
         ];
     }
@@ -357,9 +377,14 @@ final class ImportAttention
                 static fn ($field): string => strtolower(self::FIELD_LABELS[(string) $field] ?? (string) $field),
                 is_array($table['missing'] ?? null) ? $table['missing'] : []
             );
+            $has = array_map(
+                static fn ($field): string => strtolower(self::FIELD_LABELS[(string) $field] ?? (string) $field),
+                is_array($table['has'] ?? null) ? $table['has'] : []
+            );
             $row = (int) ($table['header_row'] ?? 0);
             $bits[] = 'the table starting on row ' . $row
-                . ($missing === [] ? '' : ' has no ' . implode(' or ', $missing) . ' column');
+                . ($missing === [] ? '' : ' has no ' . implode(' or ', $missing) . ' column')
+                . ($has === [] ? '' : ' (it has ' . implode(', ', $has) . ')');
         }
 
         return [
@@ -421,22 +446,68 @@ final class ImportAttention
         }
 
         $conflict = ($item['code'] ?? '') === 'column_conflict';
-        $detail = $header === ''
-            ? 'An unlabelled column of ' . self::values($samples) . ' was read as the ' . $label . '.'
-            : 'The heading “' . $header . '” does not say what the column is, and its values ('
-                . self::values($samples) . ') look like ' . $noun . '.';
-        if ($rivals !== []) {
-            $rivalLabels = array_map(
-                static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
-                $rivals
-            );
-            $detail .= ' The same numbers could also be a ' . implode(' or a ', $rivalLabels)
-                . ', so the values alone do not decide it.';
-        } elseif ($conflict) {
-            $detail .= ' Another column in the same table would serve as well.';
+        $match = (string) ($item['match'] ?? 'inferred');
+        $known = ($item['heading_known'] ?? false) === true;
+        // A heading the reader recognised is a heading that says what the column
+        // is: blaming it for a doubt the values caused would be a false statement
+        // about the operator's own sheet.
+        $named = in_array($match, ['exact', 'prefix', 'confirmed'], true) || $known;
+        $rivalLabels = array_map(
+            static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
+            $rivals
+        );
+
+        if ($header === '') {
+            $detail = 'The column has no heading, and its values (' . self::values($samples)
+                . ') look like ' . $noun . '.';
+            if ($rivals !== []) {
+                $detail .= ' The same numbers could also be a ' . implode(' or a ', $rivalLabels) . '.';
+            } elseif ($conflict) {
+                $detail .= ' Another column in the same table would serve as well.';
+            }
+        } elseif ($named) {
+            $detail = 'The heading “' . $header . '” says this is the ' . $label . ', and ';
+            if ($rivals !== []) {
+                $detail .= 'its values (' . self::values($samples) . ') could also be a '
+                    . implode(' or a ', $rivalLabels) . ', so the numbers alone do not settle it.';
+            } elseif ($conflict) {
+                $detail .= 'another column in the same table would serve as well, so which one '
+                    . 'holds the ' . $label . ' is not settled by the headings.';
+            } else {
+                $detail .= 'its values (' . self::values($samples) . ') do not all agree with it.';
+            }
+        } else {
+            // The heading is not a name the reader knew, so the column was read
+            // from its values — which is exactly what the sentence says, instead of
+            // blaming a heading that may name the column perfectly well.
+            $detail = 'The heading “' . $header . '” is not a name the reader knew, so the column '
+                . 'was read from its values (' . self::values($samples) . '), which look like '
+                . $noun . '.';
+            if ($rivals !== []) {
+                $detail .= ' The same numbers could also be a ' . implode(' or a ', $rivalLabels)
+                    . ', so the values alone do not decide it.';
+            } elseif ($conflict) {
+                $detail .= ' Another column in the same table would serve as well.';
+            }
         }
-        if ((string) ($item['match'] ?? '') === 'inferred') {
-            $detail .= ' Nothing in the plan is built until this is answered.';
+
+        // Two columns that would both do are two options, and the operator is told
+        // so in words: a question whose choices are "column E" and "column F" is a
+        // question nobody can answer.
+        if ($conflict) {
+            $rivalColumns = array_values(array_filter(
+                $options,
+                static fn (array $option): bool => $option['value'] !== (string) $chosen
+            ));
+            if ($rivalColumns !== []) {
+                $phrases = [self::columnLabel($header, $chosen)];
+                foreach ($rivalColumns as $option) {
+                    $phrases[] = $option['label']
+                        . ($option['sample'] === '' ? '' : ' (' . $option['sample'] . ')');
+                }
+                $detail .= ' The column is not picked for you: ' . implode(' or ', $phrases)
+                    . ' would do.';
+            }
         }
 
         return [
@@ -536,6 +607,80 @@ final class ImportAttention
             'pieces' => $pieces,
             'sheets' => $sheets,
             'details' => array_slice($details, 0, 10),
+        ];
+    }
+
+    /**
+     * Legend lines printed inside a schedule — "1) Lengths are not all in the same
+     * unit." They are the sheet explaining itself, so they are named and left out
+     * rather than reported as rows the operator has to fix.
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function noteRowsNote(array $item): array
+    {
+        $details = is_array($item['details'] ?? null) ? $item['details'] : [];
+        $bits = [];
+        foreach (array_slice($details, 0, 4) as $detail) {
+            if (!is_array($detail)) {
+                continue;
+            }
+            $text = trim((string) ($detail['label'] ?? ''));
+            if ($text === '') {
+                continue;
+            }
+            $row = (int) ($detail['source_row'] ?? 0);
+            $bits[] = '“' . $text . '”' . ($row > 0 ? ' (row ' . $row . ')' : '');
+        }
+
+        return [
+            'code' => 'note_rows_skipped',
+            'kind' => 'skipped',
+            'state' => 'ok',
+            'title' => self::plural((int) ($item['rows'] ?? count($details)), 'note line', 'note lines')
+                . ' skipped',
+            'detail' => ($bits === [] ? 'The sheet explains itself inside the table.' : implode('; ', $bits) . '.')
+                . ' These lines are commentary, not bars, so they are left out of the import —'
+                . ' nothing is asked about them and no total counts them.',
+            'rows' => (int) ($item['rows'] ?? count($details)),
+            'details' => array_slice($details, 0, 10),
+        ];
+    }
+
+    /**
+     * "The repeated header dropped the Qty heading; the block above has it."
+     *
+     * @param array<string,mixed> $item
+     * @return array<string,mixed>
+     */
+    private static function borrowedNote(array $item): array
+    {
+        $entries = is_array($item['borrowed'] ?? null) ? $item['borrowed'] : [];
+        $bits = [];
+        foreach (array_slice($entries, 0, 3) as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $field = (string) ($entry['field'] ?? '');
+            $label = strtolower(self::FIELD_LABELS[$field] ?? $field);
+            $header = (string) ($entry['header'] ?? '');
+            $samples = array_map('strval', is_array($entry['samples'] ?? null) ? $entry['samples'] : []);
+            $bits[] = 'the ' . $label . ' (column ' . self::columnLabel($header, (int) ($entry['column'] ?? 0))
+                . ', values ' . self::values($samples) . ') was completed from the block above '
+                . '(heading row ' . (int) ($entry['from_row'] ?? 0) . ')';
+        }
+
+        return [
+            'code' => 'columns_borrowed',
+            'kind' => 'columns',
+            'state' => 'ok',
+            'title' => 'A repeated heading was completed from the block above',
+            'detail' => ($bits === [] ? 'A block repeated its headings and dropped one.' : ucfirst(implode('; ', $bits)) . '.')
+                . ' The heading is in the same column and the values below it agree, so the block'
+                . ' reads like the one above it.',
+            'fields' => is_array($item['fields'] ?? null) ? $item['fields'] : [],
+            'borrowed' => array_slice($entries, 0, 6),
         ];
     }
 

@@ -285,6 +285,50 @@ return [
         Assert::true(isset($full['groups'][0]['bars'][0]['pieces_mm']), 'the detail view carries the cutting list');
     },
 
+    'the same file imported twice is one row in the list, and says so' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner());
+
+        $first = $api->upload(uploaded_schedule('messy-import.xlsx'))['upload']['id'];
+        $second = $api->upload(uploaded_schedule('messy-import.xlsx'))['upload']['id'];
+        // Same bytes, different name: still the same schedule.
+        $third = $api->upload(uploaded_schedule('messy-import-copy.xlsx'))['upload']['id'];
+
+        $uploads = $api->uploads()['uploads'];
+        Assert::same(1, count($uploads), 'one file is one row');
+        Assert::same(3, $uploads[0]['copies']);
+        $ids = $uploads[0]['copy_ids'];
+        sort($ids);
+        $expected = [$first, $second, $third];
+        sort($expected);
+        Assert::same($expected, $ids, 'every copy stays reachable');
+        Assert::true(in_array($uploads[0]['id'], $ids, true), 'the row is one of the copies');
+
+        // A plan made on any copy shows on the one row.
+        api($store, engine_runner())->optimise(['upload_id' => $third, 'stock_len_mm' => 12000]);
+        Assert::notNull($api->uploads()['uploads'][0]['bars_needed']);
+
+        // The same bytes under another name are still one row.
+        $api->upload(uploaded_schedule('dark-copy.xlsx'));
+        $uploads = $api->uploads()['uploads'];
+        Assert::same(1, count($uploads));
+        Assert::same(4, $uploads[0]['copies']);
+
+        // A file with different content is a different row.
+        $csv = sys_get_temp_dir() . '/other-' . bin2hex(random_bytes(4)) . '.csv';
+        file_put_contents($csv, "Mark,Length\nA1,2400\n");
+        $api->upload([
+            'name' => 'other-schedule.csv',
+            'tmp_name' => $csv,
+            'size' => (int) filesize($csv),
+            'error' => UPLOAD_ERR_OK,
+        ]);
+        $uploads = $api->uploads()['uploads'];
+        Assert::same(2, count($uploads));
+        Assert::same('other-schedule.csv', $uploads[0]['filename']);
+        Assert::same(1, $uploads[0]['copies']);
+    },
+
     'a plan that does not exist is E1006' => static function (): void {
         $api = api(test_store(), engine_runner());
         $thrown = Assert::throws(static fn () => $api->plan(str_repeat('b', 32)));

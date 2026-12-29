@@ -71,32 +71,41 @@ function RowTable({ preview }: { preview: Preview }) {
   );
 }
 
+/** Why a line on the sheet was not read as a bar. */
+const SKIP_REASON: Record<string, string> = {
+  summary: 'the sheet totals its own rows; recalculated from the rows above',
+  note: 'a note printed inside the table, not a bar',
+  repeat: 'the same bar was read from an earlier worksheet',
+};
+
 /**
- * Subtotal rows are the sheet's own arithmetic: they are left out of the import,
- * and said to be left out. Showing them beats hiding them — "SUB TOTAL 76" is
- * how the engineer checks the import against the sheet.
+ * Lines that are not bars: subtotals, notes printed inside the table, and repeats.
+ * They are left out of the import and *said* to be left out. Showing them beats
+ * hiding them — "SUB TOTAL 76" is how the engineer checks the import against the
+ * sheet, and a legend line is how the file explains itself.
  */
 function SkippedRows({ rows, incomplete }: { rows: SkippedRow[]; incomplete: IncompleteTable[] }) {
   if (rows.length === 0 && incomplete.length === 0) {
     return null;
   }
+  const notes = rows.filter((row) => row.reason === 'note').length;
+  const summary = rows.length - notes;
+  const parts = [
+    summary > 0 ? `${qty(summary)} summary row${summary === 1 ? '' : 's'}` : '',
+    notes > 0 ? `${qty(notes)} note line${notes === 1 ? '' : 's'}` : '',
+    incomplete.length > 0
+      ? `${qty(incomplete.length)} table${incomplete.length === 1 ? '' : 's'} could not be read`
+      : '',
+  ].filter(Boolean);
   return (
     <details className="details">
-      <summary>
-        {rows.length > 0
-          ? `${qty(rows.length)} summary row${rows.length === 1 ? '' : 's'} skipped — show ${
-              rows.length === 1 ? 'it' : 'them'
-            }`
-          : `${qty(incomplete.length)} table${incomplete.length === 1 ? '' : 's'} could not be read — show ${
-              incomplete.length === 1 ? 'it' : 'them'
-            }`}
-      </summary>
+      <summary>{`${parts.join(' · ')} skipped — show them`}</summary>
       <ul className="plain-list">
         {rows.map((row) => (
-          <li key={`skipped-${row.source_row}`}>
+          <li key={`skipped-${row.sheet_index ?? 0}-${row.source_row}`}>
             <span className="mono">row {row.source_row}</span> {row.label || 'subtotal'}
             {row.value === null ? '' : ` · ${qty(row.value)}`}{' '}
-            <span className="muted">— the sheet totals its own rows; recalculated from the rows above</span>
+            <span className="muted">— {SKIP_REASON[row.reason ?? 'summary'] ?? SKIP_REASON.summary}</span>
           </li>
         ))}
         {incomplete.map((table) => (
@@ -498,6 +507,12 @@ export function SchedulePreview({
             <SkippedRows rows={preview.skipped ?? []} incomplete={preview.tables_incomplete ?? []} />
 
             <div className="row row--end">
+              {question ? (
+                <p className="muted small-note" style={{ marginRight: 'auto' }}>
+                  Answer “{question.question ?? question.title}” first — nothing is planned from a
+                  guess.
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="btn btn--primary"

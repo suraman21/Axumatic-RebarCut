@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** re-import a workbook on your PC — the `E1003` you hit is fixed on this branch (the reader was never started; see the session log) — then press on to the plan and tell me what the preview asked that it should have answered itself
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** re-import `Axumatic-RebarCut-Messy-Import-Test.xlsx` on your PC — the legend lines are no longer bars, the borrowed `Qty` heading is said out loud, and the same file is one row in history — then tell me which question the preview still asks that it should have answered itself
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -214,6 +214,55 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — the messy workbook: notes are not bars, headings are complete, one file is one row
+
+- **Reproduced the screenshot from a rebuilt workbook** (`Workshop Register`:
+  title, two blocks with a repeated short header, `SUB TOTAL` ×2, `GRAND TOTAL`,
+  three numbered legend lines, a prose line about totals, `"2 435"`). It read four
+  bars and 56 pieces, but the preview it produced was the one in the screenshot —
+  the legend lines became bars matching `1) 2) 3)`, the diameter column was asked
+  about in a sentence that began *"Diameter is not a number ("Lengths are not all
+  in the same unit."…"*, and the file appeared three times in history.
+- **A line that is a sentence is not a bar.** `_prose()` (≥ 4 words, ≥ 15 chars,
+  no measurement at the end) and `_note_row()` (no number anywhere in the row, at
+  least one sentence) recognise a legend printed inside or under a block. Those
+  lines are listed as `skipped` with `reason: "note"` — in the block's span and in
+  the gap between blocks (`_gap_notes`), so the same legend is counted in every
+  layout — and become the `note_rows_skipped` info note, never a row, never a
+  question. `summary_rows_skipped` keeps the totals: `stats.rows` is `len(rows)`,
+  so a file with one subtotal is no longer *"4 summary rows skipped"*.
+- **A heading missing from a repeated block is completed from the block above.**
+  `borrow_headings()` matches the column, requires the earlier block's heading,
+  ≥ 2 headings that line up and evidence ≥ 1.3 from the values below, then records
+  the heading as `match: "assumed"` with `borrowed_from_row`, and says so once
+  (`columns_borrowed`, e.g. *“Qty” completed from the block above (heading row 4)*).
+  A borrowed column is not also reported as *"read from the values"*.
+- **The preview stopped contradicting itself.** `heading_at()` gives a question the
+  heading from any block on the sheet (`Qty`, not `column D`); `heading_known` says
+  whether the heading names the field, so the sentence is *"the heading “Bar dia”
+  says this is the diameter, and its values do not all agree with it"* when that is
+  true and *"is not a name the reader knew, so the column was read from its values"*
+  when it is not. A field with an open question is no longer also described as
+  read (`columns_interpreted`), and `incomplete` tables say what they **do** have
+  (*"it has diameter"*). A totals row can no longer be half of the next table's
+  heading — *"SUB TOTAL 28"* above a block was inventing a column headed `28`.
+- **A column question is answerable.** `PythonBbsReader` now keeps the `header` and
+  `chosen` flag of each option, so the choices read *“X” · 16, 12* and *“Y” ·
+  16, 12* instead of *column E* and *column F*, and the sentence names both:
+  *"The column is not picked for you: “X” or “Y” (16, 12) would do."*
+- **One file is one row in history.** `GET /api/uploads` groups uploads by SHA-256:
+  `copies: 3`, `copy_ids: [...]`, `bars_needed` found across the copies, and the
+  screen says *"the same file was imported 3 times"*. Re-importing while fixing a
+  preview no longer fills the sidebar with the same name.
+- **Verified:** **90 Python tests** (6 new: the self-describing workbook, prose vs
+  measurement, a heading the values contradict, notes in three layouts, a totals
+  row that is not a heading, two columns that would both do), **253 PHP tests /
+  1 800 assertions / 0 failures** (7 new: truthful column sentences, the two new
+  notes, options that carry their heading, the folded history), `tsc --noEmit`
+  clean, `npm run build` clean, `check_frontend.py` 0, `check_docs.py` 0, and the
+  baseline footing schedule unchanged (8 rows / 104 pieces / 261 180 mm / 0
+  questions).
 
 ### 2026-12-28 — agent — nothing uncertain reaches a plan: confidence, questions, whole workbooks
 

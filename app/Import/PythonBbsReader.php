@@ -392,6 +392,12 @@ final class PythonBbsReader implements BbsReader
                     static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
                     is_array($table['inferred'] ?? null) ? $table['inferred'] : []
                 ))),
+                // What the block does have, so "no quantity column" is not the
+                // only thing the operator is told about it.
+                'has' => array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    is_array($table['has'] ?? null) ? $table['has'] : []
+                ))),
             ];
         }
         return $tables;
@@ -417,7 +423,7 @@ final class PythonBbsReader implements BbsReader
                 'sheet_index' => (int) ($row['sheet_index'] ?? 0),
                 'sheet' => self::text($row['sheet'] ?? '', 80),
                 'source_row' => (int) ($row['source_row'] ?? 0),
-                'reason' => in_array($row['reason'] ?? '', ['summary', 'repeat'], true)
+                'reason' => in_array($row['reason'] ?? '', ['summary', 'repeat', 'note'], true)
                     ? (string) $row['reason']
                     : 'summary',
                 'label' => self::text($row['label'] ?? '', 40),
@@ -520,8 +526,11 @@ final class PythonBbsReader implements BbsReader
             if (is_array($item['options'] ?? null)) {
                 $clean['options'] = self::alternatives($item['options']);
             }
+            if (is_array($item['borrowed'] ?? null)) {
+                $clean['borrowed'] = self::borrowedHeadings($item['borrowed']);
+            }
             if (is_array($item['details'] ?? null)) {
-                $clean['details'] = ($code === 'summary_rows_skipped')
+                $clean['details'] = in_array($code, ['summary_rows_skipped', 'note_rows_skipped'], true)
                     ? self::skippedRows($item['details'])
                     : self::repeatDetails($item['details']);
             }
@@ -534,7 +543,7 @@ final class PythonBbsReader implements BbsReader
      * Columns that would also serve the same field: what the operator is choosing
      * between when the reader asks.
      *
-     * @return list<array{column:int,evidence:float,samples:list<string>,claimed:bool}>
+     * @return list<array{column:int,header:string,chosen:bool,evidence:float,samples:list<string>,claimed:bool}>
      */
     private static function alternatives($value): array
     {
@@ -548,6 +557,10 @@ final class PythonBbsReader implements BbsReader
             }
             $alternatives[] = [
                 'column' => (int) ($entry['column'] ?? 0),
+                // The heading travels with the column: a question offering
+                // "column E" and "column F" is a question nobody can answer.
+                'header' => self::text($entry['header'] ?? '', 64),
+                'chosen' => (bool) ($entry['chosen'] ?? false),
                 'evidence' => round((float) ($entry['evidence'] ?? 0), 2),
                 'samples' => array_values(array_filter(array_map(
                     static fn ($sample): string => is_string($sample) ? self::text($sample, 24) : '',
@@ -557,6 +570,37 @@ final class PythonBbsReader implements BbsReader
             ];
         }
         return $alternatives;
+    }
+
+    /**
+     * A heading read from the block above: which field, which column, and where
+     * the heading came from.
+     *
+     * @return list<array{field:string,column:int,header:string,header_row:int,from_row:int,samples:list<string>}>
+     */
+    private static function borrowedHeadings($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $entries = [];
+        foreach (array_slice(array_values($value), 0, 6) as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $entries[] = [
+                'field' => self::text($entry['field'] ?? '', 32),
+                'column' => (int) ($entry['column'] ?? 0),
+                'header' => self::text($entry['header'] ?? '', 64),
+                'header_row' => (int) ($entry['header_row'] ?? 0),
+                'from_row' => (int) ($entry['from_row'] ?? 0),
+                'samples' => array_values(array_filter(array_map(
+                    static fn ($sample): string => is_string($sample) ? self::text($sample, 24) : '',
+                    is_array($entry['samples'] ?? null) ? $entry['samples'] : []
+                ))),
+            ];
+        }
+        return $entries;
     }
 
     /**
