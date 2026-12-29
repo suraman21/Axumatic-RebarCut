@@ -15,7 +15,7 @@ import { isProven, metres, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
 import { PlanView } from '../components/PlanView';
-import { RunForm } from '../components/RunForm';
+import { RunForm, type RunAction } from '../components/RunForm';
 import { Schedules, type ImportState } from './Schedules';
 import {
   IconAlert,
@@ -28,24 +28,25 @@ import {
 } from '../components/Icons';
 
 /**
- * One job, one screen.
+ * One job, one screen at a time.
  *
- * A schedule goes in and a cutting list comes out. Everything the workspace used
- * to spread over five sections — schedules, optimisations, plans, settings and an
- * overview full of KPI tiles — was five answers to the question "where am I?",
- * and none of them answered "what do I do next?". So there is one section now,
- * one flow of four steps, and one button at the end of each step.
+ * A schedule goes in and a cutting list comes out, in four steps: bring the file
+ * in, check what was read, choose the steel, take the cutting list away. Exactly
+ * one of those is on screen — the next step replaces this one, it does not open
+ * underneath it — and the button that moves you on sits in a bar that never
+ * scrolls away.
  *
- * The old paths still work: they open this flow, because a bookmark to
- * `/app/plans` means "the plans", and the plans are here.
+ * The steps live in the left rail rather than in a row of tabs, because the rail
+ * is also where the job's other two doors are: start a new one, or go back to one
+ * you already did.
  */
 const FLOW_PATHS = ['/app', '/app/uploads', '/app/optimisations', '/app/plans'];
 
 const STEPS = [
-  { key: 'schedule', label: 'Schedule' },
-  { key: 'check', label: 'Check' },
-  { key: 'plan', label: 'Plan' },
-  { key: 'download', label: 'Download' },
+  { key: 'schedule', label: 'Schedule', hint: 'the file you were given' },
+  { key: 'check', label: 'Check', hint: 'what we read from it' },
+  { key: 'plan', label: 'Plan', hint: 'how the steel is bought' },
+  { key: 'cutting-list', label: 'Cutting list', hint: 'the plan, to take away' },
 ] as const;
 
 type Stage = 'check' | 'run';
@@ -58,41 +59,6 @@ function go(path: string): void {
   window.scrollTo({ top: 0 });
 }
 
-/** Where the operator is, in four words. */
-function Steps({ current }: { current: number }) {
-  return (
-    <ol className="progress" aria-label="Progress">
-      {STEPS.map((step, index) => {
-        const done = index < current;
-        return (
-          <li
-            key={step.key}
-            className={`progress__item${index === current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
-            aria-current={index === current ? 'step' : undefined}
-          >
-            <span className="progress__mark" aria-hidden="true">
-              {done ? <IconCheck width={12} height={12} /> : index + 1}
-            </span>
-            <span className="progress__label">{step.label}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/**
- * One row per job: the schedule that came in, and the plan cut from it.
- *
- * These were two lists — "Past schedules" and "Past plans" — and they asked the
- * operator to hold a distinction the tool should hold for them: a schedule is the
- * input, a plan is the output, and a plan belongs to exactly one schedule. Two
- * lists of the same jobs read as two sets of jobs, which is why the first
- * question they produced was "what is the difference?".
- *
- * A job is: the file, when it arrived, and what came out of it. Opening the row
- * opens the plan; a schedule with no plan opens at the check, ready to plan.
- */
 type Job = {
   key: string;
   filename: string;
@@ -105,6 +71,13 @@ type Job = {
   plan: PlanSummaryView | null;
 };
 
+/**
+ * One row per job: the schedule that came in, and the plan cut from it.
+ *
+ * These were two lists — "Past schedules" and "Past plans" — and they asked the
+ * operator to hold a distinction the tool should hold for them: a schedule is the
+ * input, a plan is the output, and a plan belongs to exactly one schedule.
+ */
 function jobsFrom(uploads: UploadRecord[], plans: PlanSummaryView[]): Job[] {
   const latest = new Map<string, PlanSummaryView>();
   for (const plan of plans) {
@@ -208,7 +181,7 @@ function RecentJobs({
   );
 }
 
-/** Read-only view of what the API reports. Reached from the sidebar foot. */
+/** Read-only view of what the API reports. Reached from the rail's foot. */
 function Settings({ state }: { state: HealthState }) {
   const data = state.kind === 'ready' ? state.data : undefined;
   const rows: Array<[string, string]> = [
@@ -299,9 +272,11 @@ export function Workspace({ path }: { path: string }) {
   const [plans, setPlans] = useState<PlanSummaryView[]>([]);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [run, setRun] = useState<RunAction | null>(null);
 
   const engineReady = engineVerdict(state).tone === 'ok';
   const jobs = jobsFrom(uploads, plans);
+  const registerRun = useCallback((action: RunAction) => setRun(action), []);
 
   const loadHistory = useCallback(async (): Promise<void> => {
     try {
@@ -317,8 +292,7 @@ export function Workspace({ path }: { path: string }) {
     void loadHistory();
   }, [loadHistory]);
 
-  // A bookmark to one of the old sections is a bookmark to the job: there is
-  // only one, and this is it.
+  // A bookmark to one of the old sections is a bookmark to the job.
   useEffect(() => {
     if (!onSettings && !FLOW_PATHS.includes(path)) go('/app');
   }, [onSettings, path]);
@@ -327,8 +301,10 @@ export function Workspace({ path }: { path: string }) {
     setPlan(null);
     setImported(null);
     setStage('check');
+    setRun(null);
     setOpenError(null);
     go('/app');
+    window.scrollTo({ top: 0 });
   }
 
   async function openJob(job: Job): Promise<void> {
@@ -364,7 +340,7 @@ export function Workspace({ path }: { path: string }) {
       window.scrollTo({ top: 0 });
     } catch (failure) {
       setOpenError(
-        failure instanceof ApiError ? failure.message : 'That job could not be opened. It may have been removed.'
+        failure instanceof ApiError ? failure.message : 'That job could not be opened. It may have been removed.',
       );
     } finally {
       setOpening(null);
@@ -372,7 +348,23 @@ export function Workspace({ path }: { path: string }) {
   }
 
   const current = plan ? 3 : !imported ? 0 : stage === 'check' ? 1 : 2;
-  const title = onSettings ? 'System status' : STEPS[current].label;
+  const preview = imported?.preview ?? null;
+  const readyToPlan = Boolean(preview) && (preview?.summary.importable_rows ?? 0) > 0 && !preview?.summary.open_question;
+  const fileLabel = plan?.filename ?? imported?.upload.filename ?? null;
+
+  const goto = (index: number): void => {
+    if (index === 0) {
+      startOver();
+      return;
+    }
+    if (index === 3 && plan) return;
+    if (index === 3) return;
+    if (index >= 1 && imported) {
+      setPlan(null);
+      setStage(index === 2 && readyToPlan ? 'run' : 'check');
+      window.scrollTo({ top: 0 });
+    }
+  };
 
   return (
     <div className="app">
@@ -388,19 +380,36 @@ export function Workspace({ path }: { path: string }) {
           </span>
         </a>
 
-        <nav className="sidebar__nav" aria-label="Workspace">
-          <a
-            className={`nav-item${onSettings ? '' : ' nav-item--active'}`}
-            href="/app"
-            aria-current={onSettings ? undefined : 'page'}
-            onClick={(event) => {
-              event.preventDefault();
-              go('/app');
-            }}
-          >
-            <IconScissors />
-            Cutting plan
-          </a>
+        <button type="button" className="btn btn--primary btn--block rail__new" onClick={startOver}>
+          <IconPlus width={15} height={15} />
+          New job
+        </button>
+
+        {/* The rail is the job: the four steps, where you are, and the way back
+            to any step you have already done. */}
+        <nav className="rail" aria-label="Cutting plan steps">
+          {STEPS.map((step, index) => {
+            const done = index < current;
+            const reachable = index === 0 || (index <= 3 && imported !== null) || (index === 3 && plan !== null);
+            return (
+              <button
+                type="button"
+                key={step.key}
+                className={`rail-step${index === current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+                aria-current={index === current ? 'step' : undefined}
+                disabled={!reachable}
+                onClick={() => goto(index)}
+              >
+                <span className="rail-step__mark" aria-hidden="true">
+                  {done ? <IconCheck width={12} height={12} /> : index + 1}
+                </span>
+                <span className="rail-step__text">
+                  <strong>{step.label}</strong>
+                  <small>{step.hint}</small>
+                </span>
+              </button>
+            );
+          })}
         </nav>
 
         <div className="sidebar__foot">
@@ -420,18 +429,16 @@ export function Workspace({ path }: { path: string }) {
 
       <div className="main">
         <div className="topbar">
-          <span className="topbar__crumb">Cutting plan</span>
-          <span className="muted" aria-hidden="true">
-            /
-          </span>
-          <span className="topbar__title">{title}</span>
+          <span className="topbar__crumb">Step {current + 1} of 4 · {STEPS[current].label}</span>
+          {fileLabel ? (
+            <>
+              <span className="muted" aria-hidden="true">
+                /
+              </span>
+              <span className="topbar__title">{fileLabel}</span>
+            </>
+          ) : null}
           <div className="topbar__actions">
-            {!onSettings ? (
-              <button type="button" className="btn btn--ghost btn--sm" onClick={startOver}>
-                <IconPlus width={14} height={14} />
-                New schedule
-              </button>
-            ) : null}
             <span className="avatar" aria-hidden="true">
               AR
             </span>
@@ -443,8 +450,6 @@ export function Workspace({ path }: { path: string }) {
 
           {!onSettings ? (
             <>
-              <Steps current={current} />
-
               {openError ? (
                 <div className="banner banner--danger" role="alert">
                   <span className="banner__icon">
@@ -452,7 +457,7 @@ export function Workspace({ path }: { path: string }) {
                   </span>
                   <div>
                     <strong>{openError}</strong>
-                    <p>Pick another plan below, or start a new schedule.</p>
+                    <p>Pick another job below, or start a new one.</p>
                   </div>
                   <button type="button" className="btn btn--ghost btn--sm" onClick={() => void loadHistory()}>
                     Try again
@@ -460,63 +465,35 @@ export function Workspace({ path }: { path: string }) {
                 </div>
               ) : null}
 
-              {plan ? (
-                <>
-                  <div className="flow-head">
-                    <div>
-                      <h1>{qty(plan.bars_needed)} bars · {pct(plan.utilisation_pct)} used</h1>
-                      <p className="muted">
-                        {plan.filename} · {qty(plan.stock_len_mm)} mm stock · {timestamp(plan.created_at)}
-                      </p>
-                    </div>
-                  </div>
-                  <PlanView plan={plan} />
-                  <div className="flow-actions">
-                    <p className="muted small-note">The plan is stored — there is nothing left to do here.</p>
-                    <div className="row">
-                      <button type="button" className="btn btn--ghost" onClick={() => { setPlan(null); setStage('run'); }}>
-                        Try another stock length
-                      </button>
-                      <button type="button" className="btn btn--primary" onClick={startOver}>
-                        <IconPlus width={15} height={15} />
-                        New schedule
-                      </button>
-                    </div>
-                  </div>
-                </>
-              ) : null}
-
-              {!plan ? (
+              {/* One step on screen. The next step replaces this one. */}
+              {current === 0 || current === 1 ? (
                 <Schedules
-                  imported={imported}
+                  imported={current === 0 ? null : imported}
                   onImported={(next) => {
                     setImported(next);
                     setStage('check');
                     setPlan(null);
                     void loadHistory();
                   }}
-                  onContinue={() => setStage('run')}
                 />
               ) : null}
 
-              {!plan && imported && imported.preview && stage === 'run' ? (
+              {current === 2 && imported?.preview ? (
                 <>
-                  <div className="flow-head">
-                    <div>
-                      <h1>How is the steel bought?</h1>
-                      <p className="muted">
-                        {imported.upload.filename} · {qty(imported.preview.summary.pieces)} pieces of{' '}
-                        {imported.preview.summary.by_diameter.length} diameters, read and checked.
-                      </p>
-                    </div>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setStage('check')}>
-                      Back to the check
-                    </button>
+                  <div className="step-head">
+                    <h1>How is the steel bought?</h1>
+                    <p className="muted">
+                      {qty(imported.preview.summary.pieces)} pieces of{' '}
+                      {imported.preview.summary.by_diameter.length} diameters are read and checked.
+                      Choose the stock length and your cutting rules.
+                    </p>
                   </div>
                   <RunForm
                     upload={imported.upload}
                     preview={imported.preview}
                     engineReady={engineReady}
+                    inlineAction={false}
+                    onAction={registerRun}
                     onPlan={(result) => {
                       setPlan(result);
                       void loadHistory();
@@ -526,10 +503,84 @@ export function Workspace({ path }: { path: string }) {
                 </>
               ) : null}
 
+              {current === 3 && plan ? <PlanView plan={plan} /> : null}
+
               <RecentJobs jobs={jobs} busy={opening} onOpen={(job) => void openJob(job)} />
             </>
           ) : null}
         </main>
+
+        {/* The bar is always on screen: the step's own action, and the way back
+            one step. Nothing that matters lives below the fold any more. */}
+        {!onSettings ? (
+          <div className="work-bar">
+            <span className="work-bar__where">
+              <span className="work-bar__step">Step {current + 1} of 4</span>
+              {current === 1 && preview
+                ? `${qty(preview.summary.pieces)} pieces ready to plan`
+                : current === 2
+                  ? (run?.hint ?? 'Choose a stock length')
+                  : current === 3
+                    ? 'The plan is stored — download it above'
+                    : 'Choose the schedule you were given'}
+            </span>
+            <div className="work-bar__actions">
+              {current === 1 ? (
+                <button type="button" className="btn btn--ghost" onClick={startOver}>
+                  Choose another file
+                </button>
+              ) : null}
+              {current === 2 ? (
+                <button type="button" className="btn btn--ghost" onClick={() => setStage('check')}>
+                  Back to the check
+                </button>
+              ) : null}
+              {current === 3 ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => {
+                    setPlan(null);
+                    setStage('run');
+                  }}
+                >
+                  Try another stock length
+                </button>
+              ) : null}
+
+              {current === 1 ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={!readyToPlan}
+                  title={readyToPlan ? undefined : 'Answer the question above first'}
+                  onClick={() => setStage('run')}
+                >
+                  Continue to the steel
+                </button>
+              ) : null}
+
+              {current === 2 ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={!run || run.disabled}
+                  onClick={() => run?.run()}
+                >
+                  <IconScissors width={15} height={15} />
+                  {run?.label ?? 'Plan the bars'}
+                </button>
+              ) : null}
+
+              {current === 3 ? (
+                <button type="button" className="btn btn--primary" onClick={startOver}>
+                  <IconPlus width={15} height={15} />
+                  New job
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

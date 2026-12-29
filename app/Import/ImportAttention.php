@@ -350,6 +350,21 @@ final class ImportAttention
 
         if (!$disagree) {
             $checked = (int) ($item['checked'] ?? count($figures));
+            if ($checked <= 0) {
+                // Nothing was compared, so nothing is claimed. This is what a note
+                // looks like when its figures were dropped on the way to the screen —
+                // and "0 totals checked against the sheet … they add up" is a
+                // sentence that says the opposite of what it knows.
+                return [
+                    'code' => 'totals_agree',
+                    'kind' => 'totals',
+                    'state' => 'ok',
+                    'title' => 'No total on this sheet could be checked',
+                    'detail' => 'The sheet prints no subtotals this reader can compare with the rows, '
+                        . 'so nothing was verified beyond the rows themselves.',
+                    'figures' => [],
+                ];
+            }
             return [
                 'code' => 'totals_agree',
                 'kind' => 'totals',

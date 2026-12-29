@@ -594,6 +594,43 @@ return [
         Assert::same(1, count($payload['totals']['mismatches']));
     },
 
+    'the totals note keeps its count and its figures through the pass-through' => static function (): void {
+        // The note says "3 totals checked against the sheet". That sentence is only
+        // true if `checked` and `figures` survive the sanitiser — a whitelist that
+        // drops them leaves the note claiming a check it cannot show, and a screen
+        // that says "0 totals checked … they add up".
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'rows' => [],
+                'attention' => [[
+                    'kind' => 'totals',
+                    'code' => 'totals_agree',
+                    'severity' => 'info',
+                    'checked' => 3,
+                    'figures' => [
+                        ['source_row' => 15, 'label' => 'SUB TOTAL', 'value' => 76, 'read' => 76.0,
+                         'diameter_mm' => 12, 'state' => 'agree', 'unit' => 'pieces'],
+                        ['source_row' => 16, 'label' => 'SUB TOTAL', 'value' => 28, 'read' => 28.0,
+                         'diameter_mm' => 16, 'state' => 'agree', 'unit' => 'pieces'],
+                        ['source_row' => 18, 'label' => 'GRAND TOTAL', 'value' => 104, 'read' => 104.0,
+                         'diameter_mm' => null, 'state' => 'agree', 'unit' => 'pieces'],
+                    ],
+                ]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/x.xlsx');
+        $note = $payload['attention'][0];
+
+        Assert::same(3, $note['checked']);
+        Assert::same(3, count($note['figures']));
+        Assert::same('SUB TOTAL', $note['figures'][0]['label']);
+        Assert::same(76.0, $note['figures'][0]['read']);
+        Assert::same(12, $note['figures'][0]['diameter_mm']);
+        Assert::same('agree', $note['figures'][0]['state']);
+    },
+
     'a payload with no totals reports nothing checked rather than agreeing' => static function (): void {
         $runner = new \Tests\Support\FakeRunner([
             new ProcessResult(0, json_encode(['ok' => true, 'rows' => []], JSON_THROW_ON_ERROR)),

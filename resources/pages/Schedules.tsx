@@ -29,11 +29,9 @@ function stateFromResponse(response: UploadResponse): ImportState {
 export function Schedules({
   imported,
   onImported,
-  onContinue,
 }: {
   imported: ImportState | null;
   onImported: (state: ImportState) => void;
-  onContinue: () => void;
 }) {
 
   return (
@@ -60,7 +58,6 @@ export function Schedules({
           onChange={(preview, upload) =>
             onImported({ upload, preview, sheets: imported.sheets, previewError: null })
           }
-          onContinue={onContinue}
         />
       ) : (
         <UploadCard onUploaded={(response) => onImported(stateFromResponse(response))} />
