@@ -94,6 +94,10 @@ export function RunForm({
       const result = await runOptimisation({
         upload_id: upload.id,
         sheet_index: preview.sheet.index,
+        // The unit the preview showed is the unit the plan must use: sending it
+        // explicitly stops the engine re-inferring and disagreeing with the
+        // numbers on the screen.
+        length_unit: preview.units.unit,
         stock_len_mm: params.stock,
         kerf_mm: params.kerf,
         trim_mm: params.trim,

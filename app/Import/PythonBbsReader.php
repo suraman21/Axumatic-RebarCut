@@ -61,6 +61,9 @@ final class PythonBbsReader implements BbsReader
                         )
                     )),
                 ],
+                'tables' => self::tables($sheet['tables'] ?? []),
+                'score' => (float) ($sheet['score'] ?? 0),
+                'best' => (bool) ($sheet['best'] ?? false),
                 'sample_rows' => self::grid($sheet['sample_rows'] ?? [], 3, 40),
             ];
         }
@@ -69,22 +72,33 @@ final class PythonBbsReader implements BbsReader
             throw new ImportException('E1003', 'The workbook has no readable sheets.');
         }
 
-        return ['format' => self::text($payload['format'] ?? '', 10), 'sheets' => $clean];
+        return [
+            'format' => self::text($payload['format'] ?? '', 10),
+            'sheets' => $clean,
+            'best_sheet' => (int) ($payload['best_sheet'] ?? 0),
+        ];
     }
 
     public function parse(
         string $path,
-        int $sheetIndex = 0,
+        ?int $sheetIndex = null,
         array $mapping = [],
         string $defaultGrade = '',
-        string $lengthUnit = 'mm',
+        ?string $lengthUnit = null,
     ): array {
-        $arguments = ['parse', '--file', $path, '--sheet', (string) $sheetIndex, '--out', '-'];
+        // `--sheet` is absent unless the operator picked one: the reader then
+        // chooses the worksheet itself, which is the whole point of "automatic
+        // import first".
+        $arguments = ['parse', '--file', $path, '--out', '-'];
+        if ($sheetIndex !== null) {
+            $arguments[] = '--sheet';
+            $arguments[] = (string) $sheetIndex;
+        }
         if ($defaultGrade !== '') {
             $arguments[] = '--grade';
             $arguments[] = $defaultGrade;
         }
-        if ($lengthUnit !== 'mm') {
+        if ($lengthUnit !== null) {
             $arguments[] = '--length-unit';
             $arguments[] = $lengthUnit;
         }
@@ -131,29 +145,196 @@ final class PythonBbsReader implements BbsReader
 
         return [
             'sheet' => [
-                'index' => (int) ($sheet['index'] ?? $sheetIndex),
+                'index' => (int) ($sheet['index'] ?? 0),
                 'name' => self::text($sheet['name'] ?? '', 80),
+                'auto_selected' => (bool) ($sheet['auto_selected'] ?? false),
+                'sheets_scanned' => (int) ($sheet['sheets_scanned'] ?? 1),
             ],
             'header' => [
                 'row_index' => (int) ($header['row_index'] ?? 0),
+                'header_rows' => array_values(array_map(
+                    static fn ($value): int => (int) $value,
+                    is_array($header['header_rows'] ?? null) ? $header['header_rows'] : []
+                )),
                 'columns' => self::intMap($header['columns'] ?? []),
                 'headers' => array_map(
                     static fn ($cell): string => self::text($cell, 60),
                     array_slice(is_array($header['headers'] ?? null) ? array_values($header['headers']) : [], 0, 40)
                 ),
             ],
-            'units' => [
-                'length' => in_array($units['length'] ?? 'mm', ['mm', 'cm', 'm'], true)
-                    ? (string) ($units['length'] ?? 'mm')
-                    : 'mm',
-            ],
+            'tables' => self::tables($payload['tables'] ?? []),
+            'columns' => self::columns($payload['columns'] ?? []),
+            'units' => self::units($units),
             'rows' => $cleanRows,
+            'duplicates' => self::duplicates($payload['duplicates'] ?? []),
+            'attention' => self::attention($payload['attention'] ?? []),
             'stats' => [
                 'rows' => (int) ($stats['rows'] ?? count($cleanRows)),
                 'pieces' => (int) ($stats['pieces'] ?? 0),
                 'pieces_flagged' => (int) ($stats['pieces_flagged'] ?? 0),
             ],
         ];
+    }
+
+
+    /**
+     * The unit question is answered by the model, not guessed by the UI: it
+     * carries the column it applies to, whether it is still open, and the values
+     * that make the three readings differ.
+     *
+     * @return array<string,mixed>
+     */
+    private static function units($value): array
+    {
+        if (!is_array($value)) {
+            return ['length' => 'mm', 'unit' => 'mm', 'ambiguous' => false];
+        }
+        $unit = in_array($value['unit'] ?? 'mm', ['mm', 'cm', 'm'], true) ? (string) ($value['unit'] ?? 'mm') : 'mm';
+        $samples = [];
+        foreach (array_slice(is_array($value['samples'] ?? null) ? array_values($value['samples']) : [], 0, 3) as $sample) {
+            if (!is_array($sample)) {
+                continue;
+            }
+            $readings = is_array($sample['readings'] ?? null) ? $sample['readings'] : [];
+            $samples[] = [
+                'raw' => self::text($sample['raw'] ?? '', 24),
+                'readings' => [
+                    'mm' => (int) ($readings['mm'] ?? 0),
+                    'cm' => (int) ($readings['cm'] ?? 0),
+                    'm' => (int) ($readings['m'] ?? 0),
+                ],
+            ];
+        }
+        return [
+            'length' => $unit,
+            'unit' => $unit,
+            'source' => self::text($value['source'] ?? 'default', 16),
+            'ambiguous' => (bool) ($value['ambiguous'] ?? false),
+            'mixed' => (bool) ($value['mixed'] ?? false),
+            'header' => self::text($value['header'] ?? '', 60),
+            'candidates' => array_values(array_filter(array_map(
+                static fn ($candidate): string => in_array($candidate, ['mm', 'cm', 'm'], true) ? (string) $candidate : '',
+                is_array($value['candidates'] ?? null) ? array_values($value['candidates']) : []
+            ))),
+            'samples' => $samples,
+        ];
+    }
+
+    /** @return array<string,array{column:int,header:string,match:string,unit:string}> */
+    private static function columns($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $columns = [];
+        foreach ($value as $field => $entry) {
+            if (!is_string($field) || !is_array($entry)) {
+                continue;
+            }
+            $columns[$field] = [
+                'column' => (int) ($entry['column'] ?? 0),
+                'header' => self::text($entry['header'] ?? '', 60),
+                'match' => in_array($entry['match'] ?? '', ['exact', 'prefix', 'assumed'], true)
+                    ? (string) ($entry['match'] ?? 'assumed')
+                    : 'assumed',
+                'unit' => self::text($entry['unit'] ?? '', 3),
+            ];
+        }
+        return $columns;
+    }
+
+    /** @return list<array<string,int>> */
+    private static function tables($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $tables = [];
+        foreach (array_slice(array_values($value), 0, 10) as $table) {
+            if (!is_array($table)) {
+                continue;
+            }
+            $tables[] = [
+                'header_row' => (int) ($table['header_row'] ?? 0),
+                'rows' => (int) ($table['rows'] ?? 0),
+                'first_data_row' => (int) ($table['first_data_row'] ?? 0),
+                'last_data_row' => (int) ($table['last_data_row'] ?? 0),
+            ];
+        }
+        return $tables;
+    }
+
+    /** @return array<string,mixed> */
+    private static function duplicates($value): array
+    {
+        if (!is_array($value)) {
+            return ['groups' => 0, 'rows' => 0, 'pieces' => 0, 'details' => []];
+        }
+        $details = [];
+        foreach (array_slice(is_array($value['details'] ?? null) ? array_values($value['details']) : [], 0, 10) as $detail) {
+            if (!is_array($detail)) {
+                continue;
+            }
+            $details[] = [
+                'source_rows' => array_values(array_map(
+                    static fn ($row): int => (int) $row,
+                    is_array($detail['source_rows'] ?? null) ? $detail['source_rows'] : []
+                )),
+                'member_ref' => self::text($detail['member_ref'] ?? '', 120),
+                'bar_mark' => self::text($detail['bar_mark'] ?? '', 64),
+                'diameter_mm' => self::intOrNull($detail['diameter_mm'] ?? null),
+                'length_mm' => self::intOrNull($detail['length_mm'] ?? null),
+                'quantity' => self::intOrNull($detail['quantity'] ?? null),
+            ];
+        }
+        return [
+            'groups' => (int) ($value['groups'] ?? 0),
+            'rows' => (int) ($value['rows'] ?? 0),
+            'pieces' => (int) ($value['pieces'] ?? 0),
+            'details' => $details,
+        ];
+    }
+
+    /**
+     * Uncertainties stay attached to the import instead of being turned into an
+     * error: the preview asks about them inline.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function attention($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+        $items = [];
+        foreach (array_slice(array_values($value), 0, 8) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $code = self::text($item['code'] ?? '', 40);
+            if ($code === '') {
+                continue;
+            }
+            $clean = ['code' => $code, 'kind' => self::text($item['kind'] ?? '', 16)];
+            foreach (['field', 'unit', 'header'] as $key) {
+                if (isset($item[$key]) && is_string($item[$key])) {
+                    $clean[$key] = self::text($item[$key], 60);
+                }
+            }
+            foreach (['rows', 'pieces', 'tables'] as $key) {
+                if (isset($item[$key]) && is_numeric($item[$key])) {
+                    $clean[$key] = (int) $item[$key];
+                }
+            }
+            if (is_array($item['fields'] ?? null)) {
+                $clean['fields'] = array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    $item['fields']
+                )));
+            }
+            $items[] = $clean;
+        }
+        return $items;
     }
 
     /**
@@ -178,7 +359,15 @@ final class PythonBbsReader implements BbsReader
         if ($payload !== null && isset($payload['error']) && is_array($payload['error'])) {
             $code = self::text($payload['error']['code'] ?? '', 40);
             $message = self::text($payload['error']['message'] ?? '', 300);
-            throw new ImportException(self::catalogueCode($code), $message);
+            $detail = is_array($payload['error']['detail'] ?? null) ? $payload['error']['detail'] : [];
+            throw new ImportException(self::catalogueCode($code), $message, [
+                'reader_code' => $code,
+                'missing' => array_values(array_filter(array_map(
+                    static fn ($field): string => is_string($field) ? self::text($field, 32) : '',
+                    is_array($detail['missing'] ?? null) ? $detail['missing'] : []
+                ))),
+                'found' => self::columns($detail['found'] ?? []),
+            ]);
         }
 
         throw new ImportException('E1003', self::explain($result));

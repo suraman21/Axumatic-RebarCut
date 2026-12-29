@@ -24,18 +24,23 @@ interface BbsReader
     public function inspect(string $path): array;
 
     /**
-     * Rows of one sheet, normalised to millimetres and integers.
+     * Rows of every table on one sheet, normalised to millimetres and integers.
+     *
+     * ``$sheetIndex = null`` lets the reader choose the worksheet that holds the
+     * schedule: the import screen no longer asks which sheet it is on.
+     * ``$lengthUnit = null`` leaves the unit to the reader's inference; passing
+     * one means a human answered the unit question, so it is obeyed.
      *
      * @param array<string,int> $mapping column overrides, field => column index
-     * @return array{sheet:array<string,mixed>,header:array<string,mixed>,units:array<string,string>,rows:list<array<string,mixed>>,stats:array<string,int>}
+     * @return array<string,mixed>
      *
      * @throws ImportException
      */
     public function parse(
         string $path,
-        int $sheetIndex = 0,
+        ?int $sheetIndex = null,
         array $mapping = [],
         string $defaultGrade = '',
-        string $lengthUnit = 'mm',
+        ?string $lengthUnit = null,
     ): array;
 }

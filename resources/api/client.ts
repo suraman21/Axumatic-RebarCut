@@ -154,16 +154,24 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type SheetHeader = {
   row_index: number;
+  /** Rows the heading occupies — 2 when a group title sits above the columns. */
+  header_rows?: number[];
   columns: Record<string, number>;
   headers: string[];
   missing?: string[];
 };
+
+export type SheetTable = { header_row: number; rows: number; score?: number };
 
 export type SheetInfo = {
   index: number;
   name: string;
   detected_rows: number;
   header: SheetHeader | null;
+  /** Every table on the worksheet, top to bottom. */
+  tables?: SheetTable[];
+  score?: number;
+  best?: boolean;
   sample_rows: string[][];
 };
 
@@ -200,12 +208,68 @@ export type PreviewSummary = {
   pieces: number;
   total_length_mm: number;
   by_diameter: DiameterTotal[];
+  needs_attention?: number;
+  open_question?: ImportNote | null;
+};
+
+/** How one field was found, in the words the preview shows. */
+export type FieldStatus = {
+  field: string;
+  label: string;
+  header: string;
+  state: 'confirmed' | 'interpreted' | 'check' | 'missing';
+  note: string;
+  unit: string;
+};
+
+export type UnitSample = { raw: string; readings: { mm: number; cm: number; m: number } };
+
+export type UnitReading = {
+  length: string;
+  unit: 'mm' | 'cm' | 'm';
+  /** `header` (the heading said so), `cell` (each cell carried its unit),
+   *  `magnitude` (guessed from the numbers), `answer` (the operator chose). */
+  source: string;
+  ambiguous: boolean;
+  mixed: boolean;
+  header: string;
+  candidates: string[];
+  samples: UnitSample[];
+};
+
+/** A question the import asks inline instead of sending the user to a form. */
+export type ImportNote = {
+  code: string;
+  kind: 'unit' | 'duplicate' | 'rows' | 'tables' | 'columns' | string;
+  state?: 'check' | 'ok';
+  title: string;
+  detail: string;
+  field?: string;
+  question?: string;
+  suggested?: string;
+  options?: { unit: 'mm' | 'cm' | 'm'; label: string; sample: string }[];
+  rows?: number;
+  pieces?: number;
+};
+
+export type DuplicateGroup = {
+  source_rows: number[];
+  member_ref: string;
+  bar_mark: string;
+  diameter_mm: number | null;
+  length_mm: number | null;
+  quantity: number | null;
 };
 
 export type Preview = {
-  sheet: { index: number; name: string };
+  sheet: { index: number; name: string; auto_selected?: boolean; sheets_scanned?: number };
   header: SheetHeader;
-  units: { length: string };
+  units: UnitReading;
+  columns?: Record<string, { column: number; header: string; match: string; unit: string }>;
+  fields?: FieldStatus[];
+  notes?: ImportNote[];
+  duplicates?: { groups: number; rows: number; pieces: number; details: DuplicateGroup[] };
+  tables?: { header_row: number; rows: number; first_data_row: number; last_data_row: number }[];
   rows: PreviewRow[];
   summary: PreviewSummary;
 };
@@ -224,8 +288,16 @@ export type UploadResponse = {
   upload: UploadRecord;
   format: string;
   sheets: SheetInfo[];
+  /** The worksheet the reader would read, marked `best` in `sheets[]` as well. */
+  best_sheet?: number;
   preview: Preview | null;
-  preview_error: { code: string; detail: string } | null;
+  preview_error: PreviewError | null;
+};
+
+export type PreviewError = {
+  code: string;
+  detail: string;
+  context?: { missing?: string[]; found?: Record<string, { column: number; header: string }> };
 };
 
 export type PreviewResponse = { preview: Preview; upload: UploadRecord };
@@ -237,7 +309,14 @@ export async function uploadSchedule(file: File): Promise<UploadResponse> {
   return apiFetch<UploadResponse>('/api/uploads', { method: 'POST', body });
 }
 
-export type MappingOverride = { sheet_index: number; mapping?: Record<string, number>; default_grade?: string; length_unit?: 'mm' | 'cm' | 'm' };
+export type MappingOverride = {
+  /** Omit (or null) to let the reader choose the worksheet that holds the schedule. */
+  sheet_index?: number | null;
+  mapping?: Record<string, number>;
+  default_grade?: string;
+  /** Only send this when a human answered the unit question. */
+  length_unit?: 'mm' | 'cm' | 'm';
+};
 
 export async function previewSchedule(uploadId: string, body: MappingOverride): Promise<PreviewResponse> {
   return apiFetch<PreviewResponse>(`/api/uploads/${uploadId}/preview`, {

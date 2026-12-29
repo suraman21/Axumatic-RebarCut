@@ -159,6 +159,32 @@ return [
         Assert::notNull($store->findUpload($result['upload']['id']), 'the file is still stored');
     },
 
+    'the upload reads the workbook without being told which sheet or unit' => static function (): void {
+        $store = test_store();
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+        $result = api($store, engine_runner(), $reader)->upload(uploaded_schedule());
+
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same('parse', $call['method']);
+        Assert::null($call['sheet'], 'the reader picks the worksheet');
+        Assert::null($call['unit'], 'the reader infers the unit');
+        Assert::same([], $call['mapping'], 'no hand mapping on the automatic path');
+        Assert::notNull($result['preview']);
+    },
+
+    'answering the unit question re-reads with that answer' => static function (): void {
+        $store = test_store();
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+        $api = api($store, engine_runner(), $reader);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $api->preview($id, ['length_unit' => 'cm']);
+
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same('cm', $call['unit']);
+        Assert::null($call['sheet'], 'answering the unit does not pin the sheet');
+    },
+
     'preview re-reads one sheet with the operator mapping' => static function (): void {
         $store = test_store();
         $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));

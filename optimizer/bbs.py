@@ -35,24 +35,51 @@ from typing import Any, Sequence
 
 # Column keys the rest of the application understands (docs/DATA-MODEL.md §2).
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "bar_mark": ("bar mark", "barmark", "mark", "bar no", "bar number", "ref", "label", "id"),
+    "bar_mark": (
+        "bar mark", "barmark", "bar mk", "mark", "bar no", "bar number", "bar id",
+        "ref", "reference", "label", "member mark", "bbs mark",
+    ),
     "member_ref": (
-        "footing id", "member", "member ref", "element", "location", "beam", "column",
-        "slab", "footing", "grid", "axis", "zone", "panel",
+        "footing id", "member", "member id", "member ref", "element", "location",
+        "beam", "column", "slab", "footing", "grid", "axis", "zone", "panel",
+        "structure", "part", "item", "description of member",
     ),
-    "diameter_mm": ("dia", "diameter", "dia (mm)", "diameter (mm)", "bar dia", "bar size", "size", "ø"),
+    "diameter_mm": (
+        "dia", "diameter", "bar dia", "bar diameter", "bar size", "size", "ø",
+        "bar ø", "φ",
+    ),
     "length_mm": (
-        "cutting length", "cut length", "cutting length (mm)", "length", "length (mm)",
-        "piece length", "bar length", "cutting len",
+        "cutting length", "cut length", "cutting len", "length", "piece length",
+        "bar length", "cut", "len", "l", "total length", "developed length",
+        "cutting size",
     ),
-    "quantity": ("no of bars", "no. of bars", "number of bars", "qty", "quantity", "nos", "no", "count", "pieces"),
-    "grade": ("grade", "steel grade", "bar grade", "material", "type"),
-    "spacing_mm": ("spacing", "spacing (mm)", "ctc", "spacing c/c", "pitch"),
-    "notes": ("notes", "remarks", "comment", "description", "direction", "mat", "layer", "side", "position"),
+    "quantity": (
+        "no of bars", "number of bars", "qty", "quantity", "nos", "count",
+        "pieces", "q'ty", "qty.", "no.", "no", "bars", "nos.", "unit qty",
+    ),
+    "grade": ("grade", "steel grade", "bar grade", "material", "material grade", "type", "spec"),
+    "spacing_mm": ("spacing", "ctc", "c/c", "spacing c/c", "pitch", "spacing mm", "spc"),
+    "notes": (
+        "notes", "note", "remarks", "remark", "comment", "description", "direction",
+        "mat", "layer", "side", "position", "details", "bending",
+    ),
 }
 
 REQUIRED_FIELDS = ("diameter_mm", "length_mm", "quantity")
 OPTIONAL_FIELDS = ("bar_mark", "member_ref", "grade", "spacing_mm", "notes")
+
+# Short human labels for reasons the sidecar writes into a payload (the full
+# sentences live in PHP, which owns the wording).
+FIELD_LABELS = {
+    "diameter_mm": "a diameter",
+    "length_mm": "a cutting length",
+    "quantity": "a bar count",
+    "spacing_mm": "a spacing",
+    "grade": "a grade",
+    "bar_mark": "a bar mark",
+    "member_ref": "a member",
+    "notes": "a note",
+}
 
 # A schedule header must contain at least this many of the required fields for us
 # to call a row "the header row".
@@ -81,9 +108,9 @@ def _clean(cell: Any) -> str:
 
 def _normalise_header(text: str) -> str:
     text = _clean(text).lower()
-    text = text.replace("ø", " dia ")
+    text = text.replace("ø", " dia ").replace("φ", " dia ")
     text = re.sub(r"[_\n\r\t]+", " ", text)
-    text = re.sub(r"[^a-z0-9./() ]+", " ", text)
+    text = re.sub(r"[^a-z0-9/() ]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -103,7 +130,8 @@ def to_int_mm(value: Any, *, unit_hint: str = "mm") -> tuple[int | None, str | N
         return None, "not_a_number"
 
     if isinstance(value, (int, float)):
-        mm = float(value) * (1000.0 if unit_hint == "m" else 1.0)
+        scale = 1000.0 if unit_hint == "m" else 10.0 if unit_hint == "cm" else 1.0
+        mm = float(value) * scale
         if mm <= 0:
             return None, "not_positive"
         if mm > 100_000:
@@ -189,10 +217,6 @@ def _looks_numeric(value: Any) -> bool:
     return bool(re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text))
 
 
-def _cell_text(row: Sequence[Any]) -> list[str]:
-    return [_normalise_header(c) for c in row]
-
-
 # --------------------------------------------------------------------------- #
 # Workbook → grid
 # --------------------------------------------------------------------------- #
@@ -252,98 +276,383 @@ def read_grid(path: str, sheet_index: int = 0) -> tuple[str, list[list[Any]]]:
 # --------------------------------------------------------------------------- #
 @dataclass
 class HeaderProposal:
+    """One table's heading: where it is, what it maps, and how sure we are."""
+
     row_index: int
     columns: dict[str, int]
     headers: list[str]
     score: float
     reasons: list[str] = field(default_factory=list)
+    header_rows: list[int] = field(default_factory=list)
+    quality: dict[str, str] = field(default_factory=dict)
+    fit: dict[str, float] = field(default_factory=dict)
+    first_data_row: int = 0
+    last_data_row: int = 0
+    group_label: str = ""
+
+    @property
+    def span(self) -> int:
+        """Rows the heading occupies (2 when a group title sits above the columns)."""
+        return max(1, len(self.header_rows) or 1)
 
     @property
     def missing(self) -> list[str]:
         return [f for f in REQUIRED_FIELDS if f not in self.columns]
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "row_index": self.row_index,
+            "header_rows": self.header_rows or [self.row_index],
             "columns": self.columns,
             "headers": self.headers,
             "score": round(self.score, 3),
             "missing": self.missing,
             "reasons": self.reasons,
+            "rows": max(0, self.last_data_row - self.first_data_row + 1),
         }
+        if self.quality:
+            payload["match"] = self.quality
+        return payload
 
 
-def _match_columns(cells: Sequence[str]) -> dict[str, int]:
-    """Map field -> column index by exact-then-prefix alias matching."""
-    mapping: dict[str, int] = {}
-    used: set[int] = set()
-    # Longest aliases first so "cutting length" wins over "length".
-    aliases = sorted(
-        ((field_name, alias) for field_name, names in FIELD_ALIASES.items() for alias in names),
-        key=lambda pair: len(pair[1]),
-        reverse=True,
-    )
-    for field_name, alias in aliases:
-        if field_name in mapping:
+def _forward_fill(cells: Sequence[str]) -> list[str]:
+    """Merged group headings only write their text into the first cell."""
+    filled: list[str] = []
+    last = ""
+    for cell in cells:
+        if cell:
+            last = cell
+        filled.append(last)
+    return filled
+
+
+def _match_columns(cells: Sequence[str]) -> tuple[dict[str, int], dict[str, str]]:
+    """Map field -> column index, plus *how* each field was recognised.
+
+    Every (heading, alias) pair is a candidate; the strongest candidates win
+    first, one field and one column each. Strongest means: the heading *is* the
+    alias, then a required field over an optional one, then the longer alias — so
+    "Direction" becomes the notes column ahead of "Mat", "Cutting Length" wins
+    over "Length", and "No. of Bars" is the quantity rather than a bar mark.
+    """
+    pairs: list[tuple[str, str]] = []
+    for field_name, aliases in FIELD_ALIASES.items():
+        seen: set[str] = set()
+        for alias in aliases:
+            normalised = _normalise_header(alias)
+            if normalised and normalised not in seen:
+                seen.add(normalised)
+                pairs.append((field_name, normalised))
+
+    candidates: list[tuple[tuple[int, int, int], str, int]] = []
+    for column, cell in enumerate(cells):
+        if not cell:
             continue
-        for column, cell in enumerate(cells):
-            if column in used or not cell:
+        for field_name, alias in pairs:
+            if (
+                cell == alias
+                or cell.startswith(alias + "(")
+                or cell.startswith(alias + " (")
+                or cell.startswith(alias + " [")
+            ):
+                exact = 1  # "Dia (mm)" is the heading "Dia" with its unit attached
+            elif (
+                cell.startswith(alias + " ")
+                or cell.startswith(alias + "/")
+                or cell.startswith(alias + ":")
+            ):
+                exact = 0
+            else:
                 continue
-            if cell == alias or cell.startswith(alias + " ") or cell.startswith(alias + "("):
-                mapping[field_name] = column
-                used.add(column)
-                break
-    return mapping
+            rank = (exact, 1 if field_name in REQUIRED_FIELDS else 0, len(alias))
+            candidates.append((rank, field_name, column))
+
+    candidates.sort(key=lambda entry: entry[0], reverse=True)
+    mapping: dict[str, int] = {}
+    quality: dict[str, str] = {}
+    used: set[int] = set()
+    for rank, field_name, column in candidates:
+        if field_name in mapping or column in used:
+            continue
+        mapping[field_name] = column
+        quality[field_name] = "exact" if rank[0] else "prefix"
+        used.add(column)
+    return mapping, quality
 
 
-def detect_header(rows: Sequence[Sequence[Any]], scan: int = 25) -> HeaderProposal | None:
-    """Score the first ``scan`` rows and return the best header row."""
+def _cell_text(row: Sequence[Any]) -> list[str]:
+    return [_normalise_header(c) for c in row]
+
+
+def _mostly_text(row: Sequence[Any]) -> bool:
+    cells = [_clean(c) for c in row]
+    filled = [c for c in cells if c]
+    if not filled:
+        return False
+    numeric = sum(1 for c in filled if _looks_numeric(c))
+    return numeric * 2 <= len(filled)
+
+
+def _column_values(
+    rows: Sequence[Sequence[Any]], start: int, column: int, limit: int = 12
+) -> list[Any]:
+    values: list[Any] = []
+    for row in rows[start : start + limit]:
+        if not any(_clean(c) for c in row) or _is_footer(row):
+            continue
+        values.append(row[column] if column < len(row) else None)
+    return values
+
+
+def _fit_score(field_name: str, values: Sequence[Any]) -> float:
+    """Do the cells below a heading actually look like that field?
+
+    ``+1.5`` when every sampled cell fits, negative when they contradict. This is
+    what lets "Size / Len / Count" through while refusing a "Size" column of
+    quantities, and it is the only reason a title row is never mistaken for a
+    header: its cells fit nothing.
+    """
+    good = bad = 0
+    for value in values:
+        if value is None or _clean(value) == "":
+            continue
+        if field_name == "diameter_mm":
+            dia, _ = to_diameter(value)
+            if dia is None:
+                bad += 1
+            elif 6 <= dia <= 40:
+                good += 1
+        elif field_name == "length_mm":
+            mm, problem = to_int_mm(value, unit_hint="mm")
+            if mm is None:
+                bad += 1
+            elif 100 <= mm <= 12_000 or to_int_mm(value)[1] is None and 0 < mm < 13:
+                good += 1
+        elif field_name == "quantity":
+            qty, _ = to_quantity(value)
+            if qty is None:
+                bad += 1
+            elif qty <= 1_000:
+                good += 1
+        elif field_name == "spacing_mm":
+            mm, _ = to_int_mm(value)
+            if mm is not None and 20 <= mm <= 600:
+                good += 1
+        else:
+            return 0.0
+    sample = good + bad
+    if sample == 0:
+        return 0.0
+    return round((good - bad) / sample * 1.5 * min(1.0, sample / 3), 3)
+
+
+def _header_variants(
+    rows: Sequence[Sequence[Any]], index: int
+) -> list[tuple[list[int], list[str], list[str]]]:
+    """Headings that start on ``index``.
+
+    Three readings of a heading block, because merged cells lose their text:
+
+    * the row on its own;
+    * row + sub-heading glued together ("Cutting" + "Length (mm)");
+    * the sub-heading where it exists, the row above where it does not — this is
+      what a merged "Bar | Cutting" band over "Mark | Dia | Length" really means,
+      because forward-filling "Cutting" into the next column invents a heading
+      nobody wrote.
+    """
+    cells = _cell_text(rows[index])
+    labels = [_clean(c) for c in rows[index]]
+    variants: list[tuple[list[int], list[str], list[str]]] = []
+    if any(cells) and _mostly_text(rows[index]):
+        variants.append(([index], cells, labels))
+
+    if index + 1 < len(rows):
+        second = rows[index + 1]
+        parent_ok = _mostly_text(rows[index]) and all(
+            len(_clean(c)) <= 40 for c in rows[index] if _clean(c)
+        )
+        child_ok = (
+            _mostly_text(second)
+            and any(_clean(c) for c in second)
+            and all(len(_clean(c)) <= 40 for c in second if _clean(c))
+        )
+        # A row with one text cell ("FOOTING F2") is a section title, not the
+        # top half of a merged heading: it names the members below, so it is
+        # picked up as the table's group label instead.
+        if parent_ok and child_ok and _single_text(rows[index]) == '':
+            parents = _forward_fill(cells)
+            children = _cell_text(second)
+            child_labels = [_clean(c) for c in second]
+            width = max(len(parents), len(children))
+
+            combined: list[str] = []
+            child_first: list[str] = []
+            child_first_labels: list[str] = []
+            for column in range(width):
+                parent = parents[column] if column < len(parents) else ""
+                child = children[column] if column < len(children) else ""
+                combined.append(f"{parent} {child}".strip())
+                child_first.append(child or parent)
+                label = (child_labels[column] if column < len(child_labels) else "") or (
+                    labels[column] if column < len(labels) else ""
+                )
+                child_first_labels.append(label)
+
+            variants.append(([index, index + 1], combined, labels + child_labels))
+            variants.append(([index, index + 1], child_first, child_first_labels))
+    return variants
+
+
+def _proposal_at(
+    rows: Sequence[Sequence[Any]], index: int
+) -> HeaderProposal | None:
+    """Build the best header proposal starting at exactly row ``index``."""
     best: HeaderProposal | None = None
-
-    for index, row in enumerate(rows[:scan]):
-        if not row:
-            continue
-        cells = _cell_text(row)
-        if not any(cells):
-            continue
-        numeric_cells = sum(1 for cell in row if _looks_numeric(cell))
-        if numeric_cells > max(1, len(cells) // 2):
-            continue  # a header row is text, not a column of numbers
-
-        columns = _match_columns(cells)
+    for header_rows, cells, labels in _header_variants(rows, index):
+        columns, quality = _match_columns(cells)
         hits = len(columns)
         if hits < MIN_HEADER_HITS:
             continue
 
         required_hits = sum(1 for name in REQUIRED_FIELDS if name in columns)
+        start = header_rows[-1] + 1
         score = required_hits * 2.0 + hits
-        # Prefer the first row that explains the data below it.
-        below = [r for r in rows[index + 1 : index + 4] if any(_clean(c) for c in r)]
-        if below:
-            covered = 0
-            for name in ("length_mm", "quantity", "diameter_mm"):
-                if name in columns:
-                    col = columns[name]
-                    if all(len(r) > col and _looks_numeric(r[col]) for r in below):
-                        covered += 1
-            score += covered
+        fit: dict[str, float] = {}
+        for field_name, column in columns.items():
+            column_fit = _fit_score(field_name, _column_values(rows, start, column))
+            fit[field_name] = column_fit
+            score += column_fit
+
+        reasons = [f"{required_hits}/3 required columns, {hits} recognised"]
+        contradicted = [
+            FIELD_LABELS[name] for name, column_fit in fit.items() if column_fit < 0
+        ]
+        if contradicted:
+            reasons.append("values do not look like " + ", ".join(contradicted))
 
         candidate = HeaderProposal(
             row_index=index,
             columns=columns,
-            headers=[_clean(c) for c in row],
+            headers=labels,
             score=score,
-            reasons=[f"{required_hits}/3 required columns, {hits} recognised"],
+            reasons=reasons,
+            header_rows=list(header_rows),
+            quality=quality,
+            fit=fit,
         )
         if best is None or candidate.score > best.score:
             best = candidate
+    return best
 
+
+def detect_header(rows: Sequence[Sequence[Any]], scan: int = 40) -> HeaderProposal | None:
+    """Score the first ``scan`` rows and return the best header row."""
+    best: HeaderProposal | None = None
+    for index in range(min(scan, len(rows))):
+        candidate = _proposal_at(rows, index)
+        if candidate is None:
+            continue
+        if best is None or candidate.score > best.score:
+            best = candidate
     return best
 
 
 def _is_footer(row: Sequence[Any]) -> bool:
     first = _clean(row[0]) if row else ""
     return bool(FOOTER_PATTERN.match(first))
+
+
+BLANK_GAP = 3  # consecutive empty rows end a table
+MAX_TABLES = 6
+
+
+def _blank(row: Sequence[Any]) -> bool:
+    return not any(_clean(cell) for cell in row)
+
+
+def _single_text(row: Sequence[Any]) -> str:
+    """``["FOOTING F2", None, None]`` → "FOOTING F2", anything else → ""."""
+    filled = [_clean(cell) for cell in row if _clean(cell)]
+    if len(filled) != 1:
+        return ""
+    only = filled[0]
+    if _looks_numeric(only) or len(only) > 60:
+        return ""
+    return only
+
+
+def table_bounds(rows: Sequence[Sequence[Any]], proposal: HeaderProposal) -> tuple[int, int]:
+    """Data rows that belong to ``proposal``: first index, last index (inclusive).
+
+    A subtotal row does not end the scan on its own — a worksheet often carries
+    a second table below one — it is skipped, and only a run of empty rows or the
+    end of the sheet ends the table.
+    """
+    start = proposal.row_index + proposal.span
+    last = start - 1
+    blanks = 0
+    for index in range(start, len(rows)):
+        row = rows[index]
+        if _blank(row):
+            blanks += 1
+            if blanks >= BLANK_GAP:
+                break
+            continue
+        blanks = 0
+        if _is_footer(row):
+            continue
+        if _single_text(row):
+            break  # "FOOTING F2" starts the next block, it is not a bar
+        if _mostly_text(row) and index > start:
+            later = _proposal_at(rows, index)
+            if later is not None and len(later.columns) >= 2:
+                break  # the next table's heading
+        last = index
+    return start, last
+
+
+def detect_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[HeaderProposal]:
+    """Every table in one worksheet, top to bottom.
+
+    A real workbook mixes a title block, two schedules and a notes block on one
+    sheet. Reading only the first heading loses half the steel, so the scan
+    resumes after each table instead of stopping at the first footer.
+    """
+    tables: list[HeaderProposal] = []
+    pointer = 0
+    limit = min(len(rows), scan)
+    while pointer < limit and len(tables) < MAX_TABLES:
+        found: HeaderProposal | None = None
+        for index in range(pointer, limit):
+            row = rows[index]
+            if _blank(row) or not _mostly_text(row):
+                continue
+            proposal = _proposal_at(rows, index)
+            if proposal is None:
+                continue
+            first, last = table_bounds(rows, proposal)
+            if last < first:
+                continue  # a heading with no data below it is not a table
+            proposal.first_data_row = first
+            proposal.last_data_row = last
+            # "FOOTING F2" printed above the columns is the member for every
+            # row below it; it is optional data, so it is only ever a fallback.
+            for above in (index - 1, index - 2):
+                if above < 0:
+                    continue
+                label = _single_text(rows[above])
+                if label:
+                    proposal.group_label = label
+                    break
+            found = proposal
+            break
+        if found is None:
+            break
+        tables.append(found)
+        pointer = found.last_data_row + 1
+        while pointer < len(rows) and (_blank(rows[pointer]) or _is_footer(rows[pointer])):
+            pointer += 1
+    return tables
 
 
 # --------------------------------------------------------------------------- #
@@ -406,23 +715,27 @@ def parse_rows(
     length_unit: str = "mm",
     mapping_override: dict[str, int] | None = None,
 ) -> list[ParsedRow]:
-    """Turn data rows below the header into typed rows with per-cell problems."""
+    """Turn the data rows below one heading into typed rows with per-cell problems."""
     columns = resolve_columns(proposal, mapping_override)
 
-    # A header that states its unit beats the CLI default: the engineer already
-    # said which unit the column is in.
+    # A header that states its unit beats the inferred/CLI one: the engineer
+    # already wrote "(m)" next to the column.
     effective_unit = length_unit
     length_column = columns.get("length_mm")
     if length_column is not None and length_column < len(proposal.headers):
         effective_unit = unit_from_header(proposal.headers[length_column]) or length_unit
 
+    first = proposal.row_index + proposal.span
+    last = proposal.last_data_row if proposal.last_data_row else len(rows) - 1
     parsed: list[ParsedRow] = []
-    for offset, row in enumerate(rows[proposal.row_index + 1 :]):
-        source_row = proposal.row_index + 2 + offset  # 1-based, as the sheet shows
-        if not any(_clean(c) for c in row):
+
+    for index in range(first, min(len(rows), last + 1)):
+        row = rows[index]
+        source_row = index + 1  # 1-based, as the sheet shows
+        if _blank(row):
             continue
         if _is_footer(row):
-            break
+            continue
 
         def cell(field_name: str) -> Any:
             column = columns.get(field_name)
@@ -433,7 +746,15 @@ def parse_rows(
         diameter, dia_problem = to_diameter(cell("diameter_mm"))
         length, length_problem = to_int_mm(cell("length_mm"), unit_hint=effective_unit)
         quantity, qty_problem = to_quantity(cell("quantity"))
-        spacing, _ = to_int_mm(cell("spacing_mm"), unit_hint=effective_unit)
+        spacing_column = columns.get("spacing_mm")
+        spacing_label = (
+            proposal.headers[spacing_column]
+            if spacing_column is not None and spacing_column < len(proposal.headers)
+            else ""
+        )
+        spacing, _ = to_int_mm(
+            cell("spacing_mm"), unit_hint=unit_from_header(spacing_label) or "mm"
+        )
 
         problems: list[dict[str, Any]] = []
         for field_name, problem in (
@@ -456,7 +777,7 @@ def parse_rows(
             ParsedRow(
                 source_row=source_row,
                 bar_mark=_clean(cell("bar_mark"))[:64],
-                member_ref=_clean(cell("member_ref"))[:120],
+                member_ref=(_clean(cell("member_ref")) or proposal.group_label)[:120],
                 diameter_mm=diameter,
                 length_mm=length,
                 quantity=quantity,
@@ -475,99 +796,434 @@ def parse_rows(
 # Public entry points
 # --------------------------------------------------------------------------- #
 class BbsError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    """A refusal the UI can act on: a code, a sentence, and what was found."""
+
+    def __init__(self, code: str, message: str, detail: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.detail: dict[str, Any] = detail or {}
+
+    def with_detail(self, detail: dict[str, Any]) -> BbsError:
+        self.detail = detail
+        return self
 
 
-def inspect_file(path: str) -> dict[str, Any]:
-    """Describe every sheet so the UI can offer a sheet picker + mapping."""
-    sheets: list[dict[str, Any]] = []
+def read_sheets(path: str, *, row_limit: int = MAX_ROWS) -> list[tuple[str, list[list[Any]]]]:
+    """Every sheet in the file, in workbook order, capped by ``row_limit``.
+
+    Reading all of them once means the caller can pick a sheet *after* looking at
+    the data (auto-selection) instead of guessing sheet 0 and paying for a second
+    pass when the guess was wrong.
+    """
     ext = os.path.splitext(path)[1].lower()
 
     if ext in (".xlsx", ".xlsm"):
         try:
             import openpyxl
-        except ImportError as exc:  # pragma: no cover
-            raise BbsError("missing_dependency", "openpyxl is required to read xlsx") from exc
+        except ImportError as exc:  # pragma: no cover - deployment error
+            raise BbsError("missing_dependency", f"openpyxl is required to read {ext}") from exc
         try:
             workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
         except Exception as exc:
             raise BbsError("unreadable_workbook", f"cannot open workbook: {exc}") from exc
         try:
             names = workbook.sheetnames[:MAX_SHEETS]
-            for index, name in enumerate(names):
-                worksheet = workbook[name]
+            if not names:
+                raise BbsError("no_sheets", "the workbook has no sheets")
+            sheets: list[tuple[str, list[list[Any]]]] = []
+            for name in names:
                 rows: list[list[Any]] = []
-                for row_number, row in enumerate(worksheet.iter_rows(values_only=True)):
-                    if row_number >= 60:  # only the head matters for detection
+                for index, row in enumerate(workbook[name].iter_rows(values_only=True)):
+                    if index >= row_limit:
                         break
                     rows.append(list(row[:MAX_COLUMNS]))
-                proposal = detect_header(rows)
-                sheets.append(_describe_sheet(index, name, rows, proposal))
+                sheets.append((name, rows))
+            return sheets
         finally:
             workbook.close()
-        return {"ok": True, "sheets": sheets, "format": ext.lstrip(".")}
 
     name, rows = read_grid(path, 0)
-    proposal = detect_header(rows[:60])
-    return {"ok": True, "sheets": [_describe_sheet(0, name, rows, proposal)], "format": ext.lstrip(".")}
+    return [(name, rows)]
 
 
-def _describe_sheet(index: int, name: str, rows: Sequence[Sequence[Any]], proposal: HeaderProposal | None) -> dict[str, Any]:
+def sheet_tables(rows: Sequence[Sequence[Any]], scan: int = 400) -> list[HeaderProposal]:
+    return detect_tables(rows, scan=scan)
+
+
+def sheet_score(tables: Sequence[HeaderProposal]) -> float:
+    """How much of a schedule a worksheet holds: columns first, then volume."""
+    if not tables:
+        return 0.0
+    score = 0.0
+    for table in tables:
+        rows = max(0, table.last_data_row - table.first_data_row + 1)
+        score += table.score + min(rows, 50) * 0.2
+    return round(score, 3)
+
+
+def pick_sheet(sheets: Sequence[tuple[str, list[list[Any]]]]) -> int:
+    """Index of the worksheet most likely to be *the* schedule."""
+    best_index = 0
+    best_score = -1.0
+    for index, (_name, rows) in enumerate(sheets):
+        score = sheet_score(sheet_tables(rows))
+        if score > best_score:
+            best_index, best_score = index, score
+    return best_index
+
+
+# --------------------------------------------------------------------------- #
+# Units
+# --------------------------------------------------------------------------- #
+UNIT_READINGS = ("mm", "cm", "m")
+
+
+def _magnitude_readings(raw: str | float) -> dict[str, int]:
+    readings: dict[str, int] = {}
+    for unit in UNIT_READINGS:
+        value, _ = to_int_mm(raw, unit_hint=unit)
+        readings[unit] = value or 0
+    return readings
+
+
+def infer_length_unit(
+    rows: Sequence[Sequence[Any]],
+    proposal: HeaderProposal,
+    columns: dict[str, int],
+    fallback: str = "mm",
+    *,
+    answered: bool = False,
+) -> dict[str, Any]:
+    """Which unit the cutting-length column is in — column by column, value by value.
+
+    Order of evidence:
+      1. ``(m)`` / ``[cm]`` in the heading — the engineer already said it.
+      2. unit suffixes on the cells themselves (``2.45 m``, ``120 cm``), which
+         may differ from row to row; those cells are converted individually and
+         the bare ones fall back to millimetres.
+      3. the size of the bare numbers: 2.45 is metres, 2450 is millimetres, and
+         anything under 1000 could honestly be either — so it is reported as
+         ambiguous instead of quietly picked.
+    """
+    column = columns.get("length_mm")
+    unit: dict[str, Any] = {
+        "unit": fallback,
+        "length": fallback,  # the flat key older callers read
+        "source": "answer" if answered else "default",
+        "ambiguous": False,
+        "candidates": [],
+        "samples": [],
+        "mixed": False,
+        "header": "",
+    }
+    if column is None:
+        return unit
+
+    header_label = proposal.headers[column] if column < len(proposal.headers) else ""
+    unit["header"] = header_label
+    header_unit = unit_from_header(header_label)
+    if answered:
+        unit.update(unit=fallback, length=fallback, source="answer")
+        return unit
+    if header_unit:
+        unit.update(unit=header_unit, length=header_unit, source="header")
+        return unit
+
+    first = proposal.row_index + proposal.span
+    last = proposal.last_data_row if proposal.last_data_row else len(rows) - 1
+    values: list[Any] = []
+    for row in rows[first : min(len(rows), last + 1)][:300]:
+        if _blank(row) or _is_footer(row):
+            continue
+        values.append(row[column] if column < len(row) else None)
+
+    filled = 0
+    suffixed = 0
+    numbers: list[tuple[float, str]] = []
+    for value in values:
+        text = _clean(value)
+        if text == "":
+            continue
+        filled += 1
+        if isinstance(value, str) and UNIT_IN_TEXT.search(text):
+            suffixed += 1
+            continue
+        magnitude, problem = to_int_mm(value, unit_hint="mm")
+        if magnitude is not None and problem is None:
+            numbers.append((float(magnitude), text))
+
+    if suffixed and suffixed * 2 >= max(1, filled):
+        # Every cell spoke for itself; nothing to decide, but bare cells among
+        # them still need the millimetre default.
+        unit.update(unit="mm", length="mm", source="cell", mixed=suffixed < filled, ambiguous=False)
+        return unit
+
+    if not numbers:
+        return unit
+
+    numbers.sort(key=lambda pair: pair[0])
+    magnitudes = [number for number, _raw in numbers]
+    median = magnitudes[len(magnitudes) // 2]
+    fractional = any(not value.is_integer() for value in magnitudes)
+    if median < 12 and (fractional or median < 8):
+        chosen, ambiguous = "m", True  # 2.45 / 3.2 without a unit
+    elif median < 1000:
+        chosen, ambiguous = "mm", True  # a 235 mm stirrup or a 235 cm bar
+    elif median <= 12_000:
+        chosen, ambiguous = "mm", False
+    else:
+        chosen, ambiguous = "mm", True
+
+    unit.update(unit=chosen, length=chosen, source="magnitude", ambiguous=ambiguous)
+    if ambiguous:
+        picks = [numbers[0], numbers[-1]] if len(numbers) > 1 else numbers
+        seen: set[str] = set()
+        for _magnitude, raw in picks:
+            if raw in seen:
+                continue
+            seen.add(raw)
+            unit["samples"].append({"raw": raw, "readings": _magnitude_readings(raw)})
+        unit["candidates"] = ["m", "mm"] if chosen == "m" else ["mm", "cm"]
+    return unit
+
+
+# --------------------------------------------------------------------------- #
+# Duplicates
+# --------------------------------------------------------------------------- #
+def find_duplicates(rows: Sequence[ParsedRow]) -> dict[str, Any]:
+    """Lines the worksheet repeats verbatim — reported, never removed.
+
+    A repeated line is often a genuine second pour, sometimes a copy-paste
+    accident; only the engineer can tell, so the preview points at the pair and
+    keeps both rows. The comparison uses every cell in the row, so a difference
+    in a column the reader ignores still counts as "not a duplicate".
+    """
+    groups: dict[tuple[Any, ...], list[ParsedRow]] = {}
+    for row in rows:
+        if row.problems:
+            continue
+        # Two lines are duplicates only when *every* cell matches, not just the
+        # fields we mapped. Four rows that differ in one unread column (a layer,
+        # a mat, a remark) are four real lines, and calling them repeats would
+        # teach the operator to ignore the warning.
+        key = (
+            row.diameter_mm,
+            row.length_mm,
+            row.quantity,
+            tuple(sorted((header, value.strip().lower()) for header, value in row.raw.items())),
+        )
+        groups.setdefault(key, []).append(row)
+
+    duplicates = [group for group in groups.values() if len(group) > 1]
+    return {
+        "groups": len(duplicates),
+        "rows": sum(len(group) for group in duplicates),
+        "pieces": sum(row.quantity or 0 for group in duplicates for row in group[1:]),
+        "details": [
+            {
+                "source_rows": [row.source_row for row in group],
+                "diameter_mm": group[0].diameter_mm,
+                "length_mm": group[0].length_mm,
+                "quantity": group[0].quantity,
+                "member_ref": group[0].member_ref,
+                "bar_mark": group[0].bar_mark,
+            }
+            for group in duplicates[:10]
+        ],
+    }
+
+
+def inspect_file(path: str) -> dict[str, Any]:
+    """Describe every sheet: its tables, the heading we would use, and the best pick."""
+    limit = 400 if os.path.splitext(path)[1].lower() in (".xlsx", ".xlsm") else MAX_ROWS
+    sheets: list[dict[str, Any]] = []
+    for index, (name, rows) in enumerate(read_sheets(path, row_limit=limit)):
+        tables = sheet_tables(rows)
+        proposed = max(tables, key=lambda table: table.score) if tables else None
+        sheets.append(_describe_sheet(index, name, rows, proposed, tables))
+
+    best = 0
+    best_score = -1.0
+    for sheet in sheets:
+        if sheet["score"] > best_score:
+            best, best_score = sheet["index"], sheet["score"]
+    for sheet in sheets:
+        sheet["best"] = sheet["index"] == best
+
+    return {
+        "ok": True,
+        "sheets": sheets,
+        "best_sheet": best,
+        "format": os.path.splitext(path)[1].lstrip(".").lower(),
+    }
+
+
+def _describe_sheet(
+    index: int,
+    name: str,
+    rows: Sequence[Sequence[Any]],
+    proposal: HeaderProposal | None,
+    tables: Sequence[HeaderProposal] = (),
+) -> dict[str, Any]:
     sample: list[list[str]] = []
     if proposal is not None:
-        for row in rows[proposal.row_index + 1 : proposal.row_index + 4]:
+        for row in rows[proposal.first_data_row : proposal.first_data_row + 3]:
             sample.append([_clean(c)[:40] for c in row[:MAX_COLUMNS]])
     return {
         "index": index,
         "name": name,
         "detected_rows": len(rows),
         "header": proposal.as_dict() if proposal else None,
+        "tables": [
+            {
+                "header_row": table.row_index,
+                "header_rows": table.header_rows or [table.row_index],
+                "rows": max(0, table.last_data_row - table.first_data_row + 1),
+                "score": round(table.score, 3),
+            }
+            for table in tables
+        ],
+        "score": sheet_score(tables),
         "sample_rows": sample,
     }
 
 
+def _column_detail(
+    proposal: HeaderProposal, columns: dict[str, int], units: dict[str, Any]
+) -> dict[str, Any]:
+    detail: dict[str, Any] = {}
+    for name in (*REQUIRED_FIELDS, *OPTIONAL_FIELDS):
+        column = columns.get(name)
+        if column is None:
+            continue
+        header = proposal.headers[column] if column < len(proposal.headers) else ""
+        entry: dict[str, Any] = {
+            "column": column,
+            "header": header,
+            "match": proposal.quality.get(name, "assumed"),
+        }
+        if name in ("length_mm", "spacing_mm"):
+            entry["unit"] = units.get("unit", "mm")
+        detail[name] = entry
+    return detail
+
+
 def parse_file(
     path: str,
-    sheet_index: int = 0,
+    sheet_index: int | None = None,
     *,
     default_grade: str = "",
     length_unit: str = "mm",
+    unit_answered: bool = False,
     mapping_override: dict[str, int] | None = None,
+    scan: int = 400,
 ) -> dict[str, Any]:
-    name, rows = read_grid(path, sheet_index)
-    proposal = detect_header(rows)
-    if proposal is None:
+    """Read a workbook into typed rows — every table, on the best sheet.
+
+    ``sheet_index=None`` means "choose the sheet that holds the schedule".
+    ``unit_answered`` says the millimetre/centimetre/metre question was answered
+    by a human, which stops the same question from being asked again.
+    """
+    limit = scan if sheet_index is None else MAX_ROWS
+    sheets = read_sheets(path, row_limit=limit)
+
+    if sheet_index is None:
+        selected = max(
+            range(len(sheets)),
+            key=lambda index: sheet_score(sheet_tables(sheets[index][1], scan=scan)),
+        )
+        auto_selected = True
+    else:
+        if sheet_index < 0 or sheet_index >= len(sheets):
+            raise BbsError(
+                "no_such_sheet",
+                f"sheet {sheet_index} does not exist (workbook has {len(sheets)})",
+            )
+        selected = sheet_index
+        auto_selected = False
+
+    name, rows = sheets[selected]
+    tables = sheet_tables(rows, scan=scan)
+    if not tables:
         raise BbsError(
             "no_header",
             "no row looks like a schedule header (need at least two of: diameter, "
             "cutting length, quantity)",
         )
 
-    columns = resolve_columns(proposal, mapping_override)
-    missing = [name for name in REQUIRED_FIELDS if name not in columns]
+    if sheet_index is None:
+        # The whole sheet matters once it is picked; re-read it without the cap.
+        rows = read_sheets(path, row_limit=MAX_ROWS)[selected][1]
+        tables = sheet_tables(rows)
+
+    primary = max(tables, key=lambda table: table.score)
+    columns = resolve_columns(primary, mapping_override)
+    missing = [field_name for field_name in REQUIRED_FIELDS if field_name not in columns]
+
+    units = infer_length_unit(
+        rows,
+        primary,
+        columns,
+        length_unit,
+        answered=unit_answered,
+    )
+
     if missing:
+        found = {
+            field_name: {
+                "column": column,
+                "header": primary.headers[column] if column < len(primary.headers) else "",
+            }
+            for field_name, column in columns.items()
+        }
         raise BbsError(
             "missing_columns",
             "could not find these columns: " + ", ".join(missing) + "; map them by hand",
+            # extra context, attached by main() so the UI can offer the exact
+            # columns it did recognise instead of a dead end
+        ).with_detail({"missing": missing, "found": found, "header": primary.as_dict()})
+
+    parsed: list[ParsedRow] = []
+    for table in tables:
+        parsed.extend(
+            parse_rows(
+                rows,
+                table,
+                default_grade=default_grade,
+                length_unit=units["unit"],
+                mapping_override=mapping_override if table is primary else None,
+            )
         )
 
-    parsed = parse_rows(
-        rows,
-        proposal,
-        default_grade=default_grade,
-        length_unit=length_unit,
-        mapping_override=mapping_override,
-    )
+    parsed.sort(key=lambda row: row.source_row)
+    duplicates = find_duplicates(parsed)
+    attention = _attention(units, duplicates, parsed, tables)
 
     return {
         "ok": True,
-        "sheet": {"index": sheet_index, "name": name},
-        "header": proposal.as_dict(),
-        "units": {"length": _length_unit_for(proposal.headers, columns, length_unit)},
+        "sheet": {
+            "index": selected,
+            "name": name,
+            "auto_selected": auto_selected,
+            "sheets_scanned": len(sheets),
+        },
+        "header": primary.as_dict(),
+        "tables": [
+            {
+                "header_row": table.row_index,
+                "header_rows": table.header_rows or [table.row_index],
+                "first_data_row": table.first_data_row + 1,
+                "last_data_row": table.last_data_row + 1,
+                "rows": max(0, table.last_data_row - table.first_data_row + 1),
+            }
+            for table in tables
+        ],
+        "columns": _column_detail(primary, columns, units),
+        "units": units,
         "rows": [row.as_dict() for row in parsed],
+        "duplicates": duplicates,
+        "attention": attention,
         "stats": {
             "rows": len(parsed),
             "clean": sum(1 for row in parsed if not row.problems),
@@ -583,11 +1239,69 @@ def parse_file(
     }
 
 
-def _length_unit_for(headers: Sequence[str], columns: dict[str, int], default: str) -> str:
-    column = columns.get("length_mm")
-    if column is not None and column < len(headers):
-        return unit_from_header(headers[column]) or default
-    return default
+def _attention(
+    units: dict[str, Any],
+    duplicates: dict[str, Any],
+    rows: Sequence[ParsedRow],
+    tables: Sequence[HeaderProposal],
+) -> list[dict[str, Any]]:
+    """Everything the preview has to ask about, in the order it matters."""
+    attention: list[dict[str, Any]] = []
+    if units.get("ambiguous"):
+        attention.append(
+            {
+                "kind": "unit",
+                "code": "length_unit_ambiguous",
+                "field": "length_mm",
+                "unit": units["unit"],
+                "candidates": units.get("candidates", []),
+                "samples": units.get("samples", []),
+                "header": units.get("header", ""),
+            }
+        )
+    if duplicates["rows"]:
+        attention.append(
+            {
+                "kind": "duplicate",
+                "code": "duplicate_rows",
+                "rows": duplicates["rows"],
+                "pieces": duplicates["pieces"],
+                "details": duplicates["details"],
+            }
+        )
+    flagged = sum(1 for row in rows if row.problems)
+    if flagged:
+        attention.append(
+            {
+                "kind": "rows",
+                "code": "rows_need_attention",
+                "rows": flagged,
+                "pieces": sum(row.quantity or 0 for row in rows if row.problems),
+            }
+        )
+    if len(tables) > 1:
+        attention.append(
+            {
+                "kind": "tables",
+                "code": "several_tables",
+                "tables": len(tables),
+                "rows": sum(max(0, t.last_data_row - t.first_data_row + 1) for t in tables),
+            }
+        )
+    guessed = [
+        field_name
+        for field_name, quality in (tables[0].quality.items() if tables else [])
+        if quality != "exact"
+    ]
+    if guessed:
+        attention.append(
+            {
+                "kind": "columns",
+                "code": "columns_interpreted",
+                "fields": guessed,
+            }
+        )
+    return attention
 
 
 def _parse_map(text: str | None) -> dict[str, int] | None:
@@ -627,10 +1341,17 @@ def main(argv: list[str] | None = None) -> int:
 
     parse_cmd = sub.add_parser("parse", help="normalise one sheet into rows")
     parse_cmd.add_argument("--file", required=True)
-    parse_cmd.add_argument("--sheet", type=int, default=0)
+    parse_cmd.add_argument(
+        "--sheet", type=int, default=None, help="sheet index; omit to pick the best sheet"
+    )
     parse_cmd.add_argument("--map", dest="mapping", default=None, help="field=column,...")
     parse_cmd.add_argument("--grade", default="", help="grade applied where the sheet has none")
-    parse_cmd.add_argument("--length-unit", default="mm", choices=("mm", "cm", "m"))
+    parse_cmd.add_argument(
+        "--length-unit",
+        default=None,
+        choices=("mm", "cm", "m"),
+        help="answer the unit question for the cutting-length column",
+    )
     parse_cmd.add_argument("--out", default="-")
 
     args = parser.parse_args(argv)
@@ -643,18 +1364,28 @@ def main(argv: list[str] | None = None) -> int:
             args.file,
             args.sheet,
             default_grade=args.grade,
-            length_unit=args.length_unit,
+            length_unit=args.length_unit or "mm",
+            unit_answered=args.length_unit is not None,
             mapping_override=_parse_map(args.mapping),
         )
         emit(payload, args.out)
         return 0
-    except BbsError as exc:
-        emit({"ok": False, "error": {"code": exc.code, "message": exc.message}}, args.out)
-        return 2 if exc.code in ("unreadable_workbook", "unsupported_format", "missing_dependency") else 3
-    except Exception as exc:  # pragma: no cover - defensive
-        emit({"ok": False, "error": {"code": "internal", "message": str(exc)}}, args.out)
-        return 4
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    except BbsError as error:
+        emit(
+            {
+                "ok": False,
+                "error": {
+                    "code": error.code,
+                    "message": error.message,
+                    "detail": error.detail,
+                },
+            },
+            args.out,
+        )
+        return 2
+    except Exception as exc:  # pragma: no cover - unexpected
+        emit(
+            {"ok": False, "error": {"code": "internal", "message": str(exc)[:300], "detail": {}}},
+            args.out,
+        )
+        return 2

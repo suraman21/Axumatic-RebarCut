@@ -26,18 +26,21 @@ export function MappingForm({
   upload,
   sheetIndex,
   headers,
+  initialUnit = 'mm',
   onPreviewed,
   onCancel,
 }: {
   upload: UploadRecord;
   sheetIndex: number;
   headers: string[];
+  /** The unit the preview settled on, so applying a mapping cannot change it by accident. */
+  initialUnit?: 'mm' | 'cm' | 'm';
   onPreviewed: (preview: Preview, upload: UploadRecord) => void;
   onCancel: () => void;
 }) {
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [grade, setGrade] = useState('');
-  const [unit, setUnit] = useState<'mm' | 'cm' | 'm'>('mm');
+  const [unit, setUnit] = useState<'mm' | 'cm' | 'm'>(initialUnit);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 

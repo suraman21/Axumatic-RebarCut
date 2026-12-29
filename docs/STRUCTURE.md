@@ -10,6 +10,7 @@ rebar/
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
 │   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
+│   │   ├── ImportAttention.php   the words for an uncertain import (ADR-0018)
 │   ├── Job/                      grouping, job JSON, result verification, plan summary (exists, tested)
 │   │   ├── JobRequest.php  JobBuilder.php  ResultValidator.php  PlanSummary.php
 │   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary

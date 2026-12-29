@@ -34,6 +34,60 @@ function service(\Tests\Support\FakeRunner $runner, ?\Tests\Support\FakeBbsReade
 }
 
 return [
+    'a schedule with unstated units waits for the answer instead of guessing' => static function (): void {
+        $parsed = fixture('parsed.json');
+        $parsed['units'] = [
+            'length' => 'm',
+            'unit' => 'm',
+            'source' => 'magnitude',
+            'ambiguous' => true,
+            'header' => 'Cutting Length',
+            'samples' => [['raw' => '2.45', 'readings' => ['mm' => 2, 'cm' => 24, 'm' => 2450]]],
+        ];
+        $parsed['attention'] = [['code' => 'length_unit_ambiguous', 'kind' => 'unit']];
+        $parsed['columns'] = [
+            'length_mm' => ['column' => 6, 'header' => 'Cutting Length', 'match' => 'exact', 'unit' => 'm'],
+        ];
+
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $reader = new \Tests\Support\FakeBbsReader([], $parsed);
+
+        $thrown = Assert::throws(static fn () => service($runner, $reader)->plan('/x.xlsx', ['stock_len_mm' => 12000]));
+        Assert::same('E2009', $thrown->errorCode);
+        Assert::contains('Choose millimetres, centimetres or metres', $thrown->detail);
+        Assert::same(0, count($runner->calls), 'the engine is not started on a guessed unit');
+
+        // With the answer in hand the same schedule solves.
+        $answered = $parsed;
+        $answered['units'] = ['length' => 'mm', 'unit' => 'mm', 'source' => 'answer', 'ambiguous' => false];
+        $answered['attention'] = [];
+        $run = service($runner, new \Tests\Support\FakeBbsReader([], $answered))->plan('/x.xlsx', [
+            'stock_len_mm' => 12000,
+            'length_unit' => 'mm',
+        ]);
+        Assert::same(23, $run['summary']['bars_needed']);
+    },
+
+    'the sheet and the unit are only passed to the reader when asked for' => static function (): void {
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+
+        service($runner, $reader)->plan('/x.xlsx', ['stock_len_mm' => 12000]);
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::null($call['sheet'], 'no sheet named: the reader chooses');
+        Assert::null($call['unit'], 'no unit named: the reader infers');
+
+        service($runner, $reader)->plan('/x.xlsx', ['stock_len_mm' => 12000, 'sheet_index' => 2, 'length_unit' => 'cm']);
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same(2, $call['sheet']);
+        Assert::same('cm', $call['unit']);
+    },
+
     'the footing schedule becomes 23 bars of 12 m' => static function (): void {
         $runner = new \Tests\Support\FakeRunner([
             new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),

@@ -266,7 +266,7 @@ piece mix — a commercially significant difference that the app should surface
   field; never an empty result.
 * Wall-clock budget exceeded → return the best plan so far, label `FEASIBLE`.
 * Bad input (piece longer than usable stock, zero quantity, empty group) → exit
-  code 2 with a field-specific message that PHP surfaces on the mapping screen.
+  code 2 with a field-specific message that PHP surfaces in the import preview.
 
 ---
 

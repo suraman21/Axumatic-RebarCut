@@ -1830,6 +1830,86 @@ svg {
   font-weight: 560;
 }
 
+/* A field the reader is sure about, one it had to interpret, one to check. */
+.chip--ok {
+  border-color: #c6ebe3;
+  background: var(--success-soft);
+}
+
+.chip--warn {
+  border-color: #f0dcbb;
+  background: var(--warn-soft);
+}
+
+.chip--muted {
+  border-style: dashed;
+  color: var(--muted-2);
+}
+
+.chip .tag {
+  padding: 1px 6px;
+  font-size: 0.66rem;
+}
+
+.tag--plain {
+  color: var(--muted);
+  background: var(--canvas-2);
+  border-color: var(--line);
+}
+
+.banner--ok {
+  border-color: #c6ebe3;
+  background: var(--success-soft);
+}
+
+.banner--ok .banner__icon {
+  color: #0b7d6e;
+}
+
+/* Collapsible detail: the advanced path lives here, closed. */
+.details {
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  padding: 10px 14px;
+}
+
+.details > summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  list-style: none;
+}
+
+.details > summary::before {
+  content: '▸ ';
+  color: var(--muted-2);
+}
+
+.details[open] > summary::before {
+  content: '▾ ';
+}
+
+.details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.details > * + * {
+  margin-top: 10px;
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.plain-list li + li {
+  margin-top: 3px;
+}
+
 /* Manual mapping ----------------------------------------------------------- */
 .mapping {
   display: grid;

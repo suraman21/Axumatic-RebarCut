@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** review `docs/AUDIT-2026-12-29-cutting-plan.md` — it answers the external audit of the Ø16 plan, and decides whether P2-13 (choose between equally short plans) comes before the MariaDB writes
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** import a workbook on your PC through the new automatic preview (upload → confirm → optimise) and tell me which question it asked that it should have answered itself
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -16,7 +16,7 @@ deferred verification task before deployment.
 | Phase | State | Gate to leave it |
 |---|---|---|
 | 0 — local environment | **verified on Windows**: doctor and full test suite pass; Composer downloads remain blocked by network timeouts | `scripts\doctor.ps1`, `scripts\test.ps1`, and `/api/health` pass |
-| 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → preview → mapping form` implemented; only your file has been read) |
+| 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → automatic preview → confirm` implemented, mapping only as "Advanced"; only your file has been read) ([ADR-0018](ADR/0018-automatic-import-first.md)) |
 | 2 — optimiser integration | **built, awaiting your run** | 20 schedules end-to-end locally, zero failed jobs, labels verified (`POST /api/optimisations` implemented; real `proc_open` still unverified here) |
 | 3 — results and exports | **in progress** | results screen, 1-D bar drawings, cutting list, browser printing, CSV, XLSX **and PDF** built |
 | 4 — hardening and release candidate | not started | security pass + deployment runbook written |
@@ -76,7 +76,8 @@ are separate risks and both are documented.
 | **Two masses**: `stock_weight_kg` (bars bought, 303.4 kg) next to `weight_kg` (pieces cut, 284.3 kg), reconciled per diameter in a `MATERIAL MASS` table with the difference named as the offcut and scrap | `app/Job/ResultValidator.php`, `app/Http/SchedulesApi.php`, `app/Spreadsheet/CuttingPlanWorkbook.php::massTable()` |
 | **Workbook redesigned as a report**: ink header banner (brand kicker, title, context line), the answer line first, four KPI figures on one band, named sections with a hairline rule (`THE ORDER`, `BY DIAMETER`, `WHERE THE STEEL GOES`, `COLOUR KEY`, `CHECKED BEFORE IT WAS STORED`), no autofilter, no gridlines, machine labels translated, and a white cut mark on the bar drawing wherever one piece ends so equal pieces can be counted | `app/Spreadsheet/CuttingPlanWorkbook.php`, `docs/ADR/0010-workbook-is-a-report.md`, `tools/render_workbook.py` |
 | **Upload → optimise → plan over HTTP**: 5 routes, JSON envelope `{data}`/`{error}`, file-per-record store (`storage/schedules/{id}/`, `storage/plans/{id}.json`), JSON-only writes with a 256 KiB cap, same-origin check, storage errors as `E4001` + correlation id | `app/Http/{SchedulesApi,Request,RequestException,ApiResponse}.php`, `app/Storage/FileStore.php`, `public/index.php` |
-| **Workspace screens that do the work**: drag-drop upload, detected column mapping as chips, per-row problem tags, manual mapping form, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, CSV export | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
+| **Workspace screens that do the work**: drag-drop upload, **automatic import preview** (worksheets and tables found by the reader, per-field Confirmed / Understood / Check-units chips, the one unit question with its three readings, duplicates listed but kept), manual mapping only as a closed "Advanced" section,
+per-row problem tags, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, CSV export | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
 
 Commits: `711bea9` (engine), `8654393` (documentation system), plus the
 local-development commit.
@@ -92,11 +93,11 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.3.11 | 200 tests / 1 368 assertions, 0 failures |
-| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and generated messy workbooks | 22 tests; 8 rows / 104 pieces / 261 180 mm read from your file |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 237 tests / 1 668 assertions, 0 failures |
+| Schedule reader (`optimizer/bbs.py`) | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 39 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
-| Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.3.11 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 40 tests; reproduces 23 bars of 12 m and refuses 9 mutated results |
-| Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 22 tests | request validation, idempotent store, `preview_error` path, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
+| Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 45 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, and refuses a plan whose unit question is unanswered (`E2009`, engine not started) |
+| Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 24 tests | request validation, idempotent store, `preview_error` path, the upload reading with **no sheet and no unit**, answering the unit question, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
 | **Failure injection — engine unavailable** | **Yes** | `OptimisationServiceTest` + `ApiRequestTest`, with a fake runner replaying each real exit path of `optimizer/cli.py` | missing interpreter → `E3005` (503, `PYTHON_BIN` in the detail); killed child (exit 137) → `E3005` with the exit code; ours deadline → `E3003`; corrupt / truncated / non-object stdout → `E3004`; engine refuses the job (exit 2) → `E3001` with the engine's own sentence. The storage catch-all no longer swallows engine failures as `E4001` |
 | **Export reproducibility** | **Yes** | two separate PHP processes exporting the same stored plan (`tools/export.php --out -` twice, decoded and hashed) and `PlanWorkbookTest` in-process | identical sha256 (`a7071af0…`, 72 540 bytes) from two separate PHP processes, and from `export_check.py`'s own pair of builds; the ZIP uses a fixed DOS timestamp and `docProps/core.xml` now carries the **plan's** `created_at`, not the export clock; `export_check.py` rebuilds and compares by itself |
 | **Cutting patterns** | **Yes** | `PlanWorkbookTest`, `tools/export_check.py` (openpyxl) | 5 distinct runs cover the 23 bars at 12 m, 4 runs cover the 52 at 6 m; multiplicities are asserted to add up to the bar count the cutting sheet draws |
@@ -143,7 +144,7 @@ it. When you do, this table is updated with the date and the command output.
 | P0-05 | Report any failures; agent fixes and adds a regression test | both |
 | P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
 | P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
-| P0-04d | Import your workbook at `/app/uploads`, run 12 m, then open the plan and print it — report what is wrong (numbers *and* layout) | user |
+| P0-04d | Import your workbook at `/app/uploads` — **the new screen should go straight to a preview**; report any question it asks that it should have answered itself, then run 12 m and open the plan | user |
 | P4-07 | Open the PDF on your PC and print it — one page of answer, then the bars (P3-04 marked done from the sandbox) | user |
 | P2-13 | Tie-break among equally short plans (largest smallest offcut, then fewest patterns) | agent |
 | P4-11 | Plan comparison view, on top of `tools/plan_alternatives.py` | agent |
@@ -172,7 +173,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Solve, 9,998 pieces / 1 group | 2.85 s | ≤ 10 s | 30 s |
 | Solve, realistic multi-group 9,998 pieces | 1.96 s | ≤ 3 s | 30 s |
 | Python peak RSS (worst seen) | 112 MB | ≤ 200 MB | 512 MB |
-| PHP unit suite | 225 tests, 1 572 assertions, ~2.7 s (wasm) | < 3 s | 30 s |
+| PHP unit suite | 237 tests, 1 668 assertions, ~2.4 s (wasm) | < 3 s | 30 s |
 | Front-end bundle | 219 kB JS (66 kB gzip) + 34 kB CSS | < 250 kB JS | 500 kB |
 | Excel export (12 m, 23 bars) | 61 kB, opens in 0.1 s with openpyxl | < 2 MB | 10 MB |
 | PDF export (12 m, 23 bars) | 3 pages, 34 792 B, built in 114–221 ms (wasm) | ≤ 200 kB | 10 MB |
@@ -181,7 +182,7 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 | Plan alternatives, Ø16 group | 13 patterns, 10 minimum-bar plans, 66 ms | < 1 s | 5 s |
 | Reading a 2 000-row workbook (XLSX, as a child process) | 437 ms median (393–466; 169 ms parse + ~270 ms interpreter/openpyxl) | ≤ 2 s | 10 s |
 | Reading a 10 000-row workbook (XLSX) | 1 001 ms median | ≤ 5 s | 20 s |
-| Python unit suite | 44 tests, 1.4 s | < 5 s | 30 s |
+| Python unit suite | 58 tests, 3.0 s | < 5 s | 30 s |
 | Optimality claims verified vs exact MIP | 616/616 | 100% | 100% |
 
 ---
@@ -209,6 +210,55 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — automatic import: the reader does the work, the preview asks the question
+
+- Did: **the import redesign the customer asked for** — *"Automatic Excel Import
+  first. Manual Mapping only when necessary."* ([ADR-0018](ADR/0018-automatic-import-first.md)).
+  `POST /api/uploads` now reads the workbook with **no sheet index, no mapping and
+  no unit**; the reader picks the worksheet with the most schedule on it, reads
+  **every table** on it, and normalises units **per column and per cell**
+  (`120 cm`, `2.45 m`, `2450` in one column all become millimetres).
+- Reader (`optimizer/bbs.py`): headings are matched by name **and checked against
+  the values below them**, so "Size / Len / Count" is understood while a title row
+  never becomes a header; a two-row merged heading ("Bar | Cutting" over
+  "Mark | Dia | Length") is read without forward-filling the parent into a column
+  nobody wrote; a single text cell above a table ("FOOTING F2") names its members;
+  a subtotal is skipped instead of ending the table; repeated rows are **reported,
+  never removed**; and bare numbers under 1 000 come back as *ambiguous* rather
+  than guessed.
+- API: the preview carries `columns` (per field: header, `exact`/`prefix`,
+  unit), `fields` (Confirmed / Understood / Check units / Not in the file),
+  `units` (source `header|cell|magnitude|answer|default`, samples with the three
+  readings), `duplicates`, `tables` and `notes`. `summary.open_question` is the
+  one question that blocks: *"Which unit is 2.45 in?"* with `2.45 m = 2 450 mm`
+  beside it. Without an answer the plan is refused with **`E2009`** and the
+  engine is never started. `E2002` now returns the columns it *did* find.
+- Screen: `SchedulePreview.tsx` rewritten — a banner ("Import preview — everything
+  was read" / "…1 item needs attention"), the unit question with the three
+  readings, per-field chips, duplicate lines listed behind a summary, and the
+  eight dropdowns moved into a closed **"Advanced: manual column mapping"**
+  `<details>` that opens itself only for `E2002`. `RunForm` now sends the unit the
+  preview showed, so the plan cannot disagree with the screen.
+- Verified: **237 PHP tests / 1 668 assertions / 0 failures** (wasm 8.4.1), **58
+  Python tests** (15 new: per-value units, ambiguity + answer, duplicates, two
+  tables, subtotal, merged heading, sheet auto-pick, unusual headings, never
+  inventing a column, and a row that differs only in a column we do not read
+  *not* being called a duplicate), `tsc --noEmit`, `npm run build`, `check_frontend.py`,
+  `check_docs.py`. The real workbook still reads as 8 rows / 104 pieces / 261 180 mm
+  with no questions.
+- Also: the duplicate rule was corrected during this session — the first version
+  keyed on the mapped fields only and flagged the customer's own F2 lines (four
+  footings layers that differ in an unread "Mat" column). It now requires every
+  cell to match, and **your file imports with no questions and no notes at all**.
+- Not verified: the screen in a real browser (no browser here; the component was
+  rendered once with `renderToStaticMarkup` to read its copy end to end); `proc_open` and
+  therefore the PHP → Python path end to end on this machine (`tools/pipeline.php`
+  on your PC); the reader on a workbook with two schedules **on different sheets**
+  and nothing else — my multi-sheet fixtures are synthetic.
+- Next: run one real workbook through the new preview on your PC, and send the
+  workbook + a note on what it asked. P0-07 (3–5 more anonymised schedules) is
+  still the gate on calling the detection "≥ 95 % on real files".
 
 ### 2026-12-29 — agent — an external audit answered, and the three defects it exposed
 
