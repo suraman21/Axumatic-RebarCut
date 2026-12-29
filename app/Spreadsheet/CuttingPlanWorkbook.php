@@ -32,7 +32,29 @@ use App\Job\PlanSummary;
  */
 final class CuttingPlanWorkbook
 {
-    /** Resolution of the drawn bar. 48 cells is legible on A4 and on screen. */
+    /*
+     * The bar layout is *drawn*, not painted: one rectangle per cut, sized in
+     * EMU. Cells snap to the column grid, so painting them turns a 2 350 mm
+     * piece and a 2 560 mm offcut into the same block and the picture stops
+     * being a scale. The numbers below reproduce the reference's geometry: a
+     * 64-character column (7 px per character plus 5), 8 px of breathing space
+     * at the left, a 15 px bar in a 25 pt row, and no shape thinner than 8 px.
+     */
+
+    /** Our column is 64 characters wide: 64 × 7 px + 5 px. */
+    private const TRACK_PX = 453;
+    /** The bar starts just inside the cell, at the reference's 8 px. */
+    private const TRACK_PAD_PX = 8;
+    /** A drawn bar is thin on purpose: ink, not a filled row. */
+    private const BAR_PX = 15;
+    /** Where the bar sits in its row. The reference keeps it high, at 5 px. */
+    private const BAR_TOP_PX = 5;
+    /** The narrowest tail that is still visible — a 160 mm scrap is 6 px of steel. */
+    private const MIN_RUN_PX = 8;
+    /** EMU per pixel: 1/96 inch. */
+    private const EMU = 9525;
+
+    /** Resolution of the PDF's cell-drawn bar. 48 cells is legible on A4. */
     public const STRIP_CELLS = 48;
 
     /* The design's colours, named for their job rather than their hue. */
@@ -66,7 +88,10 @@ final class CuttingPlanWorkbook
     /** Hairlines, the mint edge of a card, and the tail of a drawn bar. */
     private const HAIRLINE = '#CADAD2';
     private const ACCENT = '#9BCDB9';
-    private const STRIP_EDGE = '#D6E2DD';
+    /** The track a drawn bar sits on: the layout column's own soft fill. */
+    private const TRACK = '#F0F4F2';
+    /** The box round the track, one step off the hairline so it reads as a field. */
+    private const TRACK_EDGE = '#D9E5E0';
     /** The one typeface pair the whole workbook uses. */
     private const FONT_BODY = StyleBook::FONT;
     private const FONT_DISPLAY = StyleBook::FONT_DISPLAY;
@@ -154,7 +179,10 @@ final class CuttingPlanWorkbook
     /** @return array<string,mixed> a table's column headings */
     private static function headerStyle(): array
     {
-        return ['bold' => true, 'size' => 9, 'color' => self::WHITE, 'fill' => self::BAND, 'align' => 'center', 'wrap' => true] + self::base();
+        // No wrapping: a column heading is one line, and the design keeps the
+        // cell narrow, so `CUT TOTAL (mm)` is clipped rather than stacked into a
+        // two-line header that overflows a 28 pt row.
+        return ['bold' => true, 'size' => 9, 'color' => self::WHITE, 'fill' => self::BAND, 'align' => 'center'] + self::base();
     }
 
     /** @return array<string,mixed> */
@@ -584,16 +612,11 @@ final class CuttingPlanWorkbook
         $trim = (int) ($params['trim_mm'] ?? 20);
         $kerf = (int) ($params['kerf_mm'] ?? 5);
         $lengths = self::lengths($plan);
-        $last = 6 + self::STRIP_CELLS;
+        $last = 7;
 
         $sheet = $book->sheet('Cutting plan', ['rows' => 40, 'cols' => $last]);
-        $widths = [1 => 9, 2 => 40, 3 => 9, 4 => 15, 5 => 16, 6 => 17];
-        for ($cell = 0; $cell < self::STRIP_CELLS; $cell++) {
-            // Forty-eight cells across the width a single 64-character column
-            // would take: the same drawing, fine enough to see a cut mark.
-            $widths[7 + $cell] = 1.35;
-        }
-        $sheet->widths($widths)->printSetup('landscape');
+        $sheet->widths([1 => 9, 2 => 40, 3 => 9, 4 => 15, 5 => 16, 6 => 17, 7 => 64])
+            ->printSetup('landscape');
 
         $totals = self::totals($plan);
 
@@ -616,13 +639,18 @@ final class CuttingPlanWorkbook
                 ))
             ),
             sprintf(
-                'Each strip is one %s mm stock bar. Coloured blocks are individual cuts and match the Summary colour key; '
-                . 'the tail is green for reusable offcut or red for scrap.',
+                'Each bar is drawn to scale in the last column: one block per cut, in the Summary colour key, and a tail '
+                . 'that is green for reusable offcut or red for scrap. Every block carries a white edge, so equal pieces '
+                . 'never merge into one. Scale is proportional to the %s mm stock.',
                 self::thousands($stock)
             )
         );
 
         $row = self::spacer($sheet, 5, $last, 8);
+        // Bars are numbered across the whole sheet, not per diameter: a shape
+        // name has to be unique inside the drawing, and "Bar 1" twice is two
+        // blocks the selection pane cannot tell apart.
+        $drawn = 0;
 
         foreach (self::groups($plan) as $groupsSeen => $group) {
             $diameter = (int) ($group['diameter'] ?? 0);
@@ -653,9 +681,12 @@ final class CuttingPlanWorkbook
             foreach ($headers as $index => $text) {
                 $sheet->cell($row, $index + 1, $text, self::headerStyle());
             }
-            $sheet->cell($row, 7, sprintf('BAR LAYOUT • %s mm STOCK • PROPORTIONAL SCALE', self::thousands($stock)), self::headerStyle());
-            self::fillRow($sheet, $row, 8, $last, self::headerStyle());
-            $sheet->merge($row, 7, $row, $last);
+            $sheet->cell(
+                $row,
+                7,
+                sprintf('BAR LAYOUT • %s mm STOCK • PROPORTIONAL SCALE', self::thousands($stock)),
+                self::headerStyle()
+            );
             $sheet->height($row, 28);
             $row++;
 
@@ -682,16 +713,10 @@ final class CuttingPlanWorkbook
                     ] + $style
                 );
 
-                $cells = self::strip($bar, $stock, $trim, $kerf, $lengths);
-                $lastCell = array_key_last($cells);
-                foreach ($cells as $offset => $cell) {
-                    // A white edge ends every stretch of one colour, so the eye
-                    // can count the pieces in a bar without reading the cut list.
-                    $edge = $offset < $lastCell && $cells[$offset + 1]['piece'] !== $cell['piece'];
-                    $sheet->cell($row, 7 + $offset, '', ['fill' => $cell['colour']] + ($edge ? ['border' => 'right'] : []));
-                }
-                // Close the bar on the right: the strip is the whole stock length.
-                $sheet->cell($row, 7 + $lastCell, '', ['fill' => $cells[$lastCell]['colour'], 'border' => 'right']);
+                // The track: a soft field the full width of the column, so a
+                // short bar still shows how much steel it left on the rack.
+                $sheet->cell($row, 7, '', ['fill' => self::TRACK, 'border' => 'all', 'borderColor' => self::TRACK_EDGE] + $style);
+                self::drawBar($sheet, $row, 7, $stock, self::segments($bar, $stock, $lengths), ++$drawn);
                 $sheet->height($row, 25);
                 $row++;
             }
@@ -703,7 +728,7 @@ final class CuttingPlanWorkbook
             $sheet->cell($row, 4, (int) ($group['useful_mm'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
             $sheet->cell($row, 5, (int) ($group['reusable_offcut_mm'] ?? 0) + (int) ($group['scrap_mm'] ?? 0), ['align' => 'center', 'numFmt' => '#,##0'] + $total);
             $sheet->cell($row, 6, '', $total);
-            self::fillRow($sheet, $row, 7, $last, $total);
+            $sheet->cell($row, 7, '', $total);
             $sheet->height($row, 24);
             $row++;
         }
@@ -1026,6 +1051,11 @@ final class CuttingPlanWorkbook
     /**
      * One stock bar sliced into `STRIP_CELLS` cells: what sits at each position.
      *
+     * The PDF draws with filled rectangles, so it needs a bar cut into a fixed
+     * grid of cells. The workbook does not: it has real drawing shapes, and the
+     * cut lengths are exact there (`segments()`). Both read the same plan, so the
+     * picture agrees even though the mechanisms differ.
+     *
      * @param array<string,mixed> $bar
      * Each cell also carries the segment it belongs to (`piece`): 0 or more for a
      * cut, -1 for end trim, -2 for the remainder, -3 for saw kerf. The cutting
@@ -1086,6 +1116,90 @@ final class CuttingPlanWorkbook
         }
 
         return $cells;
+    }
+
+    /**
+     * One stock bar as the stretches the drawing needs: every cut in order, then
+     * the tail.
+     *
+     * The spans are cut lengths, not steel edges: trim and kerf are real (the
+     * plan costs them) but they are 20 mm and 5 mm, and at this scale a fifth of
+     * a millimetre of ink per cut would make a bar of five pieces unreadable.
+     * The reference draws the same way, so cut total plus remainder lands on the
+     * stock length to the pixel, and every block carries a white outline — which
+     * is what stops four equal pieces from merging into one block.
+     *
+     * @param array<string,mixed> $bar
+     * @param array<int,array{colour:string}> $lengths
+     * @return list<array{start_mm:int,length_mm:int,colour:string,name:string}>
+     */
+    public static function segments(array $bar, int $stock, array $lengths): array
+    {
+        $segments = [];
+        $position = 0;
+        $number = 0;
+
+        foreach ($bar['pieces_mm'] ?? [] as $piece) {
+            $length = (int) $piece;
+            $number++;
+            $segments[] = [
+                'start_mm' => $position,
+                'length_mm' => $length,
+                'colour' => $lengths[$length]['colour'] ?? Palette::TRIM,
+                'name' => sprintf('Cut%d_%dmm', $number, $length),
+            ];
+            $position += $length;
+        }
+
+        $reusable = (bool) ($bar['reusable'] ?? false);
+        $tail = max(0, $stock - min($position, $stock));
+        if ($tail > 0 || $segments === []) {
+            $segments[] = [
+                'start_mm' => min($position, $stock),
+                'length_mm' => $tail,
+                'colour' => $reusable ? Palette::TAIL_REUSABLE : Palette::TAIL_SCRAP,
+                'name' => $reusable ? 'reusable_tail' : 'scrap_tail',
+            ];
+        }
+
+        return $segments;
+    }
+
+    /**
+     * Draw the segments of one bar into column `$col` of `$row`, at a scale of
+     * one stock length = the column's usable width.
+     *
+     * @param list<array{start_mm:int,length_mm:int,colour:string,name:string}> $segments
+     */
+    private static function drawBar(Sheet $sheet, int $row, int $col, int $stock, array $segments, int $bar): void
+    {
+        if ($stock <= 0) {
+            return;
+        }
+
+        $edge = self::TRACK_PAD_PX * self::EMU;
+        $span = (self::TRACK_PX - self::TRACK_PAD_PX) * self::EMU;
+        $top = self::BAR_TOP_PX * self::EMU;
+        $height = self::BAR_PX * self::EMU;
+        $floor = self::MIN_RUN_PX * self::EMU;
+
+        foreach ($segments as $segment) {
+            $from = $edge + (int) round($segment['start_mm'] / $stock * $span);
+            $to = $edge + (int) round(($segment['start_mm'] + $segment['length_mm']) / $stock * $span);
+            // A 160 mm scrap is six pixels of steel and eight of ink. Growing the
+            // run, never the start, keeps every other block honest.
+            $width = max($floor, $to - $from);
+            $sheet->rect(
+                $row,
+                $col,
+                $from,
+                $top,
+                $width,
+                $height,
+                $segment['colour'],
+                sprintf('Bar%d_%s', $bar, $segment['name'])
+            );
+        }
     }
 
     /** @param array<string,mixed> $plan @return list<array<string,mixed>> */

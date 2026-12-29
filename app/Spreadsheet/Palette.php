@@ -32,8 +32,16 @@ final class Palette
     ];
 
     public const TRIM = '#D9DEEA';
+    /** Offcut swatches on a page: pale, because they sit under text. */
     public const REUSABLE = '#B9EBDD';
     public const SCRAP = '#F7C9C9';
+    /**
+     * The tail of a *drawn* bar: solid green or solid red. A 15 px run of pale
+     * ink on the layout track disappears at print size, and the tail is the one
+     * part of the bar that decides whether steel goes back on the rack.
+     */
+    public const TAIL_REUSABLE = '#239B73';
+    public const TAIL_SCRAP = '#E45A52';
     public const HEADER = '#EEF1F8';
     public const BRAND_SOFT = '#EEF1FF';
     public const INK = '#0A1020';

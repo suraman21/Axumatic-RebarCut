@@ -636,15 +636,18 @@ Written by `App\Spreadsheet\CuttingPlanWorkbook` with a dependency-free writer
 (`app/Spreadsheet/Xlsx.php` + `Zip.php`): no PhpSpreadsheet, no `ext-zip`, pure
 PHP, so it works on shared hosting and can be tested without a spreadsheet app.
 
-It is written as a **report**, not as a printed spreadsheet (see
-[ADR-0010](ADR/0010-workbook-is-a-report.md)): a filled header banner, the plain
-answer line first, four KPI figures, then named sections with a hairline rule.
-There is no autofilter and no gridlines.
+It is written as a **designed spreadsheet**, not as a printed report (see
+[ADR-0010](ADR/0010-workbook-is-a-report.md) and
+[ADR-0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md)): a filled
+header banner, the plain answer line first, four KPI figures, then named sections
+with a hairline rule. There is no autofilter, and Excel's gridlines stay on —
+every cell also carries its own hairline box, so a table reads as a table on a
+sheet that still looks like a spreadsheet.
 
 | Sheet | What it is for |
 |---|---|
 | `Summary` | One screen (25 rows): banner, the answer, four figures (bars to buy, utilisation, reusable offcut, **steel bought** in kg), one line with the mass cut, `BARS BY DIAMETER`, `COLOUR KEY`, then three lines of small print — the material balance, the cutting rules, and what has and has not been verified |
-| `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar drawn to scale in 48 painted cells using the same colours as the screen, with a white cut mark wherever one piece ends |
+| `Cutting plan` | One row per stock bar: bar number, the cuts in order, pieces, cut total, remainder, offcut class — and the bar **drawn to scale** in a single 64-character column (`xl/drawings/drawing1.xml`: one anchored rectangle per cut, a green or red tail for the offcut, a white 1.4 px edge round every shape, 8 px of padding and 15 px of height in a 25 pt row) using the same colours as the screen |
 | `Patterns` | One row per distinct way a bar is cut, with how many bars use it (the saw set-ups, not the bars): repeated lengths collapsed as `2350 × 5`, used/left mm, offcut class, and a total that reconciles to the cutting plan's bar count |
 | `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 

@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main` and open the exported workbook beside `Rebar_Cutting_Plan_Styled_Final_v3.xlsx` — the four sheets now carry that design exactly (banner + gauge, mint KPI tiles, brand tiles, ink header bands, zebra rows, solid swatches), except the six deliberate differences listed in ADR-0030. Say what still differs, then send the next messy file: whatever it asks a question about is the next heading wording to teach
+**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main`, export a plan and look at it in Excel itself — the gridlines are back on every sheet, every cell keeps its hairline box, and the bar layout is now drawn (one rectangle per cut in the 64-wide layout column, white edges, green or red tail) instead of painted across 48 cells ([ADR-0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md)). If a bar is still not the reference's, say which bar and what is off — length, colour, or where the tail starts. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -70,7 +70,7 @@ are separate risks and both are documented.
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
 | **HTML delivery**: `/`, `/app`, `/app/{section}` serve the bundle; unbuilt bundle ⇒ readable instruction page, not a blank screen; `no-store` HTML + immutable hashed assets | `app/Http/Html.php`, `public/index.php`, `public/.htaccess` |
-| **1-D bar drawings**: every stock bar drawn left→right to scale — pieces in their cut length's colour, trim/kerf in grey, reusable offcut pale green, scrap pale red — with a colour key, a per-diameter stack of bars, and the same drawing in the workbook | `resources/components/BarLine.tsx`, `resources/lib/layout.ts`, `app/Spreadsheet/CuttingPlanWorkbook::strip()` |
+| **1-D bar drawings**: every stock bar drawn left→right to scale — pieces in their cut length's colour, trim/kerf in grey, reusable offcut pale green, scrap pale red — with a colour key, a per-diameter stack of bars, and the same drawing in the workbook | `resources/components/BarLine.tsx`, `resources/lib/layout.ts`, `app/Spreadsheet/CuttingPlanWorkbook::segments()` (drawn) and `::strip()` (the PDF) |
 | **Excel workbook export**: a dependency-free .xlsx writer (stored zip + inline strings + fills/borders/merges/frozen panes/print setup) and a three-sheet cutting plan; opened with openpyxl to prove a real spreadsheet app reads it | `app/Spreadsheet/*`, `tools/export.php`, `tools/export_check.py`, `GET /api/optimisations/{id}/export.xlsx` |
 | **One-screen Summary** (ADR-0012): the six-section, 51-row Summary became three blocks and three lines of small print (25 rows) — balance, rules and the three verification states kept as *lines*, not tables; the plan screen lost its duplicate legend panel, its five per-diameter chips and its verification panel. The row limit is a test. | `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/components/PlanView.tsx`, `docs/ADR/0012-cut-the-report-back-to-one-screen.md` |
 | **Three verification levels** (ADR-0011): `calculation` checked, `optimisation` proven or best-found, `engineering_input` not checked — carried in the plan payload, shown as a ledger on the Summary sheet and on the plan screen; no single "verified" badge anywhere | `app/Http/SchedulesApi.php::verification()`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/components/PlanView.tsx` |
@@ -215,6 +215,43 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-29 — agent — the bars are drawn, and the grid stays on
+
+- **The operator read the rendered sheet and rejected two things:** it was
+  "full of white", and the bar layout was not the reference's. Both were fair.
+  [ADR-0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md) records why.
+- **The bar layout was the wrong mechanism, not the wrong colours.** The
+  reference's `xl/drawings/drawing1.xml` holds 127 `oneCellAnchor` rectangles —
+  one per cut plus a tail per bar — and our export had 48 filled cells in
+  columns 7–54. Cells snap to the column grid, so a 2 350 mm piece and a
+  2 560 mm offcut drew the same width. The writer now emits drawing parts:
+  `Sheet::rect()` collects shapes, `Sheet::drawingXml()` writes
+  `xl/drawings/drawingN.xml`, `Xlsx` adds the sheet relationship file, the
+  `<drawing r:id>` element and the content-type override. Nothing else in the
+  package changed.
+- **The geometry is the reference's, measured rather than guessed:** one
+  64-character layout column, 8 px padding, the stock across 445 px, 15 px bars
+  sitting 5 px into a 25 pt row, an 8 px floor on a tail, and a 1.4 px white
+  outline round every shape. All 127 shapes match the reference's position and
+  width to within 0.8 %; the tails are solid `#239B73` (reusable) and `#E45A52`
+  (scrap) so a 15 px run still reads.
+- **Gridlines are back on, everywhere.** `Sheet` now defaults to them, so the
+  sheet reads as a spreadsheet with tables on it rather than a white poster. The
+  hairline `#CADAD2` box on every styled cell is unchanged, so rows and columns
+  are still unmistakable.
+- **The 48-cell strip survives only in the PDF** (`strip()`), which draws with
+  rectangles and has no drawing support; the workbook uses `segments()`. Both
+  read the same plan.
+- **Two tools grew eyes:** `tools/export_check.py` now reads the drawing part out
+  of the zip and counts rectangles (openpyxl cannot see them), and
+  `tools/render_workbook.py` paints gridlines and anchored shapes, so the design
+  aid can actually show the design.
+- **Verified:** PHP **274 tests / 2 170 assertions / 0 failures** (wasm 8.4.1) on
+  a harness re-provisioned from scratch; the real export at **137 759 bytes**,
+  `tools/export_check.py` clean (4 sheets, 23 bars drawn as 127 shapes, 104
+  cuts); every sheet rendered to PNG and compared with the reference's own
+  render.
 
 ### 2026-12-29 — agent — the workbook now wears the operator's own design
 

@@ -116,9 +116,14 @@ return [
         );
         Assert::true((int) $matches[1] <= 26, 'the Summary grew to ' . $matches[1] . ' rows; it must stay one screen');
 
-        // No filter arrows and no gridlines.
+        // No filter arrows, but the gridlines stay: this is a workbook, and a
+        // reader looking at a white page cannot tell a table from a margin.
         Assert::false(strpos($summary, '<autoFilter') !== false, 'the summary must not carry an autofilter');
-        Assert::contains('showGridLines="0"', $summary);
+        Assert::contains('<sheetView', $summary);
+        Assert::false(
+            strpos($summary, 'showGridLines="0"') !== false,
+            'gridlines must stay on: the sheet has to read as a spreadsheet'
+        );
     },
 
     'a schedule with no grade is labelled and warned about in the workbook too' => static function (): void {
@@ -158,7 +163,7 @@ return [
             Assert::false(strpos($book['xl/worksheets/sheet' . $index . '.xml'], 'tabSelected') !== false, 'only one tab may be selected');
         }
 
-        // The cutting plan is wide (48 strip cells) so it prints landscape and is
+        // The cutting plan is wide (a 64-character layout column) so it prints landscape and is
         // fitted to one page wide; the two narrow sheets stay portrait.
         Assert::contains('orientation="landscape"', $book['xl/worksheets/sheet2.xml']);
         Assert::contains('orientation="portrait"', $book['xl/worksheets/sheet1.xml']);
@@ -182,13 +187,23 @@ return [
         Assert::contains('reusable', $sheet);
         Assert::contains('scrap', $sheet);
 
-        // The first bar row carries six data cells and then the drawn bar.
+        // The first bar row carries six data cells and then one layout column.
         // Row 8 is the first bar: banner (1-3), note, spacer, group title, header.
-        $strip = 7 + CuttingPlanWorkbook::STRIP_CELLS - 1;
-        $first = '<c r="G8"';
-        $last = '<c r="' . \App\Spreadsheet\Xlsx::column($strip - 1) . '8"';
-        Assert::contains($first, $sheet);
-        Assert::contains($last, $sheet);
+        Assert::contains('<c r="G8"', $sheet);
+        Assert::false(strpos($sheet, '<c r="H8"') !== false, 'the layout is one column, not a row of cells');
+
+        // The layout is a drawing part, not a run of fills: a sheet reaches it
+        // through its own relationship file, and the part declares a rectangle
+        // per cut. Cells snap to the column grid, so painting them would draw a
+        // 2 350 mm piece and a 2 560 mm offcut the same width.
+        Assert::contains('<drawing r:id="rId1"', $sheet);
+        $book = entries(CuttingPlanWorkbook::build(plan('12m')));
+        Assert::true(isset($book['xl/drawings/drawing1.xml']), 'the bar layout needs a drawing part');
+        Assert::contains(
+            'Target="../drawings/drawing1.xml"',
+            $book['xl/worksheets/_rels/sheet2.xml.rels']
+        );
+        Assert::contains('/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"', $book['[Content_Types].xml']);
 
         Assert::contains('<v>9400</v>', $sheet);   // cut total of bar 1
         Assert::contains('<v>2560</v>', $sheet);   // its remainder
@@ -202,24 +217,49 @@ return [
 
     'the drawn bar marks every cut, so equal pieces do not merge into one block' => static function (): void {
         $book = entries(CuttingPlanWorkbook::build(plan('12m')));
-        $sheet = $book['xl/worksheets/sheet2.xml'];
+        $drawing = $book['xl/drawings/drawing1.xml'];
 
-        // A white right edge is the cut mark; it appears in the border table.
-        Assert::same(
-            1,
-            substr_count($book['xl/styles.xml'], '<right style="thin"><color rgb="FFFFFFFF"/>'),
-            'exactly one white right-edge border is defined'
-        );
+        // 104 cuts and one tail per bar (23 bars) = 127 rectangles, all anchored
+        // in column G, each with its own white 1.4 px outline. The outline is the
+        // cut mark: two equal pieces of the same colour stay two pieces.
+        Assert::same(127, substr_count($drawing, '<xdr:oneCellAnchor>'));
+        Assert::same(127, substr_count($drawing, '<xdr:col>6</xdr:col>'), 'every bar sits in column G');
+        Assert::same(127, substr_count($drawing, '<a:ln w="13335">'));
 
-        // Bar 1 is four equal 2350 pieces: without cut marks it would be a solid
-        // block, so its strip must carry three interior marks plus the end.
+        // Bar 1 is four equal 2350 pieces, then a reusable tail: five shapes, and
+        // the tail starts where the fourth cut ends rather than covering it.
         $lengths = [2350 => ['length' => 2350, 'colour' => Palette::piece(0)]];
         $bar = ['pieces_mm' => [2350, 2350, 2350, 2350], 'remainder_mm' => 2560, 'reusable' => true];
-        $cells = CuttingPlanWorkbook::strip($bar, 12000, 20, 5, $lengths);
+        $segments = CuttingPlanWorkbook::segments($bar, 12000, $lengths);
 
-        $pieces = array_column($cells, 'piece');
-        Assert::same(4, count(array_unique(array_filter($pieces, static fn (int $p): bool => $p >= 0))), 'four pieces must stay distinguishable');
-        Assert::contains('>reusable<', $sheet);
+        Assert::same(5, count($segments), 'four cuts and one tail');
+        Assert::same([0, 2350, 4700, 7050, 9400], array_column($segments, 'start_mm'));
+        // The tail is what the track has left — 12 000 less the 9 400 of cuts —
+        // so the picture covers the stock and a reader can see the slack.
+        Assert::same([2350, 2350, 2350, 2350, 2600], array_column($segments, 'length_mm'));
+        Assert::same(Palette::TAIL_REUSABLE, $segments[4]['colour']);
+        Assert::contains('>reusable<', $book['xl/worksheets/sheet2.xml']);
+    },
+
+    'a drawn bar is a proportional scale, not a block chart' => static function (): void {
+        // Half the stock is drawn at half the width, a quarter at a quarter — and
+        // the widths come off the length in millimetres, which is the whole point
+        // of drawing rectangles instead of painting cells.
+        $lengths = [
+            6000 => ['length' => 6000, 'colour' => Palette::piece(0)],
+            3000 => ['length' => 3000, 'colour' => Palette::piece(1)],
+        ];
+        $bar = ['pieces_mm' => [6000, 3000], 'remainder_mm' => 3000, 'reusable' => true];
+        $segments = CuttingPlanWorkbook::segments($bar, 12000, $lengths);
+
+        Assert::same([6000, 3000, 3000], array_column($segments, 'length_mm'));
+        Assert::same([0, 6000, 9000], array_column($segments, 'start_mm'));
+        Assert::same(Palette::TAIL_REUSABLE, $segments[2]['colour']);
+
+        // Scrap and reusable tails are different shapes, because one is steel you
+        // keep and the other is steel you lose.
+        $scrap = CuttingPlanWorkbook::segments(['pieces_mm' => [6000], 'reusable' => false], 12000, $lengths);
+        Assert::same(Palette::TAIL_SCRAP, $scrap[1]['colour']);
     },
 
     'the whole workbook is drawn in the one house style' => static function (): void {
@@ -262,12 +302,20 @@ return [
 
     'the drawn bar uses the plan palette, not arbitrary colours' => static function (): void {
         $book = entries(CuttingPlanWorkbook::build(plan('12m')));
-        $styles = $book['xl/styles.xml'];
 
-        Assert::contains('rgb="FF315FE8"', $styles);   // first cut length
-        Assert::contains('rgb="FF159B83"', $styles);   // third cut length
-        Assert::contains('rgb="FFB9EBDD"', $styles);   // reusable offcut
-        Assert::contains('rgb="FFF7C9C9"', $styles);   // scrap
+        // A cut length is one of four colours, in the key and in the drawing.
+        Assert::contains('rgb="FF315FE8"', $book['xl/styles.xml']);   // first cut length
+        Assert::contains('rgb="FF159B83"', $book['xl/styles.xml']);   // third cut length
+
+        // The tail is solid: 15 px of pale ink on the track is not a signal.
+        $drawing = $book['xl/drawings/drawing1.xml'];
+        Assert::contains('<a:srgbClr val="239B73"/>', $drawing);   // reusable offcut
+        Assert::contains('<a:srgbClr val="E45A52"/>', $drawing);   // scrap
+        Assert::contains('<a:srgbClr val="315FE8"/>', $drawing);   // a cut, same blue as the key
+        Assert::false(
+            strpos($drawing, '<a:srgbClr val="FFFFFF"/><a:solidFill') !== false,
+            'the outline must not be mistaken for a fill'
+        );
     },
 
     'the offcut sheet groups remainders and says what is worth keeping' => static function (): void {
@@ -314,46 +362,40 @@ return [
         Assert::same(0x2821, (int) $header['date'], 'the ZIP date must be the fixed constant');
     },
 
-    'a strip is proportional and keeps the trim, pieces and remainder in order' => static function (): void {
-        $lengths = [
-            6000 => ['length' => 6000, 'colour' => Palette::piece(0)],
-            3000 => ['length' => 3000, 'colour' => Palette::piece(1)],
-        ];
-        $bar = ['pieces_mm' => [6000, 3000], 'remainder_mm' => 2975, 'reusable' => true];
+    'the bar spans the stock exactly, from the first cut to the end of the tail' => static function (): void {
+        // Every bar is drawn across one 12 000 mm track: the segments start at 0
+        // and the last one ends on the stock length, so the picture cannot lie
+        // about how much steel is left.
+        foreach (plan('12m')['groups'] as $group) {
+            foreach ($group['bars'] ?? [] as $bar) {
+                $cuts = array_sum(array_map('intval', $bar['pieces_mm']));
+                $segments = CuttingPlanWorkbook::segments($bar, 12000, []);
 
-        $cells = CuttingPlanWorkbook::strip($bar, 12000, 20, 5, $lengths);
-
-        Assert::same(CuttingPlanWorkbook::STRIP_CELLS, count($cells));
-        $colours = array_column($cells, 'colour');
-        $counts = array_count_values($colours);
-
-        // 6000/12000 = half the bar, 3000/12000 = a quarter, and the rest is the
-        // reusable offcut. Trim and kerf are 25 mm together — below one cell.
-        Assert::same(24, $counts[Palette::piece(0)] ?? 0);
-        Assert::same(12, $counts[Palette::piece(1)] ?? 0);
-        Assert::same(12, $counts[Palette::REUSABLE] ?? 0);
+                Assert::same(0, $segments[0]['start_mm']);
+                Assert::same(
+                    12000,
+                    $segments[count($segments) - 1]['start_mm'] + $segments[count($segments) - 1]['length_mm'],
+                    'the bar must end on the stock length'
+                );
+                Assert::same($cuts, array_sum(array_column(array_slice($segments, 0, -1), 'length_mm')), 'the cuts are drawn at their own lengths');
+            }
+        }
     },
 
-    'scrap is drawn differently from a reusable offcut' => static function (): void {
-        $lengths = [6000 => ['length' => 6000, 'colour' => Palette::piece(0)]];
-        $bar = ['pieces_mm' => [6000], 'remainder_mm' => 5975, 'reusable' => false];
-
-        $cells = CuttingPlanWorkbook::strip($bar, 12000, 20, 5, $lengths);
-        $counts = array_count_values(array_column($cells, 'colour'));
-
-        Assert::same(24, $counts[Palette::piece(0)] ?? 0);
-        Assert::same(24, $counts[Palette::SCRAP] ?? 0);
-    },
-
-    'a bar that fills the stock leaves no remainder in the drawing' => static function (): void {
+    'a sliver of scrap is still drawn, and drawn as scrap' => static function (): void {
+        // Two 5 990 pieces leave 20 mm. Twenty millimetres is under a pixel at
+        // this scale, so the drawing gives it the eight-pixel floor rather than
+        // pretending the bar ended clean: an eighth of a bar that looks full
+        // would make the utilisation figure look wrong.
         $lengths = [5990 => ['length' => 5990, 'colour' => Palette::piece(0)]];
-        $bar = ['pieces_mm' => [5990, 5990], 'remainder_mm' => 0, 'reusable' => false];
+        $bar = ['pieces_mm' => [5990, 5990], 'remainder_mm' => 20, 'reusable' => false];
 
-        $cells = CuttingPlanWorkbook::strip($bar, 12000, 20, 5, $lengths);
-        $colours = array_column($cells, 'colour');
+        $segments = CuttingPlanWorkbook::segments($bar, 12000, $lengths);
 
-        Assert::false(in_array(Palette::SCRAP, $colours, true), 'no scrap cell when nothing is left over');
-        Assert::false(in_array(Palette::REUSABLE, $colours, true), 'no offcut cell when nothing is left over');
-        Assert::true(in_array(Palette::piece(0), $colours, true), 'the pieces must still be drawn');
+        Assert::same(3, count($segments));
+        Assert::same(20, $segments[2]['length_mm']);
+        Assert::same(Palette::TAIL_SCRAP, $segments[2]['colour']);
+        Assert::same('scrap_tail', $segments[2]['name']);
+        Assert::same(11980, $segments[2]['start_mm']);
     },
 ];

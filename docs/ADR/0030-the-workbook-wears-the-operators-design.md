@@ -57,6 +57,13 @@ Two supporting changes made the design expressible:
   the PDF, which is the invariant that made the palette a shared constant in the
   first place.
 
+> **Superseded in part by [ADR-0031](0031-the-bars-are-drawn-and-the-grid-stays-on.md).**
+> Two of the differences below were rejected by the operator when they saw the
+> rendered sheet: **gridlines stay off** (difference 1) is reversed — the sheet
+> is a spreadsheet first — and the bars are no longer a stacked run of cells at
+> all but **drawn rectangles** in column G, one per cut. Everything else here
+> still stands.
+
 ### The stacked bar, retired
 
 ADR-0029 drew *where the steel goes* as nine filled cells. This design has no
@@ -69,8 +76,10 @@ honest: the 20-character `████…░ 96.8%` in every table row.
 
 ### Deliberate differences from the file
 
-1. **Gridlines stay off.** The file leaves Excel's gridlines on; the product's
-   export has never shown them, and hairline boxes already draw the grid.
+1. ~~**Gridlines stay off.**~~ **Reversed** by
+   [ADR-0031](0031-the-bars-are-drawn-and-the-grid-stays-on.md): an operator who
+   opens a white page cannot tell a table from a margin, so the gridlines stay
+   on and the hairline boxes sit on top of them.
 2. **Two 9 pt spacers became one 18 pt spacer.** Same gap in pixels, one row
    fewer, so the Summary stays inside its 26-row budget.
 3. **The gauge is right-aligned** in the title band (the file leaves it
@@ -93,6 +102,9 @@ honest: the 20-character `████…░ 96.8%` in every table row.
   colour-key line), so a future refactor cannot quietly drop it.
 * The PDF and the app screens keep their own look. They were out of scope by
   instruction; the piece colours are now shared, so the strips still match.
+* The bar layout described here as a stacked strip did not survive contact with
+  the operator: see [ADR-0031](0031-the-bars-are-drawn-and-the-grid-stays-on.md)
+  for the drawn version and the geometry it is built from.
 
 ## Evidence
 
