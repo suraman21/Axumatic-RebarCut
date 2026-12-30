@@ -30,6 +30,8 @@ final class ScheduleRow
         public readonly string $notes,
         public readonly array $raw,
         public readonly array $problems,
+        public readonly int $sheetIndex = 0,
+        public readonly string $sheetName = '',
     ) {
     }
 
@@ -62,6 +64,9 @@ final class ScheduleRow
         if ($this->diameterMm !== null) {
             $bits[] = 'Ø' . $this->diameterMm;
         }
+        if ($this->sheetName !== '') {
+            $bits[] = 'sheet “' . $this->sheetName . '”';
+        }
         $bits[] = 'row ' . $this->sourceRow;
         return implode(' ', $bits);
     }
@@ -70,6 +75,11 @@ final class ScheduleRow
     public function toArray(): array
     {
         return [
+            'sheet_index' => $this->sheetIndex,
+            'sheet_name' => $this->sheetName,
+            // ``sheet`` is kept as a convenient alias for the skipped-row and
+            // totals payloads, which already use that name.
+            'sheet' => $this->sheetName,
             'source_row' => $this->sourceRow,
             'bar_mark' => $this->barMark,
             'member_ref' => $this->memberRef,

@@ -175,9 +175,25 @@ export type SheetInfo = {
   sample_rows: string[][];
 };
 
-export type PreviewProblem = { field: string; code: string; value: string; message: string };
+export type PreviewProblem = {
+  field: string;
+  code: string;
+  value: string;
+  message: string;
+  /** Which stage rejected the value; both stages remain visible to the operator. */
+  source?: 'reader' | 'validator';
+  cause?: string;
+  remedy?: string;
+  source_row?: number;
+  sheet_index?: number;
+  sheet_name?: string;
+};
 
 export type PreviewRow = {
+  sheet_index?: number;
+  sheet_name?: string;
+  /** Alias used by skipped-row and totals payloads. */
+  sheet?: string;
   source_row: number;
   bar_mark: string;
   member_ref: string;
@@ -235,6 +251,8 @@ export type SkippedRow = {
 
 /** A table on the sheet the reader could not read on its own headings. */
 export type IncompleteTable = {
+  sheet_index?: number;
+  sheet_name?: string;
   header_row: number;
   missing: string[];
   inferred: string[];
@@ -321,7 +339,20 @@ export type DuplicateGroup = {
 };
 
 export type Preview = {
-  sheet: { index: number; name: string; auto_selected?: boolean; sheets_scanned?: number };
+  sheet: {
+    index: number;
+    name: string;
+    auto_selected?: boolean;
+    sheets_scanned?: number;
+    sheets?: Array<{
+      index: number;
+      name: string;
+      tables?: number;
+      tables_read?: number;
+      rows?: number;
+      selected?: boolean;
+    }>;
+  };
   header: SheetHeader;
   units: UnitReading;
   columns?: Record<
@@ -359,6 +390,8 @@ export type Preview = {
     agree: boolean | null;
     checked: number;
     figures: {
+      sheet_index?: number;
+      sheet?: string;
       source_row: number;
       label: string;
       value: number | null;
@@ -366,6 +399,11 @@ export type Preview = {
       diameter_mm: number | null;
       state: 'agree' | 'disagree' | 'unchecked';
       unit: string;
+      expected_pieces?: number;
+      expected_length_mm?: number;
+      /** `block` for a subtotal, `sheet` for a worksheet/grand total. */
+      scope?: 'block' | 'sheet' | string;
+      table_header_row?: number | null;
     }[];
     mismatches: unknown[];
   };
@@ -525,7 +563,17 @@ export type PlanSummaryView = {
      * (a block that was never read) — never a question, always a warning.
      */
     totals_agree?: boolean | null;
-    totals_expected?: { label: string; value: number; read: number; source_row: number } | null;
+    totals_expected?: {
+      label: string;
+      value: number;
+      read: number;
+      source_row: number;
+      sheet_index?: number;
+      sheet?: string;
+      scope?: string;
+      expected_pieces?: number;
+      expected_length_mm?: number;
+    } | null;
   };
   /**
    * Three levels, deliberately kept apart: arithmetic can be perfect while the
@@ -548,7 +596,8 @@ export type PlanDetail = PlanSummaryView & {
 
 export type RunRequest = {
   upload_id: string;
-  sheet_index: number;
+  /** Omit for automatic, workbook-wide import; set only for a chosen sheet. */
+  sheet_index?: number | null;
   mapping?: Record<string, number>;
   default_grade?: string;
   length_unit?: 'mm' | 'cm' | 'm';

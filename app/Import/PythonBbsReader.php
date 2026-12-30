@@ -134,6 +134,8 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $cleanRows[] = [
+                'sheet_index' => (int) ($row['sheet_index'] ?? 0),
+                'sheet_name' => self::text($row['sheet_name'] ?? $row['sheet'] ?? '', 80),
                 'source_row' => (int) ($row['source_row'] ?? 0),
                 'bar_mark' => self::text($row['bar_mark'] ?? '', 64),
                 'member_ref' => self::text($row['member_ref'] ?? '', 120),
@@ -225,6 +227,8 @@ final class PythonBbsReader implements BbsReader
                 ? (string) $figure['state']
                 : 'unchecked';
             $figures[] = [
+                'sheet_index' => (int) ($figure['sheet_index'] ?? 0),
+                'sheet' => self::text($figure['sheet'] ?? '', 80),
                 'source_row' => (int) ($figure['source_row'] ?? 0),
                 'label' => self::text($figure['label'] ?? '', 60),
                 'value' => is_numeric($figure['value'] ?? null) ? (float) $figure['value'] : null,
@@ -232,7 +236,16 @@ final class PythonBbsReader implements BbsReader
                 'state' => $state,
                 'unit' => self::text($figure['unit'] ?? '', 12),
                 'read' => is_numeric($figure['read'] ?? null) ? (float) $figure['read'] : null,
-                'expected_pieces' => (int) ($figure['expected_pieces'] ?? 0),
+                'expected_pieces' => is_numeric($figure['expected_pieces'] ?? null)
+                    ? (int) $figure['expected_pieces']
+                    : 0,
+                'expected_length_mm' => is_numeric($figure['expected_length_mm'] ?? null)
+                    ? (int) $figure['expected_length_mm']
+                    : 0,
+                'scope' => self::text($figure['scope'] ?? 'sheet', 16),
+                'table_header_row' => is_int($figure['table_header_row'] ?? null)
+                    ? $figure['table_header_row']
+                    : null,
             ];
         }
         return [
@@ -438,6 +451,7 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $tables[] = [
+                'sheet_index' => (int) ($table['sheet_index'] ?? 0),
                 'sheet_name' => self::text($table['sheet_name'] ?? '', 80),
                 'header_row' => (int) ($table['header_row'] ?? 0),
                 'missing' => array_values(array_filter(array_map(
@@ -550,7 +564,7 @@ final class PythonBbsReader implements BbsReader
             if (isset($item['suggested']) && (is_string($item['suggested']) || is_int($item['suggested']))) {
                 $clean['suggested'] = self::text((string) $item['suggested'], 8);
             }
-            foreach (['rows', 'pieces', 'column', 'table_row', 'checked'] as $key) {
+            foreach (['rows', 'pieces', 'column', 'table_row', 'checked', 'flagged_rows', 'unread_blocks'] as $key) {
                 if (isset($item[$key]) && is_numeric($item[$key])) {
                     $clean[$key] = (int) $item[$key];
                 }
@@ -624,6 +638,8 @@ final class PythonBbsReader implements BbsReader
                 ? (string) $figure['state']
                 : 'unchecked';
             $figures[] = [
+                'sheet_index' => (int) ($figure['sheet_index'] ?? 0),
+                'sheet' => self::text($figure['sheet'] ?? '', 80),
                 'source_row' => (int) ($figure['source_row'] ?? 0),
                 'label' => self::text($figure['label'] ?? '', 60),
                 'value' => is_numeric($figure['value'] ?? null) ? (float) $figure['value'] : null,
@@ -631,6 +647,16 @@ final class PythonBbsReader implements BbsReader
                 'diameter_mm' => self::intOrNull($figure['diameter_mm'] ?? null),
                 'state' => $state,
                 'unit' => self::text($figure['unit'] ?? '', 12),
+                'expected_pieces' => is_numeric($figure['expected_pieces'] ?? null)
+                    ? (int) $figure['expected_pieces']
+                    : 0,
+                'expected_length_mm' => is_numeric($figure['expected_length_mm'] ?? null)
+                    ? (int) $figure['expected_length_mm']
+                    : 0,
+                'scope' => self::text($figure['scope'] ?? 'sheet', 16),
+                'table_header_row' => is_int($figure['table_header_row'] ?? null)
+                    ? $figure['table_header_row']
+                    : null,
             ];
         }
         return $figures;
@@ -871,6 +897,12 @@ final class PythonBbsReader implements BbsReader
                 continue;
             }
             $problems[] = [
+                'source_row' => (int) ($problem['source_row'] ?? 0),
+                'sheet_index' => (int) ($problem['sheet_index'] ?? 0),
+                'sheet_name' => self::text($problem['sheet_name'] ?? $problem['sheet'] ?? '', 80),
+                'source' => in_array($problem['source'] ?? 'reader', ['reader', 'validator'], true)
+                    ? (string) ($problem['source'] ?? 'reader')
+                    : 'reader',
                 'field' => self::text($problem['field'] ?? '', 32),
                 'code' => self::text($problem['code'] ?? '', 40),
                 'value' => self::text($problem['value'] ?? '', 80),

@@ -514,6 +514,123 @@ def _cell_text(row: Sequence[Any]) -> list[str]:
     return [_normalise_header(c) for c in row]
 
 
+# Spreadsheet cells are often text even when they contain measurements.  A
+# row such as ``SR-002-C | Ø16 | 5165mm | 142 pcs`` therefore looks like a
+# row of words to a naive "is this numeric?" test.  These deliberately small
+# recognisers are used only to keep data rows out of header detection; they do
+# not decide the final mapping.
+_DIAMETER_CELL = re.compile(
+    r"^\s*(?:(?:ø|φ|dia\.?|ds\.?|d|t|y)\s*[-– ]?)?\s*\d{1,3}\s*(?:mm)?\s*$",
+    re.IGNORECASE,
+)
+_QUANTITY_CELL = re.compile(
+    r"^\s*[-+]?\d[\d\s,]*(?:\.\d+)?\s*"
+    r"(?:pcs?\.?|pieces?|nos?\.?|no\.?|nrs?\.?|each|ea\.?|units?|bars?|qty)?\s*$",
+    re.IGNORECASE,
+)
+_BAR_MARK_CELL = re.compile(
+    r"^(?:[A-Za-z][A-Za-z0-9]*(?:[-_/][A-Za-z0-9]+)+|[A-Za-z]+\d+)$"
+)
+
+
+def _is_diameter_cell(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return bool(_DIAMETER_CELL.fullmatch(_clean(value)))
+
+
+def _is_length_cell(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    _mm, problem = to_int_mm(value)
+    return problem not in ("empty", "not_a_number")
+
+
+def _is_quantity_cell(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return bool(_QUANTITY_CELL.fullmatch(_clean(value)))
+
+
+def _is_bar_mark_cell(value: Any) -> bool:
+    return bool(_BAR_MARK_CELL.fullmatch(_clean(value)))
+
+
+def _looks_like_bar_row(row: Sequence[Any]) -> bool:
+    """Would this row be read as a bar rather than as column names?
+
+    Spreadsheet cells are often text even when they contain measurements.  The
+    guard deliberately requires measurement evidence, rather than treating any
+    row with two numbers as a bar: ``150 c/c`` is spacing, not a diameter, and
+    must remain available to the existing contradicted-heading question.
+    """
+    shapes: set[str] = set()
+    has_mark = False
+    numeric_count = 0
+    explicit_diameter = False
+    bare_diameter = False
+    explicit_measurement = False
+    for value in row:
+        text = _clean(value)
+        if not text:
+            continue
+        if _looks_numeric(value):
+            numeric_count += 1
+        if _is_diameter_cell(value):
+            shapes.add("diameter_mm")
+            diameter, _ = to_diameter(value)
+            if diameter is not None and 6 <= diameter <= 40:
+                if isinstance(value, str) and re.match(
+                    r"^\s*(?:ø|φ|dia\.?|ds\.?|d|t|y)\s*[-– ]?\s*\d|^\s*\d{1,3}\s*mm\s*$",
+                    value,
+                    re.IGNORECASE,
+                ):
+                    explicit_diameter = True
+        if _is_length_cell(value):
+            shapes.add("length_mm")
+        if _is_quantity_cell(value):
+            shapes.add("quantity")
+        if _is_bar_mark_cell(value):
+            has_mark = True
+        if isinstance(value, str) and re.search(
+            r"(?:mm|cm|m|pcs?\.?|pieces?|nos?\.?|no\.?|nrs?\.?|each|ea\.?)\s*$",
+            text,
+            re.IGNORECASE,
+        ):
+            explicit_measurement = True
+
+    # A bare diameter is only useful as evidence when the row has at least
+    # three numeric cells; otherwise a quantity such as 8 could be mistaken for
+    # the diameter in a spacing row.
+    if numeric_count >= 3:
+        for value in row:
+            if _is_diameter_cell(value):
+                diameter, _ = to_diameter(value)
+                if diameter is not None and 6 <= diameter <= 40:
+                    bare_diameter = True
+                    break
+
+    if len(shapes) == 3 and (
+        explicit_diameter or bare_diameter or (has_mark and explicit_measurement)
+    ):
+        return True
+    if has_mark and len(shapes) >= 2 and (
+        explicit_diameter or bare_diameter or explicit_measurement
+    ):
+        return True
+    return bool(
+        (explicit_diameter or bare_diameter)
+        and len(shapes) >= 2
+        and explicit_measurement
+    )
+
+
 def _mostly_text(row: Sequence[Any]) -> bool:
     cells = [_clean(c) for c in row]
     filled = [c for c in cells if c]
@@ -989,6 +1106,7 @@ def _header_variants(
         )
         child_ok = (
             _mostly_text(second)
+            and not _looks_like_bar_row(second)
             and any(_clean(c) for c in second)
             and all(len(_clean(c)) <= 40 for c in second if _clean(c))
         )
@@ -1037,6 +1155,11 @@ def _proposal_at(
     rows: Sequence[Sequence[Any]], index: int
 ) -> HeaderProposal | None:
     """Build the best header proposal starting at exactly row ``index``."""
+    # Do this before considering a two-row glued heading: otherwise a data row
+    # can become the parent of the next data row and invent a header from its
+    # values (``5165mm`` and ``142 pcs`` in particular).
+    if _looks_like_bar_row(rows[index]):
+        return None
     best: HeaderProposal | None = None
     for header_rows, cells, labels, glued in _header_variants(rows, index):
         start = header_rows[-1] + 1
@@ -1271,6 +1394,11 @@ def table_bounds(rows: Sequence[Sequence[Any]], proposal: HeaderProposal) -> tup
             if _heading_below(rows, index + 1):
                 break
             continue
+        if not _carries_bar(row, proposal.columns):
+            # A trailing heading, note, or grand-total block is not data for the
+            # table above it.  In particular, a repeated heading followed only
+            # by a grand total must not become an empty table of its own.
+            continue
         if _mostly_text(row) and index > start:
             later = _proposal_at(rows, index)
             if later is not None and len(later.columns) >= 2:
@@ -1472,6 +1600,7 @@ class ParsedRow:
 def _problem(row: int, field_name: str, code: str, value: Any) -> dict[str, Any]:
     return {
         "source_row": row,
+        "source": "reader",
         "field": field_name,
         "code": code,
         "value": None if value is None else str(value)[:80],
@@ -1650,7 +1779,10 @@ def parse_rows(
             ("quantity", qty_problem),
         ):
             if problem:
-                problems.append(_problem(source_row, field_name, problem, cell(field_name)))
+                entry = _problem(source_row, field_name, problem, cell(field_name))
+                entry["sheet_index"] = int((sheet or {}).get("index", 0))
+                entry["sheet_name"] = str((sheet or {}).get("name", ""))
+                problems.append(entry)
 
         grade = _clean(cell("grade")) or default_grade
 
@@ -2194,7 +2326,18 @@ def parse_file(
     columns: dict[str, int] = {}
     missing: list[str] = []
     if readable:
-        primary = max(readable, key=lambda table: (table.score, table_sheet[id(table)]["index"] == selected))
+        # The leading header belongs to the sheet selected for the workbook
+        # preview.  Another sheet may have a higher-scoring isolated table, but
+        # its column labels must not be displayed as labels for this sheet.
+        primary = max(
+            readable,
+            key=lambda table: (
+                table_sheet[id(table)]["index"] == selected,
+                table.score,
+            ),
+        )
+        primary_source = table_sheet[id(primary)]
+        selected = int(primary_source["index"])
         columns = resolved[id(primary)]
         # One chip per field, and the chip never hides a guess: when one table
         # reads a field from its values and another has a real heading, the weaker
@@ -2234,7 +2377,20 @@ def parse_file(
         length_unit,
         answered=unit_answered,
     )
-
+    # Units are a property of a table, not of the workbook.  In particular an
+    # Annex sheet may use metres while the register uses millimetres; reusing the
+    # primary table's unit for every sheet turns an ordinary 10070 mm value into
+    # a meaningless 10,070,000 mm value.
+    table_units: dict[int, dict[str, Any]] = {}
+    for table in readable:
+        source = table_sheet[id(table)]
+        table_units[id(table)] = infer_length_unit(
+            source["rows"],
+            table,
+            resolved[id(table)],
+            length_unit,
+            answered=unit_answered,
+        )
     if missing:
         found = {
             field_name: {
@@ -2250,6 +2406,13 @@ def parse_file(
             # columns it did recognise instead of a dead end
         ).with_detail({"missing": missing, "found": found, "header": primary.as_dict()})
 
+    units = table_units.get(id(primary)) or infer_length_unit(
+        primary_source["rows"],
+        primary,
+        columns or resolved[id(primary)],
+        length_unit,
+        answered=unit_answered,
+    )
     parsed: list[ParsedRow] = []
     skipped: list[dict[str, Any]] = []
     for source in sources:
@@ -2263,7 +2426,7 @@ def parse_file(
                     source_rows,
                     table,
                     default_grade=default_grade,
-                    length_unit=units["unit"],
+                    length_unit=table_units[id(table)]["unit"],
                     mapping_override=mapping_override,
                     sheet=source,
                 )
@@ -2282,10 +2445,13 @@ def parse_file(
         )
         # One line per spreadsheet row: a note that also matched a footer label is
         # arithmetic, and arithmetic is what the summary list is for.
-        seen_rows: set[int] = set()
+        seen_rows: set[tuple[int, int]] = set()
         unique: list[dict[str, Any]] = []
         for entry in skipped:
-            key = int(entry["source_row"])
+            # Source row numbers are only unique within one worksheet.  Without
+            # the sheet index, row 84 on the Annex can hide a different note on
+            # another sheet (or vice versa).
+            key = (int(entry.get("sheet_index", 0)), int(entry["source_row"]))
             if key in seen_rows:
                 continue
             seen_rows.add(key)
@@ -2318,7 +2484,16 @@ def parse_file(
 
     # The sheet's own arithmetic, taken as a checksum on the import.
     summary_rows = [entry for entry in skipped if entry.get("reason") == "summary"]
-    totals = reconcile_totals(parsed, summary_rows)
+    total_tables = [
+        {
+            "sheet_index": int(table_sheet[id(table)]["index"]),
+            "header_row": table.row_index + 1,
+            "first_data_row": table.first_data_row + 1,
+            "last_data_row": table.last_data_row + 1,
+        }
+        for table in readable
+    ]
+    totals = reconcile_totals(parsed, summary_rows, tables=total_tables)
     if repeats:
         totals = {
             **totals,
@@ -2488,30 +2663,74 @@ def _diameter_in_text(text: str) -> int | None:
 
 
 def reconcile_totals(
-    rows: Sequence[ParsedRow], summaries: Sequence[dict[str, Any]]
+    rows: Sequence[ParsedRow],
+    summaries: Sequence[dict[str, Any]],
+    tables: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Check what was read against what the sheet says it adds up to.
+    """Check each printed total against the rows in its own scope.
 
-    Every schedule prints its own arithmetic: ``SUB TOTAL Ø12 … 76``,
-    ``GRAND TOTAL … 104``. Those numbers are a checksum on the import that costs
-    nothing to take — and the one signal that catches the failure no per-row check
-    can: *rows that never became rows at all* (a block the reader did not see, a
-    section pasted below the last table, a second worksheet nobody opened).
+    A subtotal belongs to the block above it; a grand total belongs to its
+    worksheet.  Comparing either with the whole workbook creates warnings for a
+    perfectly good import when a workbook contains several sheets or blocks.
+    ``tables`` is optional for compatibility with callers that only have parsed
+    rows and summary entries; the parser supplies the table boundaries so block
+    scopes are precise.
 
-    The check is deliberately timid. A figure only counts as evidence when it
-    agrees with a sum that could be it — pieces, metres or millimetres — or when
-    it is plainly a count. A weight ("284.3 kg"), an area or a price is reported
-    as unchecked, never as a mistake: sheet arithmetic is often stale, and crying
-    wolf about it would teach the operator to ignore the one warning that matters.
+    A figure only counts as evidence when it agrees with a sum that could be it
+    — pieces, metres or millimetres — or when it is plainly a count.  A weight,
+    an area or a price remains unchecked rather than becoming a false warning.
     """
     pieces = sum(row.quantity or 0 for row in rows if not row.problems)
-    pieces_all = sum(row.quantity or 0 for row in rows)
     length_mm = sum((row.length_mm or 0) * (row.quantity or 0) for row in rows if not row.problems)
-    per_diameter: dict[int, int] = {}
-    for row in rows:
-        if row.problems or not row.diameter_mm:
-            continue
-        per_diameter[row.diameter_mm] = per_diameter.get(row.diameter_mm, 0) + (row.quantity or 0)
+
+    table_scopes: list[dict[str, Any]] = []
+    for table in tables or []:
+        table_scopes.append(
+            {
+                "sheet_index": int(table.get("sheet_index", 0)),
+                "header_row": int(table.get("header_row", 0)),
+                "first_data_row": int(table.get("first_data_row", 0)),
+                "last_data_row": int(table.get("last_data_row", 0)),
+            }
+        )
+
+    def is_grand(summary: dict[str, Any]) -> bool:
+        label = str(summary.get("label") or "")
+        return bool(re.search(r"\bgrand\s+total\b", label, re.IGNORECASE))
+
+    def is_grouped_diameter_summary(
+        summary: dict[str, Any], sheet_index: int, source_row: int, diameter: int | None
+    ) -> bool:
+        """Are consecutive diameter subtotals a sheet-level summary group?
+
+        Some schedules print Ø12 and Ø16 subtotals on adjacent lines after all
+        of their tables.  A table header between two subtotal rows, on the other
+        hand, means they belong to different blocks.  Only the former case needs
+        the wider sheet scope.
+        """
+        if diameter is None or is_grand(summary):
+            return False
+        for other in summaries:
+            if other is summary or is_grand(other):
+                continue
+            other_row = int(other.get("source_row", 0))
+            other_sheet = int(other.get("sheet_index", 0))
+            if other_sheet != sheet_index or other_row <= source_row:
+                continue
+            other_text = str(other.get("text") or other.get("label") or "")
+            other_diameter = _diameter_in_text(other_text)
+            if other_diameter == diameter:
+                continue
+            # A repeated heading between the two lines makes them independent
+            # block subtotals, not a sheet-level diameter summary.
+            between_headers = [
+                table for table in table_scopes
+                if table["sheet_index"] == sheet_index
+                and source_row < table["header_row"] < other_row
+            ]
+            if not between_headers:
+                return True
+        return False
 
     figures: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
@@ -2519,20 +2738,84 @@ def reconcile_totals(
         value = summary.get("value")
         if value is None:
             continue
+        sheet_index = int(summary.get("sheet_index", 0))
+        source_row = int(summary.get("source_row", 0))
         text = str(summary.get("text") or summary.get("label") or "")
+        label = str(summary.get("label") or "")
         diameter = _diameter_in_text(text)
+        sheet_rows = [row for row in rows if row.sheet_index == sheet_index]
+        scoped_rows = sheet_rows
+        scope = "sheet"
+        table_header_row: int | None = None
+
+        if not is_grand(summary):
+            candidates = [
+                table for table in table_scopes
+                if table["sheet_index"] == sheet_index and table["header_row"] < source_row
+            ]
+            if candidates:
+                current = max(candidates, key=lambda table: table["header_row"])
+                sheet_tables = [
+                    table for table in table_scopes if table["sheet_index"] == sheet_index
+                ]
+                grouped = is_grouped_diameter_summary(
+                    summary, sheet_index, source_row, diameter
+                )
+                plain_total = bool(re.search(r"\btotal\b", label, re.IGNORECASE)) and not bool(
+                    re.search(r"\bsub[\s\-–./]*total\b", label, re.IGNORECASE)
+                )
+                is_last_table = current["header_row"] == max(
+                    table["header_row"] for table in sheet_tables
+                )
+                if plain_total and is_last_table and source_row > current["last_data_row"]:
+                    # A plain TOTAL after the last table is the worksheet total;
+                    # SUB TOTAL remains a block subtotal.
+                    scoped_rows = sheet_rows
+                    scope = "sheet"
+                elif grouped and len(sheet_tables) > 1:
+                    # Adjacent diameter totals after all tables are a summary of
+                    # the whole sheet, not a subtotal for just the last table.
+                    scoped_rows = sheet_rows
+                    scope = "sheet"
+                else:
+                    # Do not include rows below a subtotal when a table happens
+                    # to continue after it.  The summary row itself is excluded.
+                    scoped_rows = [
+                        row for row in sheet_rows
+                        if current["first_data_row"] <= row.source_row < source_row
+                    ]
+                    scope = "block"
+                    table_header_row = current["header_row"]
+
+        valid_rows = [row for row in scoped_rows if not row.problems]
+        scoped_pieces = sum(row.quantity or 0 for row in valid_rows)
+        scoped_pieces_all = sum(row.quantity or 0 for row in scoped_rows)
+        scoped_length_mm = sum(
+            (row.length_mm or 0) * (row.quantity or 0) for row in valid_rows
+        )
+        per_diameter: dict[int, int] = {}
+        for row in valid_rows:
+            if not row.diameter_mm:
+                continue
+            per_diameter[row.diameter_mm] = (
+                per_diameter.get(row.diameter_mm, 0) + (row.quantity or 0)
+            )
+
         if diameter is not None and diameter not in per_diameter:
-            continue  # a subtotal for a bar size this import does not contain: not ours to judge
-        expected_pieces = per_diameter.get(diameter, 0) if diameter is not None else pieces
-        expected_mm = 0
+            # Keep the old timid behaviour for an unrelated diameter line.  A
+            # diameter subtotal in the scoped rows is still checked normally.
+            continue
+        expected_pieces = (
+            per_diameter.get(diameter, 0) if diameter is not None else scoped_pieces
+        )
         if diameter is not None:
             expected_mm = sum(
                 (row.length_mm or 0) * (row.quantity or 0)
-                for row in rows
-                if not row.problems and row.diameter_mm == diameter
+                for row in valid_rows
+                if row.diameter_mm == diameter
             )
         else:
-            expected_mm = length_mm
+            expected_mm = scoped_length_mm
 
         readings: list[tuple[str, float, float]] = [
             ("pieces", float(expected_pieces), float(expected_pieces)),
@@ -2547,31 +2830,36 @@ def reconcile_totals(
                 agreed = name
                 break
 
+        if agreed == "metres":
+            read_value = float(expected_mm) / 1000.0
+        elif agreed == "millimetres":
+            read_value = float(expected_mm)
+        else:
+            read_value = float(expected_pieces)
         figure: dict[str, Any] = {
-            "sheet_index": int(summary.get("sheet_index", 0)),
+            "sheet_index": sheet_index,
             "sheet": str(summary.get("sheet", "")),
-            "source_row": int(summary.get("source_row", 0)),
-            "label": str(summary.get("label") or "")[:60],
+            "source_row": source_row,
+            "label": label[:60],
             "value": value,
             "diameter_mm": diameter,
             "state": "agree" if agreed else "unchecked",
             "unit": agreed or "",
-            "read": float(expected_pieces) if not agreed else float(expected_pieces),
+            "read": read_value,
+            "expected_pieces": expected_pieces,
+            "expected_length_mm": expected_mm,
+            "scope": scope,
+            "table_header_row": table_header_row,
         }
         if agreed is None:
             looks_like_a_count = (
-                float(value).is_integer() and 0 < value <= max(5 * max(pieces_all, 1), 1)
+                float(value).is_integer()
+                and 0 < value <= max(5 * max(scoped_pieces_all, 1), 1)
             )
             if looks_like_a_count and expected_pieces > 0:
                 figure["state"] = "disagree"
                 figure["read"] = float(expected_pieces)
-                mismatches.append(
-                    {
-                        **figure,
-                        "expected_pieces": expected_pieces,
-                        "expected_length_mm": expected_mm,
-                    }
-                )
+                mismatches.append(figure)
         figures.append(figure)
 
     checked = sum(1 for figure in figures if figure["state"] != "unchecked")
@@ -3076,6 +3364,8 @@ def _attention(
                     "code": "totals_disagree",
                     "severity": "warn",
                     "figures": mismatches,
+                    "flagged_rows": flagged,
+                    "unread_blocks": len(incomplete),
                 }
             )
         elif totals.get("checked"):
@@ -3086,6 +3376,8 @@ def _attention(
                     "severity": "info",
                     "checked": int(totals.get("checked", 0)),
                     "figures": [figure for figure in totals.get("figures", []) if figure["state"] == "agree"],
+                    "flagged_rows": flagged,
+                    "unread_blocks": len(incomplete),
                 }
             )
 

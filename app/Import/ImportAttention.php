@@ -365,16 +365,44 @@ final class ImportAttention
                     'figures' => [],
                 ];
             }
+            $sheetNames = array_values(array_unique(array_filter(array_map(
+                static fn ($figure): string => is_array($figure) ? (string) ($figure['sheet'] ?? '') : '',
+                $figures
+            ))));
+            $flagged = (int) ($item['flagged_rows'] ?? 0);
+            $unread = (int) ($item['unread_blocks'] ?? 0);
+            $title = self::plural($checked, 'total checked', 'totals checked')
+                . (count($sheetNames) > 1 ? ' against their worksheets' : ' against the sheet');
+            if ($flagged > 0 || $unread > 0) {
+                $detail = 'The readable rows add up to the '
+                    . ($checked === 1 ? 'total' : 'totals') . ' the sheet prints'
+                    . self::figures($figures) . '. ';
+                if ($flagged > 0) {
+                    $detail .= self::plural($flagged, 'flagged row is', 'flagged rows are')
+                        . ' listed separately and left out of this comparison';
+                }
+                if ($unread > 0) {
+                    $detail .= ($flagged > 0 ? '; ' : '') . self::plural(
+                        $unread,
+                        'unread block is',
+                        'unread blocks are'
+                    ) . ' also listed separately';
+                }
+                $detail .= '.';
+            } else {
+                $detail = 'The rows in this import add up to the '
+                    . ($checked === 1 ? 'total' : 'totals') . ' the sheet prints'
+                    . self::figures($figures) . '. Nothing was dropped on the way in.';
+            }
             return [
                 'code' => 'totals_agree',
                 'kind' => 'totals',
                 'state' => 'ok',
-                'title' => self::plural($checked, 'total checked', 'totals checked')
-                    . ' against the sheet',
-                'detail' => 'The rows in this import add up to the '
-                    . ($checked === 1 ? 'total' : 'totals') . ' the sheet prints'
-                    . self::figures($figures) . '. Nothing was dropped on the way in.',
+                'title' => $title,
+                'detail' => $detail,
                 'figures' => $figures,
+                'flagged_rows' => $flagged,
+                'unread_blocks' => $unread,
             ];
         }
 
@@ -387,8 +415,15 @@ final class ImportAttention
             $claimed = (float) ($figure['value'] ?? 0);
             $read = (float) ($figure['read'] ?? 0);
             $row = (int) ($figure['source_row'] ?? 0);
-            $bits[] = ($label === '' ? 'The sheet' : $label . ($row > 0 ? ' (row ' . $row . ')' : ''))
-                . ' says ' . self::tally($claimed) . ', this import holds ' . self::tally($read);
+            $sheet = trim((string) ($figure['sheet'] ?? ''));
+            $location = $label === '' ? 'The sheet' : $label;
+            if ($sheet !== '') {
+                $location .= ' on sheet “' . $sheet . '”';
+            }
+            if ($row > 0) {
+                $location .= ' (row ' . $row . ')';
+            }
+            $bits[] = $location . ' says ' . self::tally($claimed) . ', this import holds ' . self::tally($read);
         }
 
         return [
@@ -404,6 +439,8 @@ final class ImportAttention
                 . ' A block of the schedule was probably not read: the plan and the purchase list '
                 . 'cover only the rows here, so check the workbook before ordering steel.',
             'figures' => $figures,
+            'flagged_rows' => (int) ($item['flagged_rows'] ?? 0),
+            'unread_blocks' => (int) ($item['unread_blocks'] ?? 0),
         ];
     }
 

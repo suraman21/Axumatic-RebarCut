@@ -6,7 +6,11 @@ export type ImportState = {
   upload: UploadRecord;
   preview: Preview | null;
   sheets: SheetInfo[];
-  previewError: { code: string; detail: string } | null;
+  previewError: {
+    code: string;
+    detail: string;
+    context?: { missing?: string[] };
+  } | null;
 };
 
 function stateFromResponse(response: UploadResponse): ImportState {

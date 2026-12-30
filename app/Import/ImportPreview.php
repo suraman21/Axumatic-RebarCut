@@ -133,6 +133,11 @@ final class ImportPreview
             'value' => (float) ($worst['value'] ?? 0),
             'read' => (float) ($worst['read'] ?? 0),
             'source_row' => (int) ($worst['source_row'] ?? 0),
+            'sheet_index' => (int) ($worst['sheet_index'] ?? 0),
+            'sheet' => (string) ($worst['sheet'] ?? ''),
+            'scope' => (string) ($worst['scope'] ?? 'sheet'),
+            'expected_pieces' => (int) ($worst['expected_pieces'] ?? 0),
+            'expected_length_mm' => (int) ($worst['expected_length_mm'] ?? 0),
         ];
     }
 

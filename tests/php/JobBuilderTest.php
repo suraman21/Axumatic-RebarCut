@@ -70,6 +70,21 @@ return [
         Assert::contains('at least 13 000 mm', $thrown->detail);
     },
 
+    'a stock-fit refusal keeps the worksheet and source row' => static function (): void {
+        $row = new ScheduleRow(
+            6, 'SR-002-C', 'M1', 16, 12500, 2, 'B500BWR', null, '', [], [],
+            0, 'Workshop Register'
+        );
+        $thrown = Assert::throws(
+            static fn () => (new JobBuilder())->build(
+                [$row], JobRequest::checked(12000, 5, 20, 1000)
+            )
+        );
+        Assert::same('E3001', $thrown->errorCode);
+        Assert::contains('sheet “Workshop Register” row 6', $thrown->detail);
+        Assert::contains('12 500 mm', $thrown->detail);
+    },
+
     'many offending rows are summarised, not listed' => static function (): void {
         $rows = [];
         for ($i = 0; $i < 8; $i++) {

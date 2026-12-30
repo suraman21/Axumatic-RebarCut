@@ -34,6 +34,19 @@ def make_xlsx(rows: list[list[object]], path: str, sheet: str = "Sheet1") -> str
     return path
 
 
+def make_workbook(sheets: dict[str, list[list[object]]], path: str) -> str:
+    """Build a small workbook without checking a large binary fixture into Git."""
+    openpyxl = __import__("openpyxl")
+    workbook = openpyxl.Workbook()
+    workbook.remove(workbook.active)
+    for name, rows in sheets.items():
+        worksheet = workbook.create_sheet(name)
+        for row in rows:
+            worksheet.append(list(row))
+    workbook.save(path)
+    return path
+
+
 class ValueParsingTests(unittest.TestCase):
     def test_millimetres(self) -> None:
         self.assertEqual((3200, None), bbs.to_int_mm(3200))
@@ -1576,6 +1589,92 @@ class FuzzyHeadingTests(unittest.TestCase):
 
         self.assertEqual(2, payload["stats"]["rows"])
         self.assertEqual(14, payload["stats"]["pieces"])
+
+
+class MixedUnitWorkbookRegressionTests(unittest.TestCase):
+    """BBS-05-style text cells must not change table or unit scope."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="bbs-mixed-units-")
+
+    def test_unit_suffixed_data_rows_are_not_headings(self) -> None:
+        path = make_xlsx(
+            [
+                ["Bar mark", "Rebar Dia.", "Cut Length / Required Length", "Quanity"],
+                ["SR-002-C", "Ø16", "5165mm", "142 pcs"],
+                ["SR-003-A", "16 mm", "10070", "143"],
+            ],
+            os.path.join(self.tmp, "unit-rows.xlsx"),
+        )
+        payload = bbs.parse_file(path, 0)
+        self.assertEqual([2, 3], [row["source_row"] for row in payload["rows"]])
+        self.assertEqual([5165, 10070], [row["length_mm"] for row in payload["rows"]])
+        self.assertEqual([142, 143], [row["quantity"] for row in payload["rows"]])
+        self.assertEqual(2, payload["stats"]["rows"])
+        self.assertEqual([], [problem for row in payload["rows"] for problem in row["problems"]])
+
+    def test_units_and_totals_are_scoped_to_sheet_and_block(self) -> None:
+        path = make_workbook(
+            {
+                "Register": [
+                    ["Bar mark", "Rebar Dia.", "Cut Length / Required Length", "Quanity"],
+                    ["SR-001-C", "10 mm", "4555mm", "222 pcs"],
+                    ["SR-002-C", "Ø16", "5165mm", "142 pcs"],
+                    ["SR-003-A", "16 mm", "10070", "143"],
+                    ["SUB TOTAL", None, None, "507 pcs"],
+                    [],
+                    ["Bar mark", "Bar dia", "Length", "Quantity"],
+                    ["SR-004-C", "10 mm", "2340 mm", "11"],
+                    ["SUB TOTAL", None, None, "11 pcs"],
+                    ["GRAND TOTAL", None, None, "518"],
+                ],
+                "Annex": [
+                    ["Bar mark", "Diameter", "Cuting Length (m)", "Quantity"],
+                    ["A-01", "Ø12", 10.07, "4"],
+                    ["A-02", "Ø16", 2.35, "6"],
+                    ["TOTAL", None, None, "10"],
+                ],
+            },
+            os.path.join(self.tmp, "mixed-sheets.xlsx"),
+        )
+        payload = bbs.parse_file(path)
+        self.assertEqual(6, payload["stats"]["rows"])
+        self.assertEqual(528, payload["stats"]["pieces"])
+        self.assertIs(True, payload["stats"]["totals_agree"])
+        self.assertEqual(4, payload["stats"]["totals_checked"])
+        self.assertEqual(
+            [10070, 2350],
+            [row["length_mm"] for row in payload["rows"] if row["sheet_name"] == "Annex"],
+        )
+        self.assertEqual(
+            [], [problem for row in payload["rows"] for problem in row["problems"]]
+        )
+        figures = payload["totals"]["figures"]
+        self.assertEqual(
+            [("Register", 5, "block"), ("Register", 9, "block"),
+             ("Register", 10, "sheet"), ("Annex", 4, "sheet")],
+            [(figure["sheet"], figure["source_row"], figure["scope"]) for figure in figures],
+        )
+        self.assertTrue(all(figure["state"] == "agree" for figure in figures))
+
+    def test_reader_problem_keeps_worksheet_and_source_row(self) -> None:
+        path = make_xlsx(
+            [
+                ["Bar mark", "Diameter", "Cut Length (mm)", "Quantity"],
+                ["QA-01", "Ø20", "12600", "12"],
+                ["QA-02", "Ø20", "3450", "N/A"],
+            ],
+            os.path.join(self.tmp, "qa.xlsx"),
+            sheet="QA Exceptions",
+        )
+        payload = bbs.parse_file(path, 0)
+        flagged = next(row for row in payload["rows"] if row["problems"])
+        self.assertEqual("QA Exceptions", flagged["sheet_name"])
+        self.assertEqual(3, flagged["source_row"])
+        problem = flagged["problems"][0]
+        self.assertEqual("reader", problem["source"])
+        self.assertEqual("QA Exceptions", problem["sheet_name"])
+        self.assertEqual(3, problem["source_row"])
 
 
 class TotalsChecksumTests(unittest.TestCase):

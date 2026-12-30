@@ -338,15 +338,22 @@ export function Workspace({ path }: { path: string }) {
         setImported({
           upload: result.upload,
           preview: result.preview,
-          sheets: [
-            {
-              index: result.preview.sheet.index,
-              name: result.preview.sheet.name,
-              detected_rows: result.preview.summary.rows,
-              header: result.preview.header,
-              sample_rows: [],
-            },
-          ],
+          sheets: (result.preview.sheet.sheets?.length
+            ? result.preview.sheet.sheets
+            : [{
+                index: result.preview.sheet.index,
+                name: result.preview.sheet.name,
+                rows: result.preview.summary.rows,
+                selected: true,
+              }]
+          ).map((sheet) => ({
+            index: sheet.index,
+            name: sheet.name,
+            detected_rows: sheet.rows ?? 0,
+            header: sheet.index === result.preview.sheet.index ? result.preview.header : null,
+            sample_rows: [],
+            best: sheet.selected,
+          })),
           previewError: null,
         });
       }
