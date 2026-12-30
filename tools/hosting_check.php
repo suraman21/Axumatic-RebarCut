@@ -10,6 +10,15 @@
  *     ...&long=1         also test whether a 45 s child process survives
  *     ...&python=/home/USER/virtualenv/app/3.12/bin/python
  *
+ * or — better, because no web server and no token are involved — from the
+ * account's shell (cPanel › Terminal, or SSH if the host gives it):
+ *
+ *     php hosting_check.php --bench --long --python=/home/USER/virtualenv/app/3.12/bin/python > probe.json
+ *
+ * The shell run prints one JSON document on stdout and a readable table on
+ * stderr, and exits 1 if any gate failed. Put `probe.json` in
+ * `docs/hosting-evidence/` — that file is the decision, not this script.
+ *
  * It answers exactly the questions that decide the architecture:
  *   1. Can PHP on THIS server spawn a Python child at all?
  *   2. Does OR-Tools import and run on this glibc/Python?
@@ -26,10 +35,26 @@ declare(strict_types=1);
 const ACCESS_TOKEN = 'CHANGE-ME-BEFORE-UPLOAD';
 
 // ---------------------------------------------------------------------------
+// Shell mode
+// ---------------------------------------------------------------------------
+// One file, two front doors. As a page it needs the token; from the shell it
+// needs nothing, because anyone who can run PHP inside the account already has
+// what a token would protect. The flags are the query string, spelled the way a
+// terminal spells it, so both doors run exactly the same gates.
+$isCli = PHP_SAPI === 'cli';
+if ($isCli) {
+    foreach (array_slice($argv ?? [], 1) as $arg) {
+        if (preg_match('/^--(python|bench|long)(?:=(.*))?$/', (string)$arg, $m) === 1) {
+            $_GET[$m[1]] = $m[2] ?? '1';
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Guard
 // ---------------------------------------------------------------------------
 $token = $_GET['token'] ?? '';
-if (!hash_equals(ACCESS_TOKEN, (string)$token) || ACCESS_TOKEN === 'CHANGE-ME-BEFORE-UPLOAD') {
+if (!$isCli && (!hash_equals(ACCESS_TOKEN, (string)$token) || ACCESS_TOKEN === 'CHANGE-ME-BEFORE-UPLOAD')) {
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');
     exit("403 Forbidden. Set ACCESS_TOKEN in this file and pass ?token=...\n");
@@ -422,6 +447,19 @@ $gates[] = [
             . ' bars=' . (string)($e2e['totals']['bars_used'] ?? 'n/a')),
 ];
 
+// G4 values only the CLI's php.ini; and G5/G6 are set per SAPI on cPanel (the
+// MultiPHP INI Editor writes the web one). A shell run must not hand back a PASS
+// that the web request will not honour.
+if ($isCli) {
+    foreach ($gates as &$gate) {
+        if (in_array($gate['id'], ['G4', 'G5', 'G6'], true)) {
+            $gate['detail'] .= ' — read from the CLI php.ini; confirm the web value';
+            $gate['sapi_specific'] = true;
+        }
+    }
+    unset($gate);
+}
+
 $fails = array_filter($gates, static fn($g) => $g['status'] === 'FAIL');
 $warns = array_filter($gates, static fn($g) => $g['status'] === 'WARN');
 $skips = array_filter($gates, static fn($g) => $g['status'] === 'SKIP');
@@ -431,13 +469,16 @@ if ($fails) {
         . implode(', G', array_column($fails, 'id')) . '.';
 } elseif ($skips) {
     $verdict = 'INCONCLUSIVE: no failures, but ' . count($skips)
-        . ' gate(s) not evaluated. Re-run with &bench=1&long=1.';
+        . ' gate(s) not evaluated. Re-run with ' . ($isCli ? '--bench --long' : '&bench=1&long=1') . '.';
 } else {
     $verdict = 'GO for the on-demand PHP→Python CLI architecture'
         . ($warns ? ' (with ' . count($warns) . ' warning(s))' : '') . '.';
 }
 
 $payload = [
+    'ran_at' => gmdate('c'),
+    'sapi' => PHP_SAPI,
+    'php_binary' => PHP_BINARY,
     'verdict' => $verdict,
     'gates' => $gates,
     'environment' => $env,
@@ -449,6 +490,32 @@ $payload = [
     'benchmark' => $bench,
     'end_to_end' => $e2e,
 ];
+
+if ($isCli) {
+    // Readable on the terminal, machine-readable on stdout: the JSON is what
+    // gets committed as evidence, so it must not be mixed with the table.
+    $lines = [sprintf('%-4s %-6s %s', 'gate', 'state', 'what it asked'), str_repeat('-', 96)];
+    foreach ($gates as $gate) {
+        $lines[] = sprintf('%-4s %-6s %s', $gate['id'], $gate['status'], $gate['name']);
+        $lines[] = sprintf('%-4s %-6s   %s', '', '', substr($gate['detail'], 0, 180));
+    }
+    $lines[] = str_repeat('-', 96);
+    $lines[] = 'VERDICT  ' . $verdict;
+    $lines[] = 'python   ' . ($promotedPython ?? 'none found');
+    $lines[] = 'php      ' . PHP_VERSION . ' (' . PHP_SAPI . ') on ' . PHP_OS;
+    // STDERR is a CLI-only constant: fall back to the stream so an odd SAPI
+    // (phpdbg, an embedded build) still prints the table instead of dying.
+    $table = implode("\n", $lines) . "\n";
+    if (defined('STDERR') && is_resource(STDERR)) {
+        fwrite(STDERR, $table);
+    } else {
+        @file_put_contents('php://stderr', $table);
+    }
+
+    echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+
+    exit($fails === [] ? 0 : 1);
+}
 
 header('Content-Type: text/html; charset=utf-8');
 ?>
