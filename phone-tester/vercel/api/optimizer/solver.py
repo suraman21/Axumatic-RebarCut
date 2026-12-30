@@ -1,44 +1,63 @@
 """Pattern-based 1D cutting-stock solver for rebar.
 
-Implements Gilmore-Gomory column generation (1961):
-  - Restricted master LP over cutting patterns (OR-Tools GLOP).
-  - Pricing subproblem: bounded knapsack solved by DP over capacity (mm).
-  - Final integer restricted master (OR-Tools SCIP/CBC) = price-and-branch.
-  - Pure-Python BFD heuristic fallback when OR-Tools is unavailable.
+The primary engine is Gilmore-Gomory column generation with an integer
+restricted master.  Small instances can instead be solved exactly by a capped
+ demand-bounded dynamic program.  Every optimality label is backed by a
+recomputable certificate; a heuristic plan is never promoted to an optimality
+claim merely because it happens to match an unchecked LP value.
 
-Grouped representation: demands are (length_mm -> quantity) pairs, never
-one variable per physical piece. All lengths are integer millimetres.
+Grouped representation: demands are ``(length_mm -> quantity)`` pairs.  The
+app's accounting model charges ``length + kerf`` for every piece and charges
+``trim`` once per stock bar.  All lengths are integer millimetres.
 
-Waste accounting (per bar, must sum to stock length):
-    stock_len = useful + kerf_loss + trim_loss + remainder
-    remainder is classified as reusable offcut (>= min_reusable_mm)
-    or scrap (< min_reusable_mm). Kerf is charged per piece as
-    effective length = length + kerf. Trim is the total unusable
-    length per bar (both ends combined).
-
-Optimality honesty:
-  - PROVEN_OPTIMAL: integer bars == certified lower bound.
-  - BEST_FOUND: integer master solved over generated patterns, gap > 0.
-  - FEASIBLE: time budget hit before CG converged; volume bound reported.
+Optimality labels:
+  - PROVEN_OPTIMAL: feasible bars equal a verified lower bound.
+  - BEST_FOUND: converged column generation with a gap to the verified bound.
+  - FEASIBLE: heuristic or non-converged search with a gap to the bound.
 """
-
 from __future__ import annotations
 
 import math
 import time
+from collections import deque
 from dataclasses import dataclass, field
+
+try:
+    from .certificate import (
+        CertificateError,
+        ExactDPUnavailable,
+        certified_lower_bound,
+        combine_certificates,
+        dual_certificate,
+        exact_dp_certificate,
+        volume_bound as exact_volume_bound,
+        volume_certificate,
+        verify_certificate,
+    )
+except ImportError:  # direct script execution
+    from certificate import (
+        CertificateError,
+        ExactDPUnavailable,
+        certified_lower_bound,
+        combine_certificates,
+        dual_certificate,
+        exact_dp_certificate,
+        volume_bound as exact_volume_bound,
+        volume_certificate,
+        verify_certificate,
+    )
 
 EPS = 1e-6
 
 
 @dataclass
 class BarPlan:
-    """One stock bar: piece lengths in cut order + accounting."""
+    """One stock bar: piece lengths in cut order and accounting."""
 
-    pieces: list[int]  # mm, in cut order
-    remainder_mm: int  # stock_len - trim - sum(length+kerf)
-    reusable: bool  # remainder >= min_reusable_mm
-    utilisation_pct: float  # useful / stock_len * 100
+    pieces: list[int]
+    remainder_mm: int
+    reusable: bool
+    utilisation_pct: float
 
 
 @dataclass
@@ -53,17 +72,19 @@ class SolveResult:
     scrap_mm: int
     total_consumption_mm: int
     utilisation_pct: float
-    waste_pct: float  # (scrap + kerf + trim) / consumption; reusable excluded
-    lower_bound_bars: int  # certified lower bound
-    lp_bound: float | None  # converged LP optimum, if available
-    optimality: str  # PROVEN_OPTIMAL | BEST_FOUND | FEASIBLE
-    gap_pct: float | None  # (bars - lower_bound) / bars * 100
-    solver: str  # e.g. "column-generation (ortools 9.15.6755)" | "heuristic-bfd"
+    waste_pct: float
+    lower_bound_bars: int
+    lp_bound: float | None
+    optimality: str
+    gap_pct: float | None
+    solver: str
     runtime_s: float
     patterns_generated: int = 0
     cg_iterations: int = 0
     converged: bool = False
     error: str | None = None
+    certificate: dict | None = None
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -87,6 +108,8 @@ class SolveResult:
             "cg_iterations": self.cg_iterations,
             "converged": self.converged,
             "error": self.error,
+            "certificate": self.certificate,
+            "warnings": list(self.warnings),
             "bars": [
                 {
                     "pieces_mm": b.pieces,
@@ -101,41 +124,49 @@ class SolveResult:
 
 def _validate(lengths: list[int], demands: list[int], stock_len: int,
               kerf: int, trim: int, min_reusable: int) -> None:
-    if stock_len <= 0:
-        raise ValueError("stock_len must be positive")
+    if not isinstance(stock_len, int) or isinstance(stock_len, bool) or stock_len <= 0:
+        raise ValueError("stock_len must be a positive integer")
+    if not all(isinstance(value, int) and not isinstance(value, bool)
+               for value in (kerf, trim, min_reusable)):
+        raise ValueError("kerf, trim and min_reusable must be integers")
     if kerf < 0 or trim < 0 or min_reusable < 0:
         raise ValueError("kerf, trim and min_reusable must be >= 0")
     if len(lengths) != len(demands):
         raise ValueError("lengths and demands must have equal length")
     if not lengths:
         raise ValueError("no demand lengths provided")
-    for L, q in zip(lengths, demands):
-        if L <= 0:
-            raise ValueError(f"length must be positive, got {L}")
-        if q <= 0:
-            raise ValueError(f"quantity must be positive, got {q}")
-        if L + kerf > stock_len - trim:
+    for length, quantity in zip(lengths, demands):
+        if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+            raise ValueError(f"length must be a positive integer, got {length}")
+        if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+            raise ValueError(f"quantity must be a positive integer, got {quantity}")
+        if length + kerf > stock_len - trim:
             raise ValueError(
-                f"piece {L}mm + kerf {kerf}mm exceeds usable stock "
+                f"piece {length}mm + kerf {kerf}mm exceeds usable stock "
                 f"{stock_len - trim}mm; choose a longer stock bar"
             )
+
+
+def _is_reusable(remainder: int, min_reusable: int) -> bool:
+    # Zero is not a physical offcut, even when the configured threshold is zero.
+    return remainder > 0 and remainder >= min_reusable
 
 
 def _build_bars(patterns: list[list[int]], counts: list[int],
                 lengths: list[int], stock_len: int, kerf: int, trim: int,
                 min_reusable: int) -> list[BarPlan]:
     bars: list[BarPlan] = []
-    for pat, cnt in zip(patterns, counts):
-        for _ in range(cnt):
+    for pattern, count in zip(patterns, counts):
+        for _ in range(count):
             pieces: list[int] = []
-            for i, a in enumerate(pat):
-                pieces.extend([lengths[i]] * a)
-            used = sum(p + kerf for p in pieces) + trim
+            for i, amount in enumerate(pattern):
+                pieces.extend([lengths[i]] * amount)
+            used = sum(piece + kerf for piece in pieces) + trim
             remainder = stock_len - used
             bars.append(BarPlan(
                 pieces=pieces,
                 remainder_mm=remainder,
-                reusable=remainder >= min_reusable,
+                reusable=_is_reusable(remainder, min_reusable),
                 utilisation_pct=(sum(pieces) / stock_len * 100.0) if stock_len else 0.0,
             ))
     return bars
@@ -144,18 +175,18 @@ def _build_bars(patterns: list[list[int]], counts: list[int],
 def _summarise(bars: list[BarPlan], stock_len: int, kerf: int, trim: int,
                lower_bound: int, lp_bound: float | None, optimality: str,
                solver: str, runtime_s: float, patterns: int = 0,
-               iters: int = 0, converged: bool = False) -> SolveResult:
-    total_pieces = sum(len(b.pieces) for b in bars)
-    useful = sum(sum(b.pieces) for b in bars)
+               iters: int = 0, converged: bool = False,
+               certificate: dict | None = None,
+               warnings: list[str] | None = None) -> SolveResult:
+    total_pieces = sum(len(bar.pieces) for bar in bars)
+    useful = sum(sum(bar.pieces) for bar in bars)
     kerf_loss = kerf * total_pieces
     trim_loss = trim * len(bars)
-    reusable = sum(b.remainder_mm for b in bars if b.reusable)
-    scrap = sum(b.remainder_mm for b in bars if not b.reusable)
+    reusable = sum(bar.remainder_mm for bar in bars if bar.reusable)
+    scrap = sum(bar.remainder_mm for bar in bars if not bar.reusable)
     consumption = len(bars) * stock_len
-    # Invariant: useful + kerf + trim + reusable + scrap == consumption
-    assert useful + kerf_loss + trim_loss + reusable + scrap == consumption, (
-        "waste accounting invariant violated"
-    )
+    if useful + kerf_loss + trim_loss + reusable + scrap != consumption:
+        raise RuntimeError("waste accounting invariant violated")
     gap = (len(bars) - lower_bound) / len(bars) * 100.0 if bars else 0.0
     return SolveResult(
         bars=bars,
@@ -178,15 +209,14 @@ def _summarise(bars: list[BarPlan], stock_len: int, kerf: int, trim: int,
         patterns_generated=patterns,
         cg_iterations=iters,
         converged=converged,
+        certificate=certificate,
+        warnings=list(warnings or []),
     )
 
 
 def _volume_bound(lengths: list[int], demands: list[int], stock_len: int,
                   kerf: int, trim: int) -> int:
-    total = sum((L + kerf) * q for L, q in zip(lengths, demands)) + trim  # +1 bar trim approx
-    usable = stock_len - trim
-    return max(1, math.ceil(total / usable)) if usable > 0 else 1
-
+    return exact_volume_bound(lengths, demands, stock_len, kerf, trim)
 
 
 def _used(pieces: list[int], kerf: int) -> int:
@@ -195,33 +225,25 @@ def _used(pieces: list[int], kerf: int) -> int:
 
 def _repack(bars: list[list[int]], usable: int, kerf: int,
             max_rounds: int = 200) -> list[list[int]]:
-    """Bar-elimination local search (a.k.a. bin repacking).
-
-    Take the emptiest bar, spill its pieces into the remaining bars with
-    best-fit, and drop it if everything fits. Repeat. This closes most
-    one-bar gaps cheaply and is what makes the price-and-branch plan match
-    the LP bound on awkward instances where column generation stalls on
-    degenerate duals.
-    """
-    bars = [list(b) for b in bars]
+    """Bar-elimination local search without changing the demanded pieces."""
+    bars = [list(bar) for bar in bars]
     for _ in range(max_rounds):
         if len(bars) <= 1:
             break
         order = sorted(range(len(bars)), key=lambda i: -_used(bars[i], kerf))
-        # try the emptiest bar first
         improved = False
-        for idx in reversed(order):
-            src = bars[idx]
-            others = [b for j, b in enumerate(bars) if j != idx]
-            spare = [usable - _used(b, kerf) for b in others]
+        for index in reversed(order):
+            source = bars[index]
+            others = [bar for j, bar in enumerate(bars) if j != index]
+            spare = [usable - _used(bar, kerf) for bar in others]
             moved = True
             placement = []
-            for piece in sorted(src, reverse=True):
+            for piece in sorted(source, reverse=True):
                 need = piece + kerf
                 best_j, best_left = -1, None
-                for j, s in enumerate(spare):
-                    if s >= need and (best_left is None or s - need < best_left):
-                        best_j, best_left = j, s - need
+                for j, remaining in enumerate(spare):
+                    if remaining >= need and (best_left is None or remaining - need < best_left):
+                        best_j, best_left = j, remaining - need
                 if best_j < 0:
                     moved = False
                     break
@@ -238,47 +260,100 @@ def _repack(bars: list[list[int]], usable: int, kerf: int,
     return bars
 
 
-# ---------------------------------------------------------------------------
-# Heuristic fallback (pure Python, no OR-Tools)
-# ---------------------------------------------------------------------------
-
 def heuristic_solve(lengths: list[int], demands: list[int], stock_len: int,
                     kerf: int = 0, trim: int = 0, min_reusable: int = 0,
                     time_budget_s: float = 30.0) -> SolveResult:
-    """Best-Fit Decreasing over individual pieces. Always available."""
-    t0 = time.time()
+    """Best-Fit Decreasing over individual pieces, with an honest label."""
+    started = time.time()
     _validate(lengths, demands, stock_len, kerf, trim, min_reusable)
     usable = stock_len - trim
-    # Expand grouped demands to a piece list (sorted descending for BFD).
     pieces: list[int] = []
-    for L, q in zip(lengths, demands):
-        pieces.extend([L] * q)
+    for length, quantity in zip(lengths, demands):
+        pieces.extend([length] * quantity)
     pieces.sort(reverse=True)
     bins: list[list[int]] = []
     remaining: list[int] = []
-    for p in pieces:
-        need = p + kerf
-        best_idx, best_rem = -1, None
-        for idx, rem in enumerate(remaining):
-            if rem >= need and (best_rem is None or rem < best_rem):
-                best_idx, best_rem = idx, rem
-        if best_idx >= 0:
-            bins[best_idx].append(p)
-            remaining[best_idx] -= need
+    for piece in pieces:
+        need = piece + kerf
+        best_index, best_remaining = -1, None
+        for index, space in enumerate(remaining):
+            if space >= need and (best_remaining is None or space < best_remaining):
+                best_index, best_remaining = index, space
+        if best_index >= 0:
+            bins[best_index].append(piece)
+            remaining[best_index] -= need
         else:
-            bins.append([p])
+            bins.append([piece])
             remaining.append(usable - need)
     bins = _repack(bins, usable, kerf)
     bars = []
-    for b in bins:
-        rem = usable - sum(p + kerf for p in b)
-        bars.append(BarPlan(pieces=list(b), remainder_mm=rem,
-                            reusable=rem >= min_reusable,
-                            utilisation_pct=sum(b) / stock_len * 100.0))
-    lb = _volume_bound(lengths, demands, stock_len, kerf, trim)
-    optimality = "PROVEN_OPTIMAL" if len(bars) == lb else "FEASIBLE"
-    return _summarise(bars, stock_len, kerf, trim, lb, None, optimality,
-                      "heuristic-bfd (pure python)", time.time() - t0)
+    for bar in bins:
+        remainder = usable - sum(piece + kerf for piece in bar)
+        bars.append(BarPlan(
+            pieces=list(bar),
+            remainder_mm=remainder,
+            reusable=_is_reusable(remainder, min_reusable),
+            utilisation_pct=sum(bar) / stock_len * 100.0,
+        ))
+    certificate = volume_certificate(lengths, demands, stock_len, kerf, trim)
+    lower_bound = certified_lower_bound(certificate)
+    if len(bars) < lower_bound:
+        raise RuntimeError("heuristic plan is below its verified lower bound")
+    optimality = "PROVEN_OPTIMAL" if len(bars) == lower_bound else "FEASIBLE"
+    return _summarise(
+        bars, stock_len, kerf, trim, lower_bound, None, optimality,
+        "heuristic-bfd (pure python)", time.time() - started,
+        certificate=certificate,
+    )
+
+
+def _bounded_price(eff: list[int], duals: list[float], capacity: int,
+                   demands: list[int]) -> tuple[float, list[int]]:
+    """Exact demand-bounded pricing, used only when the fast column is unusable.
+
+    The monotone-queue recurrence is O(types * capacity), but its choice tables
+    and Python deque operations make it more expensive than ordinary pricing.
+    Keeping it as a fallback is important for large BBS groups, where nearly
+    all demands are already larger than a single bar can consume.
+    """
+    dp = [0.0] * (capacity + 1)
+    choices: list[list[int]] = []
+    for i, (weight, value) in enumerate(zip(eff, duals)):
+        limit = min(demands[i], capacity // weight)
+        new = [0.0] * (capacity + 1)
+        choice = [0] * (capacity + 1)
+        for remainder in range(min(weight, capacity + 1)):
+            queue: deque[tuple[int, float]] = deque()
+            sequence = 0
+            current = remainder
+            while current <= capacity:
+                adjusted = dp[current] - sequence * value
+                while queue and queue[-1][1] <= adjusted:
+                    queue.pop()
+                queue.append((sequence, adjusted))
+                lowest = sequence - limit
+                while queue and queue[0][0] < lowest:
+                    queue.popleft()
+                first, _ = queue[0]
+                new[current] = dp[remainder + first * weight] + (sequence - first) * value
+                choice[current] = sequence - first
+                sequence += 1
+                current += weight
+        choices.append(choice)
+        dp = new
+
+    pattern = [0] * len(eff)
+    current = capacity
+    for i in range(len(eff) - 1, -1, -1):
+        amount = choices[i][current]
+        pattern[i] = amount
+        current -= amount * eff[i]
+    if current < 0 or any(pattern[i] > demands[i] for i in range(len(eff))):
+        raise RuntimeError("bounded pricing reconstruction failed")
+    value = sum(pattern[i] * duals[i] for i in range(len(eff)))
+    if abs(value - dp[capacity]) > 1e-5 * max(1.0, abs(dp[capacity])):
+        raise RuntimeError("bounded pricing value reconstruction failed")
+    return dp[capacity], pattern
 
 
 def _enumerate_near_optimal(eff: list[int], duals: list[float], capacity: int,
@@ -286,265 +361,378 @@ def _enumerate_near_optimal(eff: list[int], duals: list[float], capacity: int,
                             deadline: float | None = None,
                             demands_i: list[int] | None = None
                             ) -> tuple[list[list[int]], bool]:
-    """All patterns whose dual value >= threshold, via pruned DFS.
-
-    Required because column generation can converge on a degenerate LP where
-    several patterns are alternative optima. Taking only the single best
-    pricing solution then loses patterns the integer master needs (e.g. the
-    perfectly filling 1000+2000+3000 pattern), and price-and-branch returns a
-    worse integer plan. Enumerating near-optimal columns fixes that.
-
-    Returns (patterns, complete). `complete` is False if a cap was hit, i.e.
-    the pool is not guaranteed to contain every near-optimal pattern.
-    """
+    """Enumerate demand-bounded columns near the current dual optimum."""
     m = len(eff)
     if demands_i is None:
-        demands_i = [capacity // e for e in eff]
-    # suf[i][c] = best dual value obtainable from types i..m-1 within capacity c
-    suf: list[list[float]] = [[0.0] * (capacity + 1) for _ in range(m + 1)]
+        demands_i = [capacity // weight for weight in eff]
+    # This suffix DP is an upper bound (it may allow more pieces than demand),
+    # so it is safe for pruning; the DFS itself enforces the actual limits.
+    suffix: list[list[float]] = [[0.0] * (capacity + 1) for _ in range(m + 1)]
     for i in range(m - 1, -1, -1):
-        prev, cur, e, d = suf[i + 1], suf[i], eff[i], duals[i]
-        for c in range(capacity + 1):
-            best = prev[c]
-            if c >= e:
-                alt = cur[c - e] + d
-                if alt > best:
-                    best = alt
-            cur[c] = best
+        previous, current, weight, dual = suffix[i + 1], suffix[i], eff[i], duals[i]
+        for space in range(capacity + 1):
+            best = previous[space]
+            if space >= weight:
+                best = max(best, current[space - weight] + dual)
+            current[space] = best
 
-    out: list[list[int]] = []
+    output: list[list[int]] = []
     complete = [True]
     counts = [0] * m
-    tol = 1e-7
+    tolerance = 1e-7
 
-    def dfs(i: int, cap: int, value: float) -> None:
-        if len(out) >= limit or (deadline is not None and time.time() > deadline):
+    def dfs(i: int, space: int, value: float) -> None:
+        if len(output) >= limit or (deadline is not None and time.time() > deadline):
             complete[0] = False
             return
-        if value + suf[i][cap] < threshold - tol:
+        if value + suffix[i][space] < threshold - tolerance:
             return
         if i == m:
-            out.append(list(counts))
+            if any(counts):
+                output.append(list(counts))
             return
-        e = eff[i]
-        kmax = cap // e
-        for k in range(kmax + 1):
-            counts[i] = k
-            dfs(i + 1, cap - k * e, value + k * duals[i])
-            if len(out) >= limit or (deadline is not None and time.time() > deadline):
+        weight = eff[i]
+        maximum = min(space // weight, demands_i[i])
+        for amount in range(maximum + 1):
+            counts[i] = amount
+            dfs(i + 1, space - amount * weight, value + amount * duals[i])
+            if len(output) >= limit or (deadline is not None and time.time() > deadline):
                 complete[0] = False
                 break
         counts[i] = 0
 
     dfs(0, capacity, 0.0)
-    return out, complete[0]
+    return output, complete[0]
 
 
-# ---------------------------------------------------------------------------
-# Gilmore-Gomory column generation (OR-Tools)
-# ---------------------------------------------------------------------------
+def _exact_small_solve(lengths: list[int], demands: list[int], stock_len: int,
+                       kerf: int, trim: int, min_reusable: int,
+                       started: float, time_budget_s: float) -> SolveResult | None:
+    """Try the capped exact DP without consuming the whole CG time budget."""
+    # A small fraction of the budget is enough for the known regressions.  If
+    # the exact search is too expensive, CG gets the remaining time below.
+    exact_deadline = started + min(2.0, max(0.05, time_budget_s * 0.25))
+    try:
+        certificate = exact_dp_certificate(
+            lengths, demands, stock_len, kerf, trim, deadline=exact_deadline
+        )
+        selected = [item["counts"] for item in certificate["selected_patterns"]]
+        selected_counts = [item["bars"] for item in certificate["selected_patterns"]]
+        bars = _build_bars(selected, selected_counts, lengths, stock_len, kerf,
+                           trim, min_reusable)
+        lower_bound = int(certificate["optimal_bars"])
+        if len(bars) != lower_bound:
+            raise CertificateError("exact-DP plan does not match its optimum")
+        return _summarise(
+            bars, stock_len, kerf, trim, lower_bound, None, "PROVEN_OPTIMAL",
+            "exact demand DP (pattern enumeration)", time.time() - started,
+            patterns=certificate["pattern_count"], converged=True,
+            certificate=certificate,
+        )
+    except (ExactDPUnavailable, CertificateError, ValueError, ArithmeticError):
+        return None
+
 
 def column_generation_solve(lengths: list[int], demands: list[int], stock_len: int,
                             kerf: int = 0, trim: int = 0, min_reusable: int = 0,
                             time_budget_s: float = 45.0,
-                            ip_time_limit_s: float = 15.0) -> SolveResult:
-    """CG + price-and-branch. Requires OR-Tools; raises ImportError if absent."""
+                            ip_time_limit_s: float = 1.0) -> SolveResult:
+    """Solve with capped exact DP when tractable, otherwise CG + integer master."""
+    started = time.time()
+    _validate(lengths, demands, stock_len, kerf, trim, min_reusable)
+    exact = _exact_small_solve(lengths, demands, stock_len, kerf, trim,
+                               min_reusable, started, time_budget_s)
+    if exact is not None:
+        return exact
+
     from ortools.linear_solver import pywraplp  # noqa: F401  (checked by caller)
 
-    t0 = time.time()
-    _validate(lengths, demands, stock_len, kerf, trim, min_reusable)
     m = len(lengths)
-    eff = [L + kerf for L in lengths]
+    effective = [length + kerf for length in lengths]
     capacity = stock_len - trim
-
-    # Seed patterns: one single-piece pattern per type (guarantees the
-    # equality-constrained master is feasible) plus maximal single-type
-    # patterns capped at demand (a valid plan must never over-produce).
     patterns: list[list[int]] = []
-    for i in range(m):  # one single-piece pattern per type: master feasibility
-        p = [0] * m
-        p[i] = 1
-        patterns.append(p)
-    for i in range(m):  # maximal single-type patterns
-        p = [0] * m
-        p[i] = capacity // eff[i]
-        if p[i] >= 1 and p not in patterns:
-            patterns.append(p)
+    for i in range(m):
+        pattern = [0] * m
+        pattern[i] = 1
+        patterns.append(pattern)
+    for i in range(m):
+        pattern = [0] * m
+        pattern[i] = min(demands[i], capacity // effective[i])
+        if pattern[i] >= 1 and pattern not in patterns:
+            patterns.append(pattern)
 
+    # Reuse one LP model as columns are added.  Recreating a dense master for
+    # every pricing iteration is needlessly expensive on large BBS groups.
+    lp_solver = pywraplp.Solver.CreateSolver("GLOP")
+    if lp_solver is None:
+        raise RuntimeError("GLOP solver unavailable")
+    lp_solver.SetSolverSpecificParametersAsString("use_dual_simplex: true")
+    constraints = [
+        lp_solver.RowConstraint(demands[i], demands[i], f"demand_{i}")
+        for i in range(m)
+    ]
+    variables = []
+    lp_solver.Minimize(0)
+
+    def add_new_patterns() -> None:
+        for k in range(len(variables), len(patterns)):
+            variable = lp_solver.NumVar(0, lp_solver.infinity(), f"x{k}")
+            variables.append(variable)
+            lp_solver.Objective().SetCoefficient(variable, 1.0)
+            for i, constraint in enumerate(constraints):
+                constraint.SetCoefficient(variable, patterns[k][i])
+
+    add_new_patterns()
     converged = False
-    lp_obj: float | None = None
-    last_duals: list[float] = [0.0] * m
-    iters = 0
-    deadline = t0 + time_budget_s
+    lp_objective: float | None = None
+    last_duals: list[float] | None = None
+    iterations = 0
+    deadline = started + time_budget_s
 
     while True:
-        iters += 1
+        iterations += 1
         if time.time() > deadline:
             break
-        solver = pywraplp.Solver.CreateSolver("GLOP")
-        if solver is None:
-            raise RuntimeError("GLOP solver unavailable")
-        x = [solver.NumVar(0, solver.infinity(), f"x{k}") for k in range(len(patterns))]
-        cons = []
-        for i in range(m):
-            cons.append(solver.Add(
-                sum(patterns[k][i] * x[k] for k in range(len(patterns))) == demands[i]))
-        solver.Minimize(sum(x))
-        if solver.Solve() != pywraplp.Solver.OPTIMAL:
+        add_new_patterns()
+        if lp_solver.Solve() != pywraplp.Solver.OPTIMAL:
             break
-        lp_obj = sum(v.solution_value() for v in x)
-        duals = [c.dual_value() for c in cons]
+        lp_objective = sum(variable.solution_value() for variable in variables)
+        duals = [constraint.dual_value() for constraint in constraints]
         last_duals = duals
 
-        # Pricing: bounded knapsack DP over capacity (mm). O(capacity * m).
+        # Fast unbounded pricing is a safe search aid.  If its best value is
+        # at most one, demand-bounded pricing cannot exceed it either, so the
+        # restricted master is converged even when the returned column would
+        # contain more pieces than the job needs.  Otherwise, an over-demand
+        # column is not useful to an exact-demand master; price again with the
+        # actual demand limits before deciding whether to add it.
         dp = [0.0] * (capacity + 1)
         choice: list[int | None] = [None] * (capacity + 1)
-        for c in range(capacity + 1):
-            best, bc = dp[c], None
+        for space in range(capacity + 1):
+            best, best_type = dp[space], None
             for i in range(m):
-                if eff[i] <= c and dp[c - eff[i]] + duals[i] > best + 1e-9:
-                    best, bc = dp[c - eff[i]] + duals[i], i
-            dp[c], choice[c] = best, bc
-        pat = [0] * m
-        c = capacity
-        while c > 0 and choice[c] is not None:
-            pat[choice[c]] += 1
-            c -= eff[choice[c]]
-        if sum(duals[i] * pat[i] for i in range(m)) <= 1 + EPS:
+                if effective[i] <= space and dp[space - effective[i]] + duals[i] > best + 1e-9:
+                    best = dp[space - effective[i]] + duals[i]
+                    best_type = i
+            dp[space], choice[space] = best, best_type
+        pattern = [0] * m
+        space = capacity
+        while space > 0 and choice[space] is not None:
+            pattern[choice[space]] += 1
+            space -= effective[choice[space]]
+        pricing_value = sum(duals[i] * pattern[i] for i in range(m))
+        if pricing_value <= 1 + EPS:
             converged = True
             break
-        if pat in patterns:
-            converged = True  # numerical stall; treat as converged
+        if any(pattern[i] > demands[i] for i in range(m)):
+            pricing_value, pattern = _bounded_price(effective, duals, capacity, demands)
+            if pricing_value <= 1 + EPS:
+                converged = True
+                break
+        if pattern in patterns:
+            # A repeated column with positive reduced cost is a numerical
+            # stall, not proof that the full master has converged.
+            converged = False
             break
-        patterns.append(pat)
+        patterns.append(pattern)
 
-    # Integer restricted master over generated patterns (price-and-branch).
-    # Enrich with all near-optimal columns first so degenerate LPs (where
-    # many patterns share the optimal dual value) do not cost us the
-    # integer optimum.
-    pool = [list(p) for p in patterns]
-    pool_complete = False
-    if converged and lp_obj is not None:
-        enum_deadline = min(deadline + 10.0, time.time() + 10.0)
-        extra, pool_complete = _enumerate_near_optimal(
-            eff, last_duals, capacity, 1.0 - 1e-6, 4000, enum_deadline,
-            demands)
-        seen = {tuple(p) for p in pool}
-        for p in extra:
-            tp = tuple(p)
-            if tp not in seen:
-                seen.add(tp)
-                pool.append(p)
+    pool = [list(pattern) for pattern in patterns]
+    if converged and lp_objective is not None and last_duals is not None:
+        enumeration_deadline = min(deadline + 10.0, time.time() + 10.0)
+        extra, _ = _enumerate_near_optimal(
+            effective, last_duals, capacity, 1.0 - 1e-6, 4000,
+            enumeration_deadline, demands,
+        )
+        seen = {tuple(pattern) for pattern in pool}
+        for pattern in extra:
+            key = tuple(pattern)
+            if key not in seen:
+                seen.add(key)
+                pool.append(pattern)
 
-    ip_solver = pywraplp.Solver.CreateSolver("SCIP") or pywraplp.Solver.CreateSolver("CBC")
-    if ip_solver is None:
+    integer_solver = pywraplp.Solver.CreateSolver("SCIP") or pywraplp.Solver.CreateSolver("CBC")
+    if integer_solver is None:
         raise RuntimeError("no MIP solver (SCIP/CBC) available")
-    ip_solver.SetTimeLimit(int(ip_time_limit_s * 1000))
-    xi = [ip_solver.IntVar(0, ip_solver.infinity(), f"xi{k}") for k in range(len(pool))]
+    integer_solver.SetTimeLimit(int(ip_time_limit_s * 1000))
+    variables = [integer_solver.IntVar(0, integer_solver.infinity(), f"xi{k}") for k in range(len(pool))]
     for i in range(m):
-        ip_solver.Add(sum(pool[k][i] * xi[k] for k in range(len(pool))) == demands[i])
-    ip_solver.Minimize(sum(xi))
-    status = ip_solver.Solve()
+        integer_solver.Add(sum(pool[k][i] * variables[k] for k in range(len(pool))) == demands[i])
+    integer_solver.Minimize(sum(variables))
+    status = integer_solver.Solve()
     if status not in (pywraplp.Solver.OPTIMAL, pywraplp.Solver.FEASIBLE):
-        # Fall back to heuristic so the caller always gets a plan.
-        fb = heuristic_solve(lengths, demands, stock_len, kerf, trim,
-                             min_reusable, time_budget_s)
-        fb.error = f"integer master status={status}; heuristic fallback used"
-        return fb
-    counts = [int(round(v.solution_value())) for v in xi]
+        fallback = heuristic_solve(lengths, demands, stock_len, kerf, trim,
+                                   min_reusable, time_budget_s)
+        fallback.warnings.append(f"integer master status={status}; heuristic fallback used")
+        return fallback
+    counts = [int(round(variable.solution_value())) for variable in variables]
+    if any(abs(variable.solution_value() - count) > 1e-5 for variable, count in zip(variables, counts)):
+        fallback = heuristic_solve(lengths, demands, stock_len, kerf, trim,
+                                   min_reusable, time_budget_s)
+        fallback.warnings.append("integer master returned a non-integral solution; heuristic fallback used")
+        return fallback
     bars = _build_bars(pool, counts, lengths, stock_len, kerf, trim, min_reusable)
 
-    # Improve with bar elimination, then compare against the repacked
-    # best-fit-decreasing plan and keep whichever needs fewer bars.
-    # Both are valid plans; the certificate below is unaffected.
-    improved = _repack([b.pieces for b in bars], capacity, kerf)
-    alt = heuristic_solve(lengths, demands, stock_len, kerf, trim,
-                          min_reusable, time_budget_s)
-    alt_bins = [b.pieces for b in alt.bars]
-    candidates = [(len(bars), [b.pieces for b in bars]), (len(improved), improved),
-                  (len(alt_bins), alt_bins)]
-    best_n = min(c[0] for c in candidates)
-    chosen = next(c[1] for c in candidates if c[0] == best_n)
-    bars = [BarPlan(pieces=list(b),
-                    remainder_mm=capacity - _used(b, kerf),
-                    reusable=(capacity - _used(b, kerf)) >= min_reusable,
-                    utilisation_pct=sum(b) / stock_len * 100.0)
-            for b in chosen]
+    improved = _repack([bar.pieces for bar in bars], capacity, kerf)
+    alternative = heuristic_solve(lengths, demands, stock_len, kerf, trim,
+                                  min_reusable, time_budget_s)
+    candidates = [
+        (len(bars), [bar.pieces for bar in bars]),
+        (len(improved), improved),
+        (len(alternative.bars), [bar.pieces for bar in alternative.bars]),
+    ]
+    best_count = min(candidate[0] for candidate in candidates)
+    chosen = next(candidate[1] for candidate in candidates if candidate[0] == best_count)
+    bars = [
+        BarPlan(
+            pieces=list(bar),
+            remainder_mm=capacity - _used(bar, kerf),
+            reusable=_is_reusable(capacity - _used(bar, kerf), min_reusable),
+            utilisation_pct=sum(bar) / stock_len * 100.0,
+        )
+        for bar in chosen
+    ]
 
-    vol_lb = _volume_bound(lengths, demands, stock_len, kerf, trim)
-    if converged and lp_obj is not None:
-        # Gilmore-Gomory LP bound dominates any counting bound.
-        lower_bound = max(vol_lb, math.ceil(lp_obj - EPS))
-    else:
-        lower_bound = vol_lb
-
-    if len(bars) == lower_bound:
-        # Either the LP rounded-up bound is attained (certificate), or an
-        # uncertified run matched the volume bound (also a certificate).
-        optimality = "PROVEN_OPTIMAL"
-    elif converged:
-        optimality = "BEST_FOUND"
-    else:
-        optimality = "FEASIBLE"
+    warnings: list[str] = []
+    proofs = [volume_certificate(lengths, demands, stock_len, kerf, trim)]
+    lower_bounds = [certified_lower_bound(proofs[0])]
+    if last_duals is not None:
+        try:
+            dual_proof = dual_certificate(
+                lengths, demands, stock_len, kerf, trim, last_duals
+            )
+            lower_bounds.append(certified_lower_bound(dual_proof))
+            proofs.append(dual_proof)
+        except (CertificateError, ValueError, ArithmeticError) as exc:
+            warnings.append(f"dual certificate rejected; using counting bound: {exc}")
+    lower_bound = max(lower_bounds)
+    if len(bars) < lower_bound:
+        raise RuntimeError("internal error: certified lower bound exceeds feasible plan")
+    certificate = combine_certificates(proofs)
+    optimality = "PROVEN_OPTIMAL" if len(bars) == lower_bound else (
+        "BEST_FOUND" if converged else "FEASIBLE"
+    )
+    lp_bound = lp_objective if converged and lp_objective is not None else None
 
     import ortools
     solver_name = f"column-generation (ortools {ortools.__version__})"
-    return _summarise(bars, stock_len, kerf, trim, lower_bound,
-                      lp_obj if converged else None, optimality, solver_name,
-                      time.time() - t0, patterns=len(pool), iters=iters,
-                      converged=converged)
+    return _summarise(
+        bars, stock_len, kerf, trim, lower_bound, lp_bound, optimality,
+        solver_name, time.time() - started, patterns=len(pool),
+        iters=iterations, converged=converged, certificate=certificate,
+        warnings=warnings,
+    )
 
 
 def solve_group(lengths: list[int], demands: list[int], stock_len: int,
                 kerf: int = 0, trim: int = 0, min_reusable: int = 0,
                 time_budget_s: float = 45.0) -> SolveResult:
-    """Solve one (diameter, grade) group. Prefers CG, falls back to heuristic."""
+    """Solve one diameter/grade group, retaining a valid heuristic fallback."""
     try:
         return column_generation_solve(lengths, demands, stock_len, kerf, trim,
                                        min_reusable, time_budget_s)
     except ImportError:
         return heuristic_solve(lengths, demands, stock_len, kerf, trim,
                                min_reusable, time_budget_s)
-    except Exception as exc:  # solver failure must never lose the plan
-        fb = heuristic_solve(lengths, demands, stock_len, kerf, trim,
-                             min_reusable, time_budget_s)
-        fb.error = f"column generation failed ({exc}); heuristic fallback used"
-        return fb
+    except Exception as exc:
+        fallback = heuristic_solve(lengths, demands, stock_len, kerf, trim,
+                                   min_reusable, time_budget_s)
+        fallback.warnings.append(f"column generation failed ({exc}); heuristic fallback used")
+        return fallback
+
+
+def _finalize_job(groups: list[dict], output_groups: list[dict], totals: dict,
+                  stock_len: int, kerf: int, trim: int, min_reusable: int) -> dict:
+    """Independently validate a job before marking it exportable."""
+    try:
+        from .validation import ResultValidationError, validate_result
+    except ImportError:
+        from validation import ResultValidationError, validate_result
+    job = {
+        "stock_len_mm": stock_len,
+        "kerf_mm": kerf,
+        "trim_mm": trim,
+        "min_reusable_offcut_mm": min_reusable,
+        "groups": groups,
+    }
+    result = {"groups": output_groups, "totals": totals}
+    try:
+        checked = validate_result(job, result)
+    except ResultValidationError as exc:
+        result["validation"] = {
+            "status": "INVALID_RESULT",
+            "exportable": False,
+            "errors": list(exc.errors),
+        }
+        return result
+    except Exception as exc:
+        # Validation is a safety boundary.  Unexpected malformed input must not
+        # become a downloadable plan merely because the solver produced bars.
+        result["validation"] = {
+            "status": "INVALID_RESULT",
+            "exportable": False,
+            "errors": [f"independent validation failed: {type(exc).__name__}: {exc}"],
+        }
+        return result
+    result["validation"] = {
+        "status": "checked",
+        "exportable": checked["exportable"],
+        "certificates_verified": checked["certificates_verified"],
+        "calculation": checked["calculation"],
+        "optimisation": checked["optimisation"],
+        "engineering_input": checked["engineering_input"],
+        "mass_formula": checked["mass_formula"],
+        "groups": checked["groups"],
+        "totals": checked["totals"],
+    }
+    return result
 
 
 def solve_job(groups: list[dict], stock_len: int, kerf: int = 0, trim: int = 0,
-              min_reusable: int = 0, time_budget_s: float = 45.0) -> dict:
-    """Solve all (diameter, grade) groups independently (one stock length).
+              min_reusable: int = 0, time_budget_s: float = 45.0,
+              mode: str = "optimizer") -> dict:
+    """Solve all diameter/grade groups and independently validate the job.
 
-    groups: [{"diameter": 16, "grade": "B500BWR",
-              "lengths": [...], "quantities": [...]}, ...]
-    Returns {"groups": [...], "totals": {...}} with per-group results.
+    ``mode='heuristic'`` uses the same result schema and validation as the
+    optimizer path, so server exports cannot accidentally bypass final checks.
     """
-    out_groups = []
-    tot_bars = tot_useful = tot_kerf = tot_trim = 0
-    tot_reusable = tot_scrap = tot_consumption = 0
-    for g in groups:
-        r = solve_group(g["lengths"], g["quantities"], stock_len, kerf, trim,
-                        min_reusable, time_budget_s)
-        d = r.to_dict()
-        d.update({"diameter": g.get("diameter"), "grade": g.get("grade")})
-        out_groups.append(d)
-        tot_bars += r.bars_used
-        tot_useful += r.useful_mm
-        tot_kerf += r.kerf_loss_mm
-        tot_trim += r.trim_loss_mm
-        tot_reusable += r.reusable_offcut_mm
-        tot_scrap += r.scrap_mm
-        tot_consumption += r.total_consumption_mm
+    if mode not in {"optimizer", "heuristic"}:
+        raise ValueError("mode must be optimizer or heuristic")
+    output_groups = []
+    total_bars = total_pieces = total_useful = total_kerf = total_trim = 0
+    total_reusable = total_scrap = total_consumption = 0
+    for group in groups:
+        if mode == "heuristic":
+            result = heuristic_solve(
+                group["lengths"], group["quantities"], stock_len, kerf, trim,
+                min_reusable, time_budget_s,
+            )
+        else:
+            result = solve_group(
+                group["lengths"], group["quantities"], stock_len, kerf, trim,
+                min_reusable, time_budget_s,
+            )
+        item = result.to_dict()
+        item.update({"diameter": group.get("diameter"), "grade": group.get("grade")})
+        output_groups.append(item)
+        total_bars += result.bars_used
+        total_pieces += result.total_pieces
+        total_useful += result.useful_mm
+        total_kerf += result.kerf_loss_mm
+        total_trim += result.trim_loss_mm
+        total_reusable += result.reusable_offcut_mm
+        total_scrap += result.scrap_mm
+        total_consumption += result.total_consumption_mm
     totals = {
-        "bars_used": tot_bars,
-        "useful_mm": tot_useful,
-        "kerf_loss_mm": tot_kerf,
-        "trim_loss_mm": tot_trim,
-        "reusable_offcut_mm": tot_reusable,
-        "scrap_mm": tot_scrap,
-        "total_consumption_mm": tot_consumption,
-        "utilisation_pct": round(tot_useful / tot_consumption * 100, 2) if tot_consumption else 0.0,
-        "waste_pct": round((tot_scrap + tot_kerf + tot_trim) / tot_consumption * 100, 2) if tot_consumption else 0.0,
+        "bars_used": total_bars,
+        "total_pieces": total_pieces,
+        "useful_mm": total_useful,
+        "kerf_loss_mm": total_kerf,
+        "trim_loss_mm": total_trim,
+        "reusable_offcut_mm": total_reusable,
+        "scrap_mm": total_scrap,
+        "total_consumption_mm": total_consumption,
+        "utilisation_pct": round(total_useful / total_consumption * 100, 2) if total_consumption else 0.0,
+        "waste_pct": round((total_scrap + total_kerf + total_trim) / total_consumption * 100, 2) if total_consumption else 0.0,
     }
-    return {"groups": out_groups, "totals": totals}
+    return _finalize_job(groups, output_groups, totals, stock_len, kerf, trim,
+                         min_reusable)

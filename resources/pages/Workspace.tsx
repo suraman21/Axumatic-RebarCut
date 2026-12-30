@@ -21,6 +21,7 @@ import {
   IconAlert,
   IconBars,
   IconCheck,
+  IconGrid,
   IconPlus,
   IconScissors,
   IconSettings,
@@ -36,9 +37,9 @@ import {
  * underneath it — and the button that moves you on sits in a bar that never
  * scrolls away.
  *
- * The steps live in the left rail rather than in a row of tabs, because the rail
- * is also where the job's other two doors are: start a new one, or go back to one
- * you already did.
+ * The steps live in the top bar as tabs, while the sidebar holds job tools such
+ * as manual column mapping and a new job. This keeps process navigation separate
+ * from the actions that help with the schedule itself.
  */
 const FLOW_PATHS = ['/app', '/app/uploads', '/app/optimisations', '/app/plans'];
 
@@ -181,7 +182,7 @@ function RecentJobs({
   );
 }
 
-/** Read-only view of what the API reports. Reached from the rail's foot. */
+/** Read-only view of what the API reports. Reached from the sidebar foot. */
 function Settings({ state }: { state: HealthState }) {
   const data = state.kind === 'ready' ? state.data : undefined;
   const rows: Array<[string, string]> = [
@@ -273,6 +274,7 @@ export function Workspace({ path }: { path: string }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [run, setRun] = useState<RunAction | null>(null);
+  const [mappingRequested, setMappingRequested] = useState(false);
 
   const engineReady = engineVerdict(state).tone === 'ok';
   const jobs = jobsFrom(uploads, plans);
@@ -297,7 +299,20 @@ export function Workspace({ path }: { path: string }) {
     if (!onSettings && !FLOW_PATHS.includes(path)) go('/app');
   }, [onSettings, path]);
 
+  function openMapping(): void {
+    if (imported) {
+      setMappingRequested(true);
+      setPlan(null);
+      setStage('check');
+      go('/app');
+      window.setTimeout(() => {
+        document.getElementById('manual-column-mapping')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 0);
+    }
+  }
+
   function startOver(): void {
+    setMappingRequested(false);
     setPlan(null);
     setImported(null);
     setStage('check');
@@ -335,6 +350,7 @@ export function Workspace({ path }: { path: string }) {
           previewError: null,
         });
       }
+      setMappingRequested(false);
       setStage('check');
       go('/app');
       window.scrollTo({ top: 0 });
@@ -351,17 +367,30 @@ export function Workspace({ path }: { path: string }) {
   const preview = imported?.preview ?? null;
   const readyToPlan = Boolean(preview) && (preview?.summary.importable_rows ?? 0) > 0 && !preview?.summary.open_question;
   const fileLabel = plan?.filename ?? imported?.upload.filename ?? null;
+  const stepAvailable = (index: number): boolean => {
+    if (index === 0) return true;
+    if (index === 1) return imported !== null;
+    if (index === 2) return imported !== null && readyToPlan;
+    return plan !== null;
+  };
+  const stepUnavailableReason = (index: number): string => {
+    if (index === 1) return 'Upload a schedule first';
+    if (index === 2) return 'Check the schedule and answer any question first';
+    if (index === 3) return 'Plan the bars first';
+    return '';
+  };
 
   const goto = (index: number): void => {
+    if (!stepAvailable(index)) return;
+    setMappingRequested(false);
     if (index === 0) {
       startOver();
       return;
     }
-    if (index === 3 && plan) return;
     if (index === 3) return;
     if (index >= 1 && imported) {
       setPlan(null);
-      setStage(index === 2 && readyToPlan ? 'run' : 'check');
+      setStage(index === 2 ? 'run' : 'check');
       window.scrollTo({ top: 0 });
     }
   };
@@ -380,37 +409,29 @@ export function Workspace({ path }: { path: string }) {
           </span>
         </a>
 
-        <button type="button" className="btn btn--primary btn--block rail__new" onClick={startOver}>
-          <IconPlus width={15} height={15} />
-          New job
-        </button>
-
-        {/* The rail is the job: the four steps, where you are, and the way back
-            to any step you have already done. */}
-        <nav className="rail" aria-label="Cutting plan steps">
-          {STEPS.map((step, index) => {
-            const done = index < current;
-            const reachable = index === 0 || (index <= 3 && imported !== null) || (index === 3 && plan !== null);
-            return (
-              <button
-                type="button"
-                key={step.key}
-                className={`rail-step${index === current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
-                aria-current={index === current ? 'step' : undefined}
-                disabled={!reachable}
-                onClick={() => goto(index)}
-              >
-                <span className="rail-step__mark" aria-hidden="true">
-                  {done ? <IconCheck width={12} height={12} /> : index + 1}
-                </span>
-                <span className="rail-step__text">
-                  <strong>{step.label}</strong>
-                  <small>{step.hint}</small>
-                </span>
-              </button>
-            );
-          })}
+        <nav className="sidebar__nav" aria-label="Job tools">
+          <div className="sidebar__group">Job tools</div>
+          <button
+            type="button"
+            className="nav-item"
+            disabled={!imported}
+            title={imported ? 'Choose the worksheet and map each column by hand' : 'Upload a schedule first'}
+            onClick={openMapping}
+          >
+            <IconGrid width={16} height={16} />
+            Manual mapping
+            <span className="nav-item__badge">Tool</span>
+          </button>
+          <button type="button" className="nav-item" onClick={startOver}>
+            <IconPlus width={16} height={16} />
+            New job
+          </button>
         </nav>
+        {!imported ? (
+          <p className="sidebar__hint">Upload a schedule before using manual mapping.</p>
+        ) : (
+          <p className="sidebar__hint">Choose the worksheet and columns when the automatic import needs help.</p>
+        )}
 
         <div className="sidebar__foot">
           <StatusChip state={state} onClick={refresh} />
@@ -429,16 +450,32 @@ export function Workspace({ path }: { path: string }) {
 
       <div className="main">
         <div className="topbar">
-          <span className="topbar__crumb">Step {current + 1} of 4 · {STEPS[current].label}</span>
-          {fileLabel ? (
-            <>
-              <span className="muted" aria-hidden="true">
-                /
-              </span>
-              <span className="topbar__title">{fileLabel}</span>
-            </>
-          ) : null}
+          <nav className="progress" aria-label="Cutting plan steps">
+            {STEPS.map((step, index) => {
+              const done = index < current;
+              const reachable = stepAvailable(index);
+              const unavailableReason = stepUnavailableReason(index);
+              return (
+                <button
+                  type="button"
+                  key={step.key}
+                  className={`progress__item${index === current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+                  aria-current={index === current ? 'step' : undefined}
+                  aria-label={reachable ? step.label : `${step.label} — ${unavailableReason}`}
+                  title={reachable ? step.hint : `${step.label} unavailable: ${unavailableReason}`}
+                  disabled={!reachable}
+                  onClick={() => goto(index)}
+                >
+                  <span className="progress__mark" aria-hidden="true">
+                    {done ? <IconCheck width={12} height={12} /> : index + 1}
+                  </span>
+                  <span className="progress__label">{step.label}</span>
+                </button>
+              );
+            })}
+          </nav>
           <div className="topbar__actions">
+            {fileLabel ? <span className="topbar__title">{fileLabel}</span> : null}
             <span className="avatar" aria-hidden="true">
               AR
             </span>
@@ -469,6 +506,8 @@ export function Workspace({ path }: { path: string }) {
               {current === 0 || current === 1 ? (
                 <Schedules
                   imported={current === 0 ? null : imported}
+                  mappingRequested={mappingRequested}
+                  onMappingOpenChange={setMappingRequested}
                   onImported={(next) => {
                     setImported(next);
                     setStage('check');

@@ -101,6 +101,7 @@
     .button:active { transform: translateY(1px); }
     .button.secondary { color: var(--green-dark); background: var(--mint); border: 1px solid #cde4d5; }
     .button.secondary:hover { background: #d5ecdf; }
+    .button.disabled { opacity: .45; pointer-events: none; }
     .button.full { width: 100%; margin-top: 18px; }
     .button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
     .status { min-height: 22px; margin-top: 12px; color: var(--muted); font-size: 13px; }
@@ -236,13 +237,14 @@
       </div>
       <form id="solve-form">
         <div class="settings-grid">
-          <div class="field"><label for="stock-len">Stock length (mm)</label><input id="stock-len" type="number" min="100" max="30000" step="1" value="12000" required></div>
-          <div class="field"><label for="kerf">Kerf / saw loss (mm)</label><input id="kerf" type="number" min="0" max="200" step="1" value="5" required></div>
-          <div class="field"><label for="trim">End trim (mm)</label><input id="trim" type="number" min="0" max="5000" step="1" value="10" required></div>
-          <div class="field"><label for="reusable">Reusable offcut (mm)</label><input id="reusable" type="number" min="0" step="1" value="300" required></div>
+          <div class="field"><label for="stock-len">Stock length (mm)</label><input id="stock-len" type="number" min="1000" max="30000" step="1" value="12000" required></div>
+          <div class="field"><label for="kerf">Kerf / saw loss (mm)</label><input id="kerf" type="number" min="0" max="50" step="1" value="5" required></div>
+          <div class="field"><label for="trim">End trim (mm)</label><input id="trim" type="number" min="0" max="500" step="1" value="20" required></div>
+          <div class="field"><label for="reusable">Reusable offcut (mm)</label><input id="reusable" type="number" min="0" max="5000" step="1" value="1000" required></div>
           <div class="field"><label for="time-budget">Time budget / group (sec)</label><input id="time-budget" type="number" min="0.5" max="30" step="0.5" value="8" required></div>
           <div class="field"><label for="mode">Engine</label><select id="mode"><option value="optimizer">Column generation + integer master</option><option value="heuristic">Fast heuristic (BFD)</option></select></div>
         </div>
+        <div class="notice info">Defaults match the PC request contract. Exports require validated arithmetic; feasible or best-found plans remain labelled for review. Engineering input is never marked checked here.</div>
         <div class="check-field">
           <input id="allow-partial" type="checkbox">
           <label for="allow-partial">Allow a partial plan
@@ -421,11 +423,17 @@
       const result = record.result;
       const totals = result.totals || {};
       const groups = result.groups || [];
-      const optimality = groups.map((group) => group.optimality).filter(Boolean);
-      const badge = optimality.includes('PROVEN_OPTIMAL') && !optimality.includes('BEST_FOUND') && !optimality.includes('FEASIBLE')
-        ? 'PROVEN OPTIMAL' : 'BEST FOUND / REVIEW';
+      const validation = result.validation || {};
+      const canExport = validation.status === 'checked' && validation.exportable === true;
+      const optimisation = validation.optimisation || 'unverified';
+      const badge = !canExport ? 'VALIDATION FAILED' : optimisation === 'proven'
+        ? 'PROVEN OPTIMAL' : optimisation === 'feasible' ? 'FEASIBLE / REVIEW' : 'BEST FOUND / REVIEW';
       $('result-badge').textContent = badge;
-      $('result-badge').className = `result-badge ${badge.includes('PROVEN') ? '' : 'feasible'}`;
+      $('result-badge').className = `result-badge ${optimisation === 'proven' && canExport ? '' : 'feasible'}`;
+      $('download-csv').classList.toggle('disabled', !canExport);
+      $('download-json').classList.toggle('disabled', !canExport);
+      $('download-csv').setAttribute('aria-disabled', String(!canExport));
+      $('download-json').setAttribute('aria-disabled', String(!canExport));
       const excluded = record.excluded_rows || [];
       $('result-content').innerHTML = `
         <div class="result-hero"><div><strong>${esc(data.filename)}</strong><div class="subtle">${esc(record.settings.mode === 'heuristic' ? 'Fast heuristic' : 'Column-generation optimiser')} · ${esc(totals.bars_used)} stock bars</div></div><span class="subtle">${esc(result.groups?.[0]?.solver || 'solver complete')}</span></div>
@@ -435,23 +443,40 @@
           <div class="metric"><strong>${pct(totals.waste_pct)}</strong><span>waste</span></div>
           <div class="metric"><strong>${fmt(groups.reduce((sum, group) => sum + (group.total_pieces || 0), 0))}</strong><span>pieces planned</span></div>
         </div>
+        <div class="notice ${canExport ? 'info' : 'warn'}"><strong>Calculation: ${esc(validation.calculation || 'not checked')} · Optimisation: ${esc(optimisation)} · Engineering input: ${esc(validation.engineering_input || 'not_checked')}</strong><div class="subtle">${canExport ? 'Downloads are enabled for this checked preview; a feasible gap is not an optimality proof.' : 'Downloads are disabled. Run the optimiser again and resolve the validation error.'}</div></div>
+        <div class="notice info">${validation.totals ? `<strong>Nominal mass (d²/162 kg/m):</strong> ${fmt(validation.totals.weight_kg)} kg cut into pieces · ${fmt(validation.totals.stock_weight_kg)} kg bought in stock bars. This is a commercial estimate, not a weighbridge certificate.` : 'Mass summary is unavailable until the result is revalidated.'}</div>
         ${excluded.length ? `<div class="notice warn"><strong>${excluded.length} row(s) excluded from this partial plan.</strong><details><summary>Show excluded rows</summary><pre>${esc(JSON.stringify(excluded, null, 2).slice(0, 10000))}</pre></details></div>` : ''}
         ${(record.import_attention || []).filter((item) => item.severity === 'action').length ? `<div class="notice info">Import warnings are listed in Step 2. Review them before using this plan on site.</div>` : ''}
         <h3 class="section-title">By diameter and grade</h3>
         ${groups.map((group) => `<div class="group-card"><div class="group-top"><span>Ø${esc(group.diameter)} · ${esc(group.grade || 'UNSPECIFIED')}</span><span>${fmt(group.bars_used)} bars</span></div><div class="group-meta">${fmt(group.total_pieces)} pieces · ${pct(group.utilisation_pct)} utilised · ${esc(group.optimality || '—')} · ${esc(group.runtime_s || 0)} s</div>${group.error ? `<div class="group-error">${esc(group.error)}</div>` : ''}</div>`).join('')}
         <details><summary>Show solver settings and group details</summary><pre>${esc(JSON.stringify({settings: record.settings, groups: groups.map((group) => ({diameter: group.diameter, grade: group.grade, lengths: group.lengths, quantities: group.quantities, bars_used: group.bars_used, optimality: group.optimality, lower_bound_bars: group.lower_bound_bars, gap_pct: group.gap_pct, solver: group.solver, error: group.error}))}, null, 2).slice(0, 16000))}</pre></details>`;
-      if (cloudMode) {
+      if (!canExport) {
+        $('download-csv').removeAttribute('href');
+        $('download-json').removeAttribute('href');
+      } else if (cloudMode) {
         // Serverless invocations cannot rely on a later export request finding
         // the uploaded file or result. Build both downloads in the browser.
-        const csvRows = [['diameter_mm', 'grade', 'bar_number', 'piece_count', 'pieces_mm', 'remainder_mm', 'reusable_offcut', 'utilisation_pct']];
+        const csvRows = [['diameter_mm', 'grade', 'bar_number', 'piece_count', 'pieces_mm', 'remainder_mm', 'reusable_offcut', 'utilisation_pct', 'optimality', 'calculation', 'engineering_input']];
+        // Python's JSON encoding retains `.0` on integral floats.  Preserve
+        // that representation for the one floating-point CSV column so the
+        // serverless and stateful downloads contain the same cell values.
+        const csvNumber = (value, floatingPoint = false) => {
+          const text = String(value ?? '');
+          return floatingPoint && typeof value === 'number' && Number.isInteger(value)
+            ? `${text}.0` : text;
+        };
         for (const group of groups) {
           (group.bars || []).forEach((bar, index) => {
             const pieces = bar.pieces_mm || [];
-            csvRows.push([group.diameter, group.grade, index + 1, pieces.length, pieces.join(';'), bar.remainder_mm, bar.reusable ? 'yes' : 'no', bar.utilisation_pct]);
+            csvRows.push([group.diameter, group.grade, index + 1, pieces.length, pieces.join(';'), bar.remainder_mm, bar.reusable ? 'yes' : 'no', csvNumber(bar.utilisation_pct, true), group.optimality, validation.calculation || 'checked', validation.engineering_input || 'not_checked']);
           });
         }
-        const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-        const csv = '\ufeff' + csvRows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+        const csvCell = (value) => {
+          let text = String(value ?? '');
+          if (text && '=+-@\t\r'.includes(text[0])) text = "'" + text;
+          return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        };
+        const csv = '\ufeff' + csvRows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
         const json = JSON.stringify({
           job_id: 'cloud', filename: data.filename, import: record.import_stats,
           excluded_rows: excluded, settings: record.settings, result: result
@@ -539,7 +564,11 @@
         }
         const data = await responseJSON(response);
         state.record = data.record;
-        setStatus('solve-status', 'Cutting plan ready. Download it below.', '');
+        const validation = data.record?.result?.validation || {};
+        const ready = validation.status === 'checked' && validation.exportable === true;
+        setStatus('solve-status', ready
+          ? 'Validated cutting plan ready. Downloads are enabled below.'
+          : 'The result did not pass validation; downloads are disabled.', ready ? '' : 'error');
         renderResult(data);
       } catch (error) {
         setStatus('solve-status', error.message, 'error');

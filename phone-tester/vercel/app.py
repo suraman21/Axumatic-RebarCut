@@ -87,11 +87,11 @@ async def schedule_request(request: Request) -> JSONResponse:
             settings = core.solve_settings({
                 "stock_len_mm": core.form_value(form, "stock_len_mm", "12000"),
                 "kerf_mm": core.form_value(form, "kerf_mm", "5"),
-                "trim_mm": core.form_value(form, "trim_mm", "10"),
-                "min_reusable_offcut_mm": core.form_value(form, "min_reusable_offcut_mm", "300"),
+                "trim_mm": core.form_value(form, "trim_mm", "20"),
+                "min_reusable_offcut_mm": core.form_value(form, "min_reusable_offcut_mm", "1000"),
                 "time_budget_s": core.form_value(form, "time_budget_s", "8"),
                 "mode": core.form_value(form, "mode", "optimizer"),
-                "allow_partial": core.form_value(form, "allow_partial", "false").lower() in {"1", "true", "yes", "on"},
+                "allow_partial": core.form_value(form, "allow_partial", "false"),
             })
             try:
                 record = core.solve_job_record(job, settings)

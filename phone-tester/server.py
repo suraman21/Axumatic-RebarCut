@@ -26,7 +26,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from optimizer.bbs import BbsError, parse_file
-from optimizer.solver import heuristic_solve, solve_job
+from optimizer.solver import solve_job
+from optimizer.validation import ResultValidationError, validate_result
 
 
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
@@ -46,6 +47,8 @@ def json_bytes(payload: object) -> bytes:
 def number(value: object, name: str, *, default: float, minimum: float, maximum: float,
            integer: bool = False) -> int | float:
     """Read a bounded numeric setting without accepting NaN or infinity."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number, not a boolean")
     if value is None or value == "":
         value = default
     try:
@@ -258,53 +261,47 @@ def make_groups(payload: dict, excluded: list[dict]) -> list[dict]:
 
 def heuristic_job(groups: list[dict], stock_len: int, kerf: int, trim: int,
                   min_reusable: int, time_budget: float) -> dict:
-    """Run the same grouped job through the solver's pure-Python fallback."""
-    output_groups = []
-    totals = {
-        "bars_used": 0,
-        "useful_mm": 0,
-        "kerf_loss_mm": 0,
-        "trim_loss_mm": 0,
-        "reusable_offcut_mm": 0,
-        "scrap_mm": 0,
-        "total_consumption_mm": 0,
-    }
-    for group in groups:
-        result = heuristic_solve(
-            group["lengths"], group["quantities"], stock_len, kerf, trim,
-            min_reusable, time_budget,
-        )
-        item = result.to_dict()
-        item.update({"diameter": group["diameter"], "grade": group["grade"]})
-        output_groups.append(item)
-        for key in totals:
-            totals[key] += getattr(result, key)
-    totals["utilisation_pct"] = (
-        round(totals["useful_mm"] / totals["total_consumption_mm"] * 100, 2)
-        if totals["total_consumption_mm"] else 0.0
+    """Run the heuristic through the same validation/export boundary as CG."""
+    return solve_job(
+        groups, stock_len, kerf, trim, min_reusable, time_budget,
+        mode="heuristic",
     )
-    totals["waste_pct"] = (
-        round((totals["scrap_mm"] + totals["kerf_loss_mm"] + totals["trim_loss_mm"])
-              / totals["total_consumption_mm"] * 100, 2)
-        if totals["total_consumption_mm"] else 0.0
-    )
-    return {"groups": output_groups, "totals": totals}
+
+
+def boolean(value: object, name: str) -> bool:
+    """Parse a form/JSON boolean without treating the string 'false' as true."""
+    if isinstance(value, bool):
+        return value
+    if value is None or value == "":
+        return False
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be true or false")
 
 
 def solve_settings(body: dict) -> dict:
+    # These are the PC JobRequest ranges/defaults.  Keep the phone API from
+    # accepting settings the production request contract would reject.
     stock = number(body.get("stock_len_mm"), "Stock length", default=12000,
-                   minimum=100, maximum=30000, integer=True)
-    kerf = number(body.get("kerf_mm"), "Kerf", default=5, minimum=0, maximum=200, integer=True)
-    trim = number(body.get("trim_mm"), "End trim", default=10, minimum=0, maximum=5000, integer=True)
+                   minimum=1000, maximum=30000, integer=True)
+    kerf = number(body.get("kerf_mm"), "Kerf", default=5, minimum=0, maximum=50, integer=True)
+    trim = number(body.get("trim_mm"), "End trim", default=20, minimum=0, maximum=500, integer=True)
     reusable = number(body.get("min_reusable_offcut_mm"), "Reusable offcut",
-                      default=300, minimum=0, maximum=stock, integer=True)
+                      default=1000, minimum=0, maximum=5000, integer=True)
     budget = number(body.get("time_budget_s"), "Time budget", default=8,
                     minimum=0.5, maximum=30)
     mode = str(body.get("mode", "optimizer")).lower()
     if mode not in {"optimizer", "heuristic"}:
         raise ValueError("Mode must be optimizer or heuristic")
-    if kerf + trim >= stock:
-        raise ValueError("Kerf and end trim must leave some usable stock length")
+    if trim * 2 >= stock:
+        raise ValueError("End trim is too large for the chosen stock length")
+    if reusable > stock // 2:
+        raise ValueError("Reusable offcut cannot exceed half a stock bar")
     return {
         "stock_len_mm": int(stock),
         "kerf_mm": int(kerf),
@@ -312,7 +309,7 @@ def solve_settings(body: dict) -> dict:
         "min_reusable_offcut_mm": int(reusable),
         "time_budget_s": float(budget),
         "mode": mode,
-        "allow_partial": bool(body.get("allow_partial", False)),
+        "allow_partial": boolean(body.get("allow_partial", False), "Allow partial"),
     }
 
 
@@ -341,24 +338,23 @@ def solve_job_record(job: dict, settings: dict) -> dict:
         raise ValueError("No clean rows are available to optimise")
 
     # The solver is CPU-intensive.  Serialising solves keeps a phone request
-    # from competing with another test on the same preview.
+    # from competing with another test on the same preview.  Both engine modes
+    # use the same final validation hook; heuristic mode is not an export bypass.
     with SOLVE_LOCK:
-        if settings["mode"] == "heuristic":
-            result = heuristic_job(
-                groups, settings["stock_len_mm"], settings["kerf_mm"],
-                settings["trim_mm"], settings["min_reusable_offcut_mm"],
-                settings["time_budget_s"],
-            )
-        else:
-            result = solve_job(
-                groups=groups,
-                stock_len=settings["stock_len_mm"],
-                kerf=settings["kerf_mm"],
-                trim=settings["trim_mm"],
-                min_reusable=settings["min_reusable_offcut_mm"],
-                time_budget_s=settings["time_budget_s"],
-            )
-    job["result"] = {
+        result = solve_job(
+            groups=groups,
+            stock_len=settings["stock_len_mm"],
+            kerf=settings["kerf_mm"],
+            trim=settings["trim_mm"],
+            min_reusable=settings["min_reusable_offcut_mm"],
+            time_budget_s=settings["time_budget_s"],
+            mode=settings["mode"],
+        )
+    validation = result.get("validation") or {}
+    if validation.get("status") != "checked" or validation.get("exportable") is not True:
+        detail = "; ".join((validation.get("errors") or ["result was not validated"])[:3])
+        raise ValueError(f"The solver result failed validation and cannot be exported: {detail}")
+    record = {
         "result": result,
         "settings": settings,
         "groups": groups,
@@ -366,24 +362,88 @@ def solve_job_record(job: dict, settings: dict) -> dict:
         "import_stats": payload.get("stats", {}),
         "import_attention": payload.get("attention", []),
     }
-    return job["result"]
+    # Replace the solver-supplied envelope with a freshly recomputed one.  The
+    # download payload therefore cannot inherit tampered validation totals.
+    checked_record(record)
+    job["result"] = record
+    return record
+
+
+def checked_record(record: dict) -> dict:
+    """Revalidate a stored result immediately before any download is released.
+
+    A result already marked invalid is never resurrected by a later call.  For
+    older in-memory records without a validation envelope, the same independent
+    validator is still run before export.
+    """
+    result = record.get("result") if isinstance(record, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("Run the optimiser before downloading a result")
+    stored = result.get("validation")
+    if "validation" in result and (
+        not isinstance(stored, dict)
+        or stored.get("status") != "checked"
+        or stored.get("exportable") is not True
+    ):
+        # Missing envelopes are supported for older in-memory records, but a
+        # present malformed or explicitly invalid envelope must never be
+        # ignored and replaced by a fresh approval.
+        raise ValueError("This result failed validation and cannot be exported")
+    job = {
+        "settings": record.get("settings"),
+        "groups": record.get("groups"),
+    }
+    try:
+        checked = validate_result(job, result)
+    except ResultValidationError as exc:
+        raise ValueError(f"Result validation failed; download refused: {exc}") from exc
+    except Exception as exc:
+        raise ValueError(
+            f"Result validation failed ({type(exc).__name__}); download refused"
+        ) from exc
+    result["validation"] = {
+        "status": "checked",
+        "exportable": checked["exportable"],
+        "certificates_verified": checked["certificates_verified"],
+        "calculation": checked["calculation"],
+        "optimisation": checked["optimisation"],
+        "engineering_input": checked["engineering_input"],
+        "mass_formula": checked["mass_formula"],
+        "groups": checked["groups"],
+        "totals": checked["totals"],
+    }
+    return checked
+
+
+def csv_cell(value: object) -> str:
+    """Prevent spreadsheet formula execution in uploaded text fields."""
+    text = "" if value is None else str(value)
+    if text and text[0] in "=+-@\t\r":
+        text = "'" + text
+    return text
 
 
 def export_cut_list(record: dict) -> bytes:
+    checked = checked_record(record)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow([
+    header = [
         "diameter_mm", "grade", "bar_number", "piece_count", "pieces_mm",
-        "remainder_mm", "reusable_offcut", "utilisation_pct",
-    ])
+        "remainder_mm", "reusable_offcut", "utilisation_pct", "optimality",
+        "calculation", "engineering_input",
+    ]
+    writer.writerow([csv_cell(value) for value in header])
     for group in record["result"].get("groups", []):
         for index, bar in enumerate(group.get("bars", []), start=1):
             pieces = bar.get("pieces_mm", [])
-            writer.writerow([
+            row = [
                 group.get("diameter", ""), group.get("grade", ""), index, len(pieces),
                 ";".join(str(piece) for piece in pieces), bar.get("remainder_mm", ""),
                 "yes" if bar.get("reusable") else "no", bar.get("utilisation_pct", ""),
-            ])
+                group.get("optimality", ""), checked.get("calculation", "checked"),
+                checked.get("engineering_input", "not_checked"),
+            ]
+            writer.writerow([csv_cell(value) for value in row])
     return ("\ufeff" + output.getvalue()).encode("utf-8")
 
 
@@ -446,6 +506,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 if not record:
                     raise ValueError("Run the optimiser before downloading a result")
                 if fmt == "json":
+                    checked_record(record)
                     payload = {
                         "job_id": job_id,
                         "filename": job["filename"],

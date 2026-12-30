@@ -315,4 +315,19 @@ return [
         Assert::contains('is a letter or two from the diameter', $notes[0]['detail']);
         Assert::contains('could also be a quantity', $notes[0]['detail']);
     },
+
+    'an inferred length column explains the values and names a usable column action' => static function (): void {
+        $notes = ImportAttention::notes([
+            ['kind' => 'columns', 'code' => 'column_uncertain', 'field' => 'length_mm', 'column' => 3,
+             'header' => '7,410', 'match' => 'inferred', 'confidence' => 'low',
+             'samples' => ['7,740', '2,980', '3,085'], 'options' => []],
+        ], [], []);
+
+        Assert::same('Which column holds the cutting length?', $notes[0]['question']);
+        Assert::contains('values in column D', $notes[0]['detail']);
+        Assert::contains('“7,410” is a sheet value, not a confirmed column name', $notes[0]['detail']);
+        Assert::contains('Choose the column that contains the cutting length below', $notes[0]['detail']);
+        Assert::same(false, str_contains($notes[0]['detail'], 'heading “7,410”'));
+        Assert::same('3', $notes[0]['options'][0]['value']);
+    },
 ];
