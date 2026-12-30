@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#102a2e">
+  <title>Axumatic · Phone BBS Tester</title>
+  <style>
+    :root {
+      --ink: #17282b;
+      --muted: #617276;
+      --paper: #f5f7f4;
+      --card: #ffffff;
+      --line: #dce5e1;
+      --green: #0d6b58;
+      --green-dark: #084c40;
+      --mint: #e4f3eb;
+      --amber: #9a5b08;
+      --amber-bg: #fff5df;
+      --red: #a13b35;
+      --red-bg: #fff0ed;
+      --shadow: 0 12px 36px rgba(22, 54, 50, .07);
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font: inherit; }
+    button, select, input, textarea { -webkit-tap-highlight-color: transparent; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .58; }
+    .topbar {
+      background: #102a2e;
+      color: #fff;
+      padding: 18px max(20px, calc((100vw - 1060px) / 2));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 750; letter-spacing: -.02em; }
+    .brand-mark {
+      display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
+      color: #102a2e; background: #b9e6c9; font-size: 19px; font-weight: 900;
+    }
+    .brand small { display: block; color: #a9c5c1; font-size: 11px; font-weight: 500; letter-spacing: .04em; }
+    .live-pill { color: #c9f1d7; font-size: 12px; white-space: nowrap; }
+    .live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #8ee6a9; }
+    main { width: min(1060px, calc(100% - 32px)); margin: 0 auto; padding: 30px 0 54px; }
+    .hero { margin: 4px 0 25px; max-width: 720px; }
+    .eyebrow { color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 8px 0 10px; font-size: clamp(28px, 5vw, 43px); line-height: 1.08; letter-spacing: -.045em; }
+    h2 { margin: 0; font-size: 20px; letter-spacing: -.025em; }
+    h3 { margin: 0 0 8px; font-size: 15px; }
+    p { margin: 0; }
+    .hero p { color: var(--muted); font-size: 16px; }
+    .drive-note {
+      margin: 18px 0; padding: 13px 16px; border: 1px solid #cde4d5; border-radius: 13px;
+      background: var(--mint); color: #285c4c; font-size: 13px;
+    }
+    .drive-note a { color: var(--green-dark); font-weight: 700; }
+    .card {
+      margin: 18px 0; padding: 22px; background: var(--card); border: 1px solid var(--line);
+      border-radius: var(--radius); box-shadow: var(--shadow);
+    }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .step { color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
+    .subtle { color: var(--muted); font-size: 13px; }
+    .file-drop {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      min-height: 142px; padding: 20px; text-align: center; border: 1.5px dashed #9fc8b5;
+      border-radius: 14px; background: #f8fcf9; cursor: pointer; transition: background .15s, border-color .15s;
+    }
+    .file-drop:hover, .file-drop:focus-within { background: #eef9f1; border-color: var(--green); }
+    .file-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .file-icon { font-size: 29px; line-height: 1; }
+    .file-title { font-weight: 750; color: var(--green-dark); }
+    .file-name { max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+    .options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label, .field-label { color: #3e5354; font-size: 12px; font-weight: 700; }
+    .field input, .field select, .field textarea {
+      width: 100%; min-height: 44px; padding: 10px 12px; color: var(--ink); background: #fff;
+      border: 1px solid #cbd9d3; border-radius: 10px; outline: none;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(13,107,88,.12); }
+    .field .hint { color: var(--muted); font-size: 11px; font-weight: 400; }
+    .button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px;
+      padding: 11px 18px; border: 0; border-radius: 11px; color: #fff; background: var(--green);
+      font-weight: 750; text-decoration: none; transition: background .15s, transform .15s;
+    }
+    .button:hover { background: var(--green-dark); }
+    .button:active { transform: translateY(1px); }
+    .button.secondary { color: var(--green-dark); background: var(--mint); border: 1px solid #cde4d5; }
+    .button.secondary:hover { background: #d5ecdf; }
+    .button.full { width: 100%; margin-top: 18px; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .status { min-height: 22px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+    .status.error { color: var(--red); }
+    .status.busy { color: var(--green); }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .stat { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: #fbfdfc; }
+    .stat-value { display: block; color: var(--green-dark); font-size: 23px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+    .stat-label { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .notice { padding: 12px 14px; margin: 12px 0; border-radius: 11px; font-size: 13px; }
+    .notice.warn { color: #714307; background: var(--amber-bg); border: 1px solid #f0d7a4; }
+    .notice.error { color: var(--red); background: var(--red-bg); border: 1px solid #efc8c1; }
+    .notice.info { color: #285c4c; background: var(--mint); border: 1px solid #cde4d5; }
+    .attention-list { display: grid; gap: 8px; margin: 12px 0; }
+    .attention-item { padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fcfdfc; }
+    .attention-item.action { border-color: #efd5a0; background: #fffaf0; }
+    .attention-title { font-weight: 700; font-size: 13px; }
+    .attention-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+    details { margin-top: 8px; }
+    summary { color: var(--green); cursor: pointer; font-size: 12px; font-weight: 700; }
+    pre { max-height: 260px; overflow: auto; padding: 10px; border-radius: 8px; background: #f1f5f2; color: #385054; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 11px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { padding: 10px; color: #486063; background: #f1f6f3; text-align: left; white-space: nowrap; }
+    td { padding: 10px; border-top: 1px solid var(--line); vertical-align: top; }
+    td.num, th.num { text-align: right; }
+    .row-problem { color: var(--red); font-size: 11px; }
+    .section-title { margin: 22px 0 10px; }
+    .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .check-field { display: flex; align-items: flex-start; gap: 10px; margin-top: 17px; padding: 12px; border-radius: 11px; background: #f7faf8; }
+    .check-field input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--green); flex: 0 0 auto; }
+    .check-field label { color: #3e5354; font-size: 13px; }
+    .check-field small { display: block; margin-top: 3px; color: var(--muted); }
+    .result-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .result-badge { display: inline-block; padding: 5px 9px; border-radius: 999px; color: var(--green-dark); background: var(--mint); font-size: 11px; font-weight: 800; letter-spacing: .03em; }
+    .result-badge.feasible { color: var(--amber); background: var(--amber-bg); }
+    .result-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }
+    .metric { padding: 14px; border-radius: 12px; background: #102a2e; color: #fff; }
+    .metric strong { display: block; font-size: 25px; letter-spacing: -.04em; }
+    .metric span { color: #b5d0ca; font-size: 11px; }
+    .group-card { margin-top: 10px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; }
+    .group-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 750; }
+    .group-meta { margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .group-error { margin-top: 7px; color: var(--red); font-size: 12px; }
+    .feedback { width: 100%; min-height: 110px; resize: vertical; }
+    .footer { color: var(--muted); text-align: center; font-size: 12px; padding: 12px 0 0; }
+    .footer code { color: var(--green-dark); }
+    @media (min-width: 760px) {
+      .options-grid, .settings-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .card { padding: 26px; }
+    }
+    @media (max-width: 520px) {
+      main { width: min(100% - 22px, 1060px); padding-top: 22px; }
+      .topbar { padding: 14px 16px; }
+      .live-pill { font-size: 10px; }
+      .card { padding: 17px; border-radius: 15px; }
+      .stats, .result-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .options-grid, .settings-grid { grid-template-columns: 1fr; }
+      .button-row .button { width: 100%; }
+      th, td { padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">A</span><span>Axumatic<small>REBAR CUT · PHONE TESTER</small></span></div>
+    <span class="live-pill"><span class="live-dot"></span>Live preview</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow">No PC needed</div>
+      <h1>Test a BBS from your phone.</h1>
+      <p>Upload a bar bending schedule, check what the importer read, then build a cutting plan with the project’s Python engine.</p>
+    </section>
+
+    <div class="drive-note">
+      Your test files are in <a href="https://drive.google.com/drive/folders/1HLBVur0GLiicSYFTpTZBvbOPeWrmhoHe" target="_blank" rel="noopener">Google Drive · BBS Test Data (Large)</a>.
+      Download one to your phone first, then choose it below. This is a test harness, not the full production app.
+    </div>
+
+    <section class="card" id="upload-card">
+      <div class="card-head">
+        <div><div class="step">Step 1</div><h2>Upload &amp; read the schedule</h2></div>
+        <span class="subtle">XLSX · XLSM · CSV · TSV</span>
+      </div>
+      <form id="parse-form">
+        <label class="file-drop" for="file-input">
+          <span class="file-icon">↥</span>
+          <span class="file-title">Choose your BBS file</span>
+          <span class="file-name" id="file-name">Tap to browse your phone’s files</span>
+          <input id="file-input" name="file" type="file" accept=".xlsx,.xlsm,.csv,.tsv" required>
+        </label>
+        <div class="options-grid">
+          <div class="field">
+            <label for="length-unit">Cutting length unit</label>
+            <select id="length-unit"><option value="auto">Auto-detect</option><option value="mm">Millimetres (mm)</option><option value="cm">Centimetres (cm)</option><option value="m">Metres (m)</option></select>
+            <span class="hint">Use a fixed unit if auto-detect is unsure.</span>
+          </div>
+          <div class="field">
+            <label for="dedupe">Cross-sheet repeats</label>
+            <select id="dedupe"><option value="drop">Drop repeats (safe default)</option><option value="keep">Keep every copy</option><option value="ask">Ask / flag only</option></select>
+            <span class="hint">Repeated sheets can otherwise double the steel.</span>
+          </div>
+          <div class="field">
+            <label for="default-grade">Default steel grade <span class="hint">(optional)</span></label>
+            <input id="default-grade" placeholder="e.g. B500BWR" maxlength="32">
+          </div>
+          <div class="field">
+            <label for="sheet-index">Sheet number <span class="hint">(optional)</span></label>
+            <input id="sheet-index" type="number" min="0" step="1" placeholder="Auto: all schedule sheets">
+            <span class="hint">Zero-based; leave blank for all sheets.</span>
+          </div>
+        </div>
+        <button class="button full" id="parse-button" type="submit">Read schedule &amp; review import</button>
+        <div class="status" id="parse-status" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <section class="card" id="review-card" hidden>
+      <div class="card-head">
+        <div><div class="step">Step 2</div><h2>Review the import</h2></div>
+        <span class="subtle" id="review-file"></span>
+      </div>
+      <div id="review-content"></div>
+    </section>
+
+    <section class="card" id="solve-card" hidden>
+      <div class="card-head">
+        <div><div class="step">Step 3</div><h2>Set stock &amp; run the optimiser</h2></div>
+        <span class="subtle">12 m is the usual Ethiopian stock length</span>
+      </div>
+      <form id="solve-form">
+        <div class="settings-grid">
+          <div class="field"><label for="stock-len">Stock length (mm)</label><input id="stock-len" type="number" min="100" max="30000" step="1" value="12000" required></div>
+          <div class="field"><label for="kerf">Kerf / saw loss (mm)</label><input id="kerf" type="number" min="0" max="200" step="1" value="5" required></div>
+          <div class="field"><label for="trim">End trim (mm)</label><input id="trim" type="number" min="0" max="5000" step="1" value="10" required></div>
+          <div class="field"><label for="reusable">Reusable offcut (mm)</label><input id="reusable" type="number" min="0" step="1" value="300" required></div>
+          <div class="field"><label for="time-budget">Time budget / group (sec)</label><input id="time-budget" type="number" min="0.5" max="30" step="0.5" value="8" required></div>
+          <div class="field"><label for="mode">Engine</label><select id="mode"><option value="optimizer">Column generation + integer master</option><option value="heuristic">Fast heuristic (BFD)</option></select></div>
+        </div>
+        <div class="check-field">
+          <input id="allow-partial" type="checkbox">
+          <label for="allow-partial">Allow a partial plan
+            <small>Exclude rows with import errors or lengths that do not fit. You will see exactly which rows were left out.</small>
+          </label>
+        </div>
+        <button class="button full" id="solve-button" type="submit">Run cutting optimiser</button>
+        <div class="status" id="solve-status" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <section class="card" id="result-card" hidden>
+      <div class="card-head">
+        <div><div class="step">Step 4</div><h2>Your cutting plan</h2></div>
+        <span class="result-badge" id="result-badge"></span>
+      </div>
+      <div id="result-content"></div>
+      <div class="button-row">
+        <a class="button secondary" id="download-csv" href="#" download>Download cut list · CSV</a>
+        <a class="button secondary" id="download-json" href="#" download>Download full result · JSON</a>
+      </div>
+    </section>
+
+    <section class="card" id="feedback-card" hidden>
+      <div class="card-head"><div><div class="step">Tell me what happened</div><h2>Feedback for the next improvement</h2></div></div>
+      <div class="field"><label for="feedback">Your experience</label><textarea class="feedback" id="feedback" placeholder="File, import issues, runtime, bars used, anything slow or confusing…"></textarea></div>
+      <div class="button-row"><button class="button secondary" id="copy-feedback" type="button">Copy feedback template</button></div>
+      <div class="status" id="feedback-status" role="status"></div>
+    </section>
+
+    <p class="footer">Standalone preview · uploads are temporary · <code>Axumatic RebarCut</code></p>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    // Vercel is stateless: the selected File stays in the browser and is sent
+    // again with the solve request. Local preview keeps its original session API.
+    const cloudMode = window.PHONE_TESTER_CLOUD === true ||
+      location.hostname.endsWith('.vercel.app') ||
+      new URLSearchParams(location.search).has('cloud');
+    const state = { jobId: null, filename: '', parse: null, record: null, file: null, parseOptions: null };
+    const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+    const fmt = (value) => new Intl.NumberFormat().format(Number(value || 0));
+    const pct = (value) => `${Number(value || 0).toFixed(2)}%`;
+
+    function setStatus(id, message, kind = '') {
+      const node = $(id);
+      node.textContent = message || '';
+      node.className = `status ${kind}`.trim();
+    }
+
+    function setBusy(parseBusy, solveBusy) {
+      if (parseBusy !== undefined) {
+        $('parse-button').disabled = parseBusy;
+        $('parse-button').textContent = parseBusy ? 'Reading schedule…' : 'Read schedule & review import';
+      }
+      if (solveBusy !== undefined) {
+        $('solve-button').disabled = solveBusy;
+        $('solve-button').textContent = solveBusy ? 'Building cutting plan…' : 'Run cutting optimiser';
+      }
+    }
+
+    async function responseJSON(response) {
+      let data;
+      try { data = await response.json(); }
+      catch (_) { throw new Error(`The preview returned an unreadable response (${response.status}).`); }
+      if (!response.ok || !data.ok) {
+        const error = new Error(data.error?.message || `Request failed (${response.status}).`);
+        error.detail = data.error?.detail;
+        error.code = data.error?.code;
+        throw error;
+      }
+      return data;
+    }
+
+    function attentionTitle(item) {
+      const titles = {
+        length_unit_ambiguous: 'Check the cutting-length unit',
+        duplicate_across_sheets: 'The same bars appear on multiple sheets',
+        repeats_kept: 'Cross-sheet repeats were kept',
+        duplicate_rows: 'Repeated rows were found',
+        rows_need_attention: 'Some rows need attention',
+        table_incomplete: 'A table could not be read completely',
+        totals_disagree: 'The sheet totals do not agree',
+        columns_interpreted: 'Some columns were interpreted from their values',
+        columns_borrowed: 'A repeated heading was borrowed from the table above',
+        summary_rows_skipped: 'Total / subtotal rows were skipped',
+        note_rows_skipped: 'Notes were skipped',
+        several_tables: 'Several schedule tables were read'
+      };
+      return titles[item.code] || item.code || item.kind || 'Import note';
+    }
+
+    function attentionMeta(item) {
+      const bits = [];
+      if (item.rows !== undefined) bits.push(`${fmt(item.rows)} row(s)`);
+      if (item.pieces !== undefined) bits.push(`${fmt(item.pieces)} piece(s)`);
+      if (item.tables !== undefined && typeof item.tables === 'number') bits.push(`${item.tables} table(s)`);
+      if (item.unit) bits.push(`detected unit: ${item.unit}`);
+      if (item.header) bits.push(`header: ${item.header}`);
+      if (item.checked) bits.push(`${item.checked} total(s) checked`);
+      return bits.join(' · ');
+    }
+
+    function renderAttention(items) {
+      if (!items || !items.length) return '<div class="notice info">No import warnings were reported.</div>';
+      return `<div class="attention-list">${items.map((item) => {
+        const action = item.severity === 'action' || item.question;
+        const details = item.details || item.figures || item.samples || item.tables || item.options;
+        return `<div class="attention-item ${action ? 'action' : ''}">
+          <div class="attention-title">${esc(attentionTitle(item))}</div>
+          ${attentionMeta(item) ? `<div class="attention-meta">${esc(attentionMeta(item))}</div>` : ''}
+          ${item.question ? `<div class="attention-meta">${esc(item.question)}</div>` : ''}
+          ${details ? `<details><summary>Show details</summary><pre>${esc(JSON.stringify(details, null, 2).slice(0, 5000))}</pre></details>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    function renderColumns(columns) {
+      const entries = Object.entries(columns || {});
+      if (!entries.length) return '';
+      return `<h3 class="section-title">Detected columns</h3><div class="table-wrap"><table>
+        <thead><tr><th>Field</th><th>Sheet heading</th><th>Column</th><th>Match</th></tr></thead><tbody>
+        ${entries.map(([field, info]) => `<tr><td>${esc(field)}</td><td>${esc(info.header || '—')}</td><td class="num">${esc((info.column ?? 0) + 1)}</td><td>${esc(info.match || info.confidence || '—')}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+
+    function renderRows(rows) {
+      if (!rows || !rows.length) return '';
+      return `<h3 class="section-title">First rows read</h3><div class="table-wrap"><table>
+        <thead><tr><th>Sheet / row</th><th>Mark</th><th>Ø</th><th class="num">Length</th><th class="num">Qty</th><th>Grade</th><th>Check</th></tr></thead><tbody>
+        ${rows.slice(0, 12).map((row) => `<tr>
+          <td>${esc(row.sheet_name || '—')} / ${esc(row.source_row || '—')}</td>
+          <td>${esc(row.bar_mark || row.member_ref || '—')}</td><td>${esc(row.diameter_mm || '—')}</td>
+          <td class="num">${esc(row.length_mm || '—')}</td><td class="num">${esc(row.quantity || '—')}</td>
+          <td>${esc(row.grade || '—')}</td>
+          <td>${row.problems && row.problems.length ? `<span class="row-problem">${esc(row.problems.map((p) => p.code || p.field).join(', '))}</span>` : 'OK'}</td>
+        </tr>`).join('')}</tbody></table></div>`;
+    }
+
+    function renderReview(data) {
+      const parse = data.parse;
+      const stats = parse.stats || {};
+      state.jobId = data.job_id || (cloudMode ? 'cloud' : null);
+      state.filename = data.filename;
+      state.parse = parse;
+      state.parseOptions = data.parse_options || state.parseOptions;
+      state.record = null;
+      $('review-file').textContent = data.filename;
+      $('review-content').innerHTML = `
+        <div class="stats">
+          <div class="stat"><span class="stat-value">${fmt(stats.rows)}</span><span class="stat-label">rows read</span></div>
+          <div class="stat"><span class="stat-value">${fmt(stats.sheets)}</span><span class="stat-label">schedule sheets</span></div>
+          <div class="stat"><span class="stat-value">${fmt(stats.pieces)}</span><span class="stat-label">clean pieces</span></div>
+          <div class="stat"><span class="stat-value">${fmt(stats.with_problems)}</span><span class="stat-label">flagged rows</span></div>
+        </div>
+        ${stats.blocks_unread ? `<div class="notice warn">${fmt(stats.blocks_unread)} table block(s) were not fully readable. A partial plan must be allowed before solving.</div>` : ''}
+        ${stats.with_problems ? `<div class="notice warn">${fmt(stats.with_problems)} row(s) have import problems. They will not be sent to the solver unless the schedule is corrected.</div>` : ''}
+        ${parse.units?.ambiguous ? `<div class="notice warn">The length unit is ambiguous. Choose a fixed unit above and read the file again before solving.</div>` : ''}
+        ${renderAttention(parse.attention)}
+        ${renderColumns(parse.columns)}
+        ${renderRows(parse.rows)}
+        <details><summary>Show full import report</summary><pre>${esc(JSON.stringify({sheet: parse.sheet, header: parse.header, units: parse.units, totals: parse.totals, stats: parse.stats}, null, 2).slice(0, 12000))}</pre></details>`;
+      $('review-card').hidden = false;
+      $('solve-card').hidden = false;
+      $('result-card').hidden = true;
+      $('feedback-card').hidden = true;
+      $('solve-status').textContent = '';
+      $('solve-card').scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+
+    function renderResult(data) {
+      const record = data.record;
+      const result = record.result;
+      const totals = result.totals || {};
+      const groups = result.groups || [];
+      const optimality = groups.map((group) => group.optimality).filter(Boolean);
+      const badge = optimality.includes('PROVEN_OPTIMAL') && !optimality.includes('BEST_FOUND') && !optimality.includes('FEASIBLE')
+        ? 'PROVEN OPTIMAL' : 'BEST FOUND / REVIEW';
+      $('result-badge').textContent = badge;
+      $('result-badge').className = `result-badge ${badge.includes('PROVEN') ? '' : 'feasible'}`;
+      const excluded = record.excluded_rows || [];
+      $('result-content').innerHTML = `
+        <div class="result-hero"><div><strong>${esc(data.filename)}</strong><div class="subtle">${esc(record.settings.mode === 'heuristic' ? 'Fast heuristic' : 'Column-generation optimiser')} · ${esc(totals.bars_used)} stock bars</div></div><span class="subtle">${esc(result.groups?.[0]?.solver || 'solver complete')}</span></div>
+        <div class="result-metrics">
+          <div class="metric"><strong>${fmt(totals.bars_used)}</strong><span>stock bars</span></div>
+          <div class="metric"><strong>${pct(totals.utilisation_pct)}</strong><span>utilisation</span></div>
+          <div class="metric"><strong>${pct(totals.waste_pct)}</strong><span>waste</span></div>
+          <div class="metric"><strong>${fmt(groups.reduce((sum, group) => sum + (group.total_pieces || 0), 0))}</strong><span>pieces planned</span></div>
+        </div>
+        ${excluded.length ? `<div class="notice warn"><strong>${excluded.length} row(s) excluded from this partial plan.</strong><details><summary>Show excluded rows</summary><pre>${esc(JSON.stringify(excluded, null, 2).slice(0, 10000))}</pre></details></div>` : ''}
+        ${(record.import_attention || []).filter((item) => item.severity === 'action').length ? `<div class="notice info">Import warnings are listed in Step 2. Review them before using this plan on site.</div>` : ''}
+        <h3 class="section-title">By diameter and grade</h3>
+        ${groups.map((group) => `<div class="group-card"><div class="group-top"><span>Ø${esc(group.diameter)} · ${esc(group.grade || 'UNSPECIFIED')}</span><span>${fmt(group.bars_used)} bars</span></div><div class="group-meta">${fmt(group.total_pieces)} pieces · ${pct(group.utilisation_pct)} utilised · ${esc(group.optimality || '—')} · ${esc(group.runtime_s || 0)} s</div>${group.error ? `<div class="group-error">${esc(group.error)}</div>` : ''}</div>`).join('')}
+        <details><summary>Show solver settings and group details</summary><pre>${esc(JSON.stringify({settings: record.settings, groups: groups.map((group) => ({diameter: group.diameter, grade: group.grade, lengths: group.lengths, quantities: group.quantities, bars_used: group.bars_used, optimality: group.optimality, lower_bound_bars: group.lower_bound_bars, gap_pct: group.gap_pct, solver: group.solver, error: group.error}))}, null, 2).slice(0, 16000))}</pre></details>`;
+      if (cloudMode) {
+        // Serverless invocations cannot rely on a later export request finding
+        // the uploaded file or result. Build both downloads in the browser.
+        const csvRows = [['diameter_mm', 'grade', 'bar_number', 'piece_count', 'pieces_mm', 'remainder_mm', 'reusable_offcut', 'utilisation_pct']];
+        for (const group of groups) {
+          (group.bars || []).forEach((bar, index) => {
+            const pieces = bar.pieces_mm || [];
+            csvRows.push([group.diameter, group.grade, index + 1, pieces.length, pieces.join(';'), bar.remainder_mm, bar.reusable ? 'yes' : 'no', bar.utilisation_pct]);
+          });
+        }
+        const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+        const csv = '\ufeff' + csvRows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+        const json = JSON.stringify({
+          job_id: 'cloud', filename: data.filename, import: record.import_stats,
+          excluded_rows: excluded, settings: record.settings, result: result
+        }, null, 2);
+        $('download-csv').href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+        $('download-json').href = URL.createObjectURL(new Blob([json], {type: 'application/json;charset=utf-8'}));
+      } else {
+        const query = `job_id=${encodeURIComponent(state.jobId)}`;
+        $('download-csv').href = `/api/export?${query}&format=csv`;
+        $('download-json').href = `/api/export?${query}&format=json`;
+      }
+      $('result-card').hidden = false;
+      $('feedback-card').hidden = false;
+      $('result-card').scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+
+    $('file-input').addEventListener('change', () => {
+      const file = $('file-input').files[0];
+      $('file-name').textContent = file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : 'Tap to browse your phone’s files';
+    });
+
+    $('parse-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const file = $('file-input').files[0];
+      if (!file) { setStatus('parse-status', 'Choose a BBS file first.', 'error'); return; }
+      const form = new FormData();
+      state.file = file;
+      form.append('file', file);
+      form.append('length_unit', $('length-unit').value);
+      form.append('dedupe', $('dedupe').value);
+      form.append('default_grade', $('default-grade').value.trim());
+      if ($('sheet-index').value !== '') form.append('sheet', $('sheet-index').value);
+      if (cloudMode) form.append('action', 'parse');
+      setBusy(true, undefined);
+      setStatus('parse-status', 'Reading sheets and checking headers…', 'busy');
+      try {
+        const response = await fetch(cloudMode ? '/api/index' : '/api/parse', {method: 'POST', body: form});
+        const data = await responseJSON(response);
+        state.parseOptions = data.parse_options;
+        setStatus('parse-status', 'Import read. Review the warnings below.', '');
+        renderReview(data);
+      } catch (error) {
+        setStatus('parse-status', error.message, 'error');
+        if (error.detail) console.warn('Import detail:', error.detail);
+      } finally { setBusy(false, undefined); }
+    });
+
+    $('solve-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if ((!state.jobId && !cloudMode) || (cloudMode && !state.file)) {
+        setStatus('solve-status', 'Read a schedule first.', 'error'); return;
+      }
+      const payload = {
+        job_id: state.jobId,
+        stock_len_mm: Number($('stock-len').value),
+        kerf_mm: Number($('kerf').value),
+        trim_mm: Number($('trim').value),
+        min_reusable_offcut_mm: Number($('reusable').value),
+        time_budget_s: Number($('time-budget').value),
+        mode: $('mode').value,
+        allow_partial: $('allow-partial').checked
+      };
+      setBusy(undefined, true);
+      setStatus('solve-status', cloudMode ? 'Uploading the file and optimising each group. Large files can take a while…' : 'Optimising each diameter and grade group. Large files can take a while…', 'busy');
+      try {
+        let response;
+        if (cloudMode) {
+          // A new serverless invocation may not have the previous job in memory.
+          // Send the File again together with the import and solver settings.
+          const form = new FormData();
+          form.append('action', 'solve');
+          form.append('file', state.file);
+          form.append('length_unit', $('length-unit').value);
+          form.append('dedupe', $('dedupe').value);
+          form.append('default_grade', $('default-grade').value.trim());
+          if ($('sheet-index').value !== '') form.append('sheet', $('sheet-index').value);
+          for (const [key, value] of Object.entries(payload)) {
+            if (key !== 'job_id') form.append(key, String(value));
+          }
+          response = await fetch('/api/index', {method: 'POST', body: form});
+        } else {
+          response = await fetch('/api/solve', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+          });
+        }
+        const data = await responseJSON(response);
+        state.record = data.record;
+        setStatus('solve-status', 'Cutting plan ready. Download it below.', '');
+        renderResult(data);
+      } catch (error) {
+        setStatus('solve-status', error.message, 'error');
+        if (error.code === 'review_required') {
+          $('solve-status').textContent += ' You can tick “Allow a partial plan” and try again.';
+        }
+      } finally { setBusy(undefined, false); }
+    });
+
+    function feedbackTemplate() {
+      const totals = state.record?.result?.totals || {};
+      const groups = state.record?.result?.groups || [];
+      return [
+        `File: ${state.filename || '—'}`,
+        `Import: ${state.parse?.stats?.rows || 0} rows read; ${state.parse?.stats?.with_problems || 0} flagged; ${state.parse?.stats?.blocks_unread || 0} unreadable block(s).`,
+        `Solve: ${state.record?.settings?.mode || '—'}; ${totals.bars_used || 0} bars; ${pct(totals.utilisation_pct)} utilisation; ${pct(totals.waste_pct)} waste.`,
+        `Optimality: ${[...new Set(groups.map((group) => group.optimality).filter(Boolean))].join(', ') || '—'}.`,
+        `Export: CSV and JSON download tested: ${state.record ? 'yes' : 'not yet'}.`,
+        'What felt wrong or slow:'
+      ].join('\n');
+    }
+
+    $('copy-feedback').addEventListener('click', async () => {
+      const text = feedbackTemplate();
+      $('feedback').value = text;
+      try {
+        await navigator.clipboard.writeText(text);
+        setStatus('feedback-status', 'Feedback template copied.', '');
+      } catch (_) {
+        $('feedback').select();
+        setStatus('feedback-status', 'Template added below. Copy it from the text box.', '');
+      }
+    });
+  </script>
+</body>
+</html>
