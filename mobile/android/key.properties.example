@@ -1,0 +1,7 @@
+# Copy this file to key.properties and replace every placeholder locally.
+# key.properties and the keystore are ignored by Git; never commit credentials.
+keyAlias=your-release-alias
+keyPassword=your-key-password
+# Relative to mobile/android/, for example ../axumatic-release.jks
+storeFile=../axumatic-release.jks
+storePassword=your-keystore-password

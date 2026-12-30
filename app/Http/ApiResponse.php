@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Auth\AuthException;
 use App\Import\ImportException;
 use App\Process\ProcessException;
 use App\Support\ErrorCatalog;
@@ -28,6 +29,8 @@ final class ApiResponse
     {
         try {
             return Json::success($handler(), $successStatus);
+        } catch (AuthException $error) {
+            return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (ImportException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (RequestException $error) {
@@ -57,6 +60,8 @@ final class ApiResponse
     {
         try {
             return $handler();
+        } catch (AuthException $error) {
+            return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (ImportException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (RequestException $error) {

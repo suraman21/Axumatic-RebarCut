@@ -2,8 +2,10 @@
 
 Three contracts live here:
 
-1. **Browser ↔ PHP** — JSON over HTTPS. Writes are same-origin and
-   `content-type: application/json`; accounts and sessions are not built yet.
+1. **Browser ↔ PHP** — JSON over HTTPS. JSON writes are same-origin and use
+   `content-type: application/json`; workbook upload uses `multipart/form-data`.
+   Clerk is the initial identity provider, but PHP verifies every protected
+   request and owns the authorization decision.
 2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
    normalised rows (§6). Implemented and tested against the customer's own file.
 3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
@@ -17,12 +19,12 @@ Three contracts live here:
 |---|---|
 | Base path | `/api` |
 | Media type | `application/json; charset=utf-8` (uploads: `multipart/form-data`) |
-| IDs | 32 hex characters (file store `storage/`, plan ids), opaque to the client |
+| IDs | File-store upload/plan ids are 32 hex characters; internal user ids are canonical UUIDs. All are opaque to the client. |
 | Timestamps | ISO-8601 UTC, `2026-12-28T09:15:00Z` |
 | Lengths | integers, millimetres, field names end in `_mm` |
 | Counts | integers, field names are plural (`bars`, `pieces`) |
 | Percentages | numbers with 2 decimals (`98.48`) |
-| Auth | none yet: single operator, local install. Writes are refused cross-origin (`E2008`) until accounts ship |
+| Auth | `Authorization: Bearer <Clerk session JWT>` on protected routes. PHP verifies RS256, issuer, time claims and optional audience; ownership uses the internal user UUID, never Clerk's `sub` |
 | Error shape | `{"error":{"code":"E2003","message":"…","details":{…},"correlation_id":"…"}}` |
 | Success shape | `{"data":…}` always, success or not; failures are `{"error":…}` |
 | Versioning | additive changes only; breaking changes require `/api/v2` |
@@ -56,6 +58,7 @@ never contains paths or stack traces.
 | `GET` | `/api/optimisations/{id}/export.pdf` | A4 cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
 | `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `GET` | `/api/auth/me` | authenticated internal user, role and provider; no external identity in the response | built |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
 | `GET` | `/api/error-catalog` | every error code with its user-facing message | built |
 
@@ -78,6 +81,54 @@ Errors used on this path:
 | `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
 | `E4001` | 507 | the workspace could not be written; the envelope carries a `correlation_id` |
 | `E2008` | 400 | malformed request: bad JSON, wrong type, out-of-range parameter |
+| `E1100` | 401 | no Bearer credential, or a malformed Authorization header |
+| `E1101` | 401 | JWT signature, issuer, audience or time validation failed |
+| `E1102` | 503 | Clerk keys or the account store are temporarily unavailable |
+| `E1103` | 403 | an authenticated user attempted an operation outside their permission |
+| `E1104` | 409 | a local account already uses the profile email; automatic linking is refused |
+
+### 2.0 Authentication and the shared web/Android session
+
+The web app and the Flutter Android client in `mobile/` use **one Clerk application**.
+The browser publishable key and the native app's public configuration identify
+that application; neither contains a Clerk secret key. The PHP backend does not
+need a Clerk secret either: it retrieves Clerk's public JWKS over HTTPS and
+verifies the token itself on every protected API request.
+
+The web client obtains a fresh session token with Clerk's `getToken()` and sends
+it as `Authorization: Bearer …`. Set `VITE_CLERK_TOKEN_TEMPLATE` to the same
+session-token template name used by Flutter when a custom template is needed.
+If that template adds an `aud` claim, set `CLERK_AUDIENCE` to the same value on
+PHP. The audience check is optional for Clerk's default session token, but must
+be configured whenever the deployment relies on it.
+
+PHP verifies the signature and `iss`, `exp`, `nbf`/`iat` (when present), then
+maps the verified `sub` through `auth_identities`. The first authenticated
+request creates a permanent internal `users.id` UUID when necessary. Project
+and schedule ownership, roles and permission checks use only that UUID. Clerk's
+`sub` is an external reference, not a foreign key, and an email match never
+automatically links two accounts.
+
+Protected routes are `/api/auth/me`, all upload/preview/optimisation/history
+routes, and all plan export routes. `/api/health`, `/api/error-catalog` and the
+API index remain public. A missing or invalid token returns `E1100`/`E1101`;
+frontend route guards are only a convenience, never the security boundary.
+
+Configuration is in `.env` (see `docs/LOCAL-SETUP.md`):
+
+```dotenv
+CLERK_DOMAIN=your-instance.clerk.accounts.dev
+# Or set CLERK_ISSUER and CLERK_JWKS_URL explicitly.
+CLERK_AUDIENCE=
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
+VITE_CLERK_TOKEN_TEMPLATE=
+```
+
+Apply `database/migrations/0004_authentication.sql` before the first protected
+request. No Node.js server or background authentication service is required.
+The online Flutter client's build-time settings and verification limits are in
+[`mobile/README.md`](../mobile/README.md); it uses the same routes and does not
+introduce a second identity or calculation service.
 
 ### 2.1 `POST /api/uploads`
 

@@ -300,3 +300,26 @@ test('manual mapping is a labelled modal rather than a hidden inline panel', () 
   assert.match(html, /Manual column mapping/);
   assert.match(html, /Apply mapping/);
 });
+
+test('API calls attach the current Clerk Bearer token without storing it', async () => {
+  const { registerApiTokenProvider } = await server.ssrLoadModule('/lib/apiAuth.ts');
+  const { listUploads } = await server.ssrLoadModule('/api/client.ts');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (path, init) => {
+    request = { path, init };
+    return new Response(JSON.stringify({ data: { uploads: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const unregister = registerApiTokenProvider(async () => 'clerk-session-token');
+  try {
+    await listUploads();
+    assert.equal(request.path, '/api/uploads');
+    assert.equal(request.init.headers.authorization, 'Bearer clerk-session-token');
+  } finally {
+    unregister();
+    globalThis.fetch = originalFetch;
+  }
+});

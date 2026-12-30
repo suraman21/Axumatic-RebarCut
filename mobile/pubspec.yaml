@@ -1,0 +1,23 @@
+name: axumatic_rebarcut_mobile
+description: Online Flutter client for the Axumatic RebarCut cutting-plan API.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.2
+  flutter: ">=3.27.4"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  clerk_flutter: 0.0.18-beta
+  file_picker: ^8.1.2
+  http: ^1.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

@@ -223,6 +223,45 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-28 — agent — online Flutter client source
+
+- Added the separate Android-first `mobile/` client for the user's online-first
+  request: shared Clerk sign-in, Bearer tokens, upload/preview/mapping, server
+  optimisation, history/detail and explicit sign-out. Mapping re-reads now
+  preserve the web client's automatic-versus-explicit answer rules, the
+  calculate action waits for importable rows with no open question, and plan
+  warnings include sheet-total mismatches. Added the
+  Android shell, Gradle wrapper and local release-signing configuration; no
+  solver, offline cache or authentication/ownership rule was changed.
+- Recorded [ADR-0032](ADR/0032-online-flutter-client-before-offline-solving.md)
+  and the explicit MVP mobile exception. Offline calculation and low-end-device
+  solving remain deferred.
+- **Not verified:** Flutter/Dart SDK is absent, so `flutter analyze`, `flutter
+  test`, Android build, live Clerk/device flows and memory use have not run.
+  Existing PHP-WASM/frontend checks from the prior session remain unchanged.
+
+### 2026-12-28 — agent — Clerk authentication and per-user ownership
+
+- Added `@clerk/react` sign-up, sign-in, account/profile and user-menu surfaces,
+  with fresh Bearer tokens attached by the API client. The public marketing page
+  remains available; protected workspace routes are fail-closed without a Clerk
+  key or session.
+- Added provider-neutral internal UUID/identity abstractions, RS256/JWKS
+  verification, transactional MariaDB identity mapping, migration
+  `0004_authentication.sql`, and backend ownership checks for uploads, plans,
+  previews, optimisation and exports. Clerk `sub` values remain external
+  references; email matches do not automatically link accounts.
+- Audited file-store listing and legacy fallback: access filtering happens
+  before list limits, and a plan must have both an accessible owner and an
+  accessible parent upload. Legacy ownerless uploads are not exposed to a new
+  user implicitly.
+- **Verified in PHP-WASM 8.4.29:** 298 tests / 2 345 assertions / 0 failures,
+  including precomputed-token RS256, tamper, audience/expiry and cross-user
+  isolation tests. **Verified in Node:** typecheck, production build and 11/11
+  frontend tests. Native PHP lint, live Clerk/JWKS, MariaDB migration writes,
+  real browser flows and Flutter integration remain deployment checks; no
+  credentials or production data were created.
+
 ### 2026-12-29 — agent — the bars are drawn, and the grid stays on
 
 - **The operator read the rendered sheet and rejected two things:** it was

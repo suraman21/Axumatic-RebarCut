@@ -1,0 +1,11 @@
+.dart_tool/
+.packages
+build/
+.pub/
+.env
+.env.*
+android/local.properties
+android/key.properties
+android/app/google-services.json
+*.jks
+*.keystore

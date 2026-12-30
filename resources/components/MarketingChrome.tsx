@@ -63,6 +63,9 @@ export function SiteHeader() {
           <a className="btn btn--quiet" href="/api/health">
             API status
           </a>
+          <AppLink to="/sign-in" className="btn btn--quiet">
+            Sign in
+          </AppLink>
           <AppLink to="/app" className="btn btn--primary btn--sm">
             Open the workspace
           </AppLink>

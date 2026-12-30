@@ -9,6 +9,9 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   root: 'resources',
+  // Read the repository .env for VITE_CLERK_* values. Vite still exposes only
+  // VITE_-prefixed values to browser code; database secrets stay server-side.
+  envDir: '..',
   base: '/assets/',
   plugins: [react()],
   build: {

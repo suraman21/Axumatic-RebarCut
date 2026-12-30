@@ -42,6 +42,13 @@ rebar/
 │   ├── lib/                      tiny history router, useHealth hook
 │   ├── styles/app.css            design tokens + every component style
 │   └── public/favicon.svg        copied to public/assets/ by Vite
+├── mobile/                       online-first Flutter Android client (ADR-0032)
+│   ├── pubspec.yaml              pinned Flutter/Clerk dependencies
+│   ├── lib/api/                  HTTPS API client, JSON models, request builder
+│   ├── lib/screens/              upload, mapping, workspace and plan screens
+│   ├── lib/app.dart              shared Clerk gate and configuration screen
+│   ├── android/                  Android shell; local keys/properties ignored
+│   └── test/                     API/request/model contract regressions
 ├── optimizer/                    Python optimisation engine (exists, tested)
 │   ├── __init__.py  solver.py  cli.py  health_probe.py
 │   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
@@ -99,7 +106,8 @@ rebar/
 | Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
 | Excel rendering | `app/Spreadsheet/` | the endpoint, and never in Python |
 | PDF rendering | `app/Pdf/` | the endpoint, and never in Python |
-| Optimisation mathematics | `optimizer/solver.py` | PHP |
+| Optimisation mathematics | `optimizer/solver.py` | PHP or the online Flutter client |
+| Flutter API transport/models/screens | `mobile/lib/` | `optimizer/` or a second backend |
 | A benchmark, probe or maintenance script | `tools/` | `app/` |
 | A decision | `docs/ADR/` | a commit message or chat |
 | Work to be done | `docs/TASKS.md` | code comments, TODOs, issues |
