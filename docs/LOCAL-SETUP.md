@@ -85,8 +85,36 @@ notepad .env          # fill in DB credentials and absolute paths
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3306` | |
 | `DB_DATABASE` | `axumatic_rebarcut` | created by `setup.ps1` |
 | `DB_USERNAME` / `DB_PASSWORD` | your local MariaDB user | |
+| `CLERK_DOMAIN` | your Clerk instance domain | derives the HTTPS issuer and JWKS URL; never put a secret key here |
+| `CLERK_ISSUER` / `CLERK_JWKS_URL` | optional explicit HTTPS URLs | override derived values if Clerk reports a different issuer |
+| `CLERK_AUDIENCE` | optional shared audience | must match the `aud` claim in the shared session-token template |
+| `VITE_CLERK_PUBLISHABLE_KEY` | public web key | safe to expose to the browser; rebuild after changing it |
+| `VITE_CLERK_TOKEN_TEMPLATE` | optional template name | use the same template name in the Flutter app |
 | `PYTHON_BIN` | `C:\...\Axumatic-RebarCut\.venv\Scripts\python.exe` | **absolute**, forward slashes fine |
 | `PYTHON_PROJECT_ROOT` | `C:\...\Axumatic-RebarCut` | absolute |
+
+### Clerk sign-in (web and Android)
+
+1. Create one Clerk application and enable email/password (and any other
+   sign-in methods you want). Use its **publishable** web key as
+   `VITE_CLERK_PUBLISHABLE_KEY`; never use a secret key in React, Flutter or
+   this repository.
+2. Copy the instance domain into `CLERK_DOMAIN`, or set `CLERK_ISSUER` and
+   `CLERK_JWKS_URL` explicitly. PHP fetches the public JWKS on demand and
+   verifies RS256 tokens locally; it does not call Clerk with a secret.
+3. If web and Flutter need a custom session-token template, create the same
+   template in that Clerk application and set `VITE_CLERK_TOKEN_TEMPLATE` to
+   its name. Use the same template in Flutter and, if it emits `aud`, set
+   `CLERK_AUDIENCE` to that audience on PHP. Leave the template setting empty
+   for Clerk's default session token unless your deployment requires otherwise.
+4. Run the migration below, rebuild the web bundle, and open `/sign-up` or
+   `/sign-in`. `/account` and the workspace user menu provide profile, security
+   and sign-out controls through Clerk.
+
+The first protected API request maps the verified Clerk `sub` to a permanent
+internal UUID. It does not link an existing local account merely because the
+email matches; automatic linking is disabled and the duplicate local account
+must be resolved separately.
 
 Windows paths in `.env`: either escape backslashes (`C:\\dev\\rebar`) or use
 forward slashes (`C:/dev/rebar`). The loader accepts both.
@@ -138,8 +166,9 @@ Expected tail of output (version numbers will match your machine):
 [run ] 0001_uploads_and_schedule.sql (5 statements)
 [run ] 0002_optimisations.sql (5 statements)
 [run ] 0003_operations.sql (2 statements)
+[run ] 0004_authentication.sql (3 statements)
 
-Applied 3, skipped 0, failed 0.
+Applied 4, skipped 0, failed 0.
 [ok]   migrations   applied
 Environment ready.
   Start the app:  powershell -File scripts\serve.ps1
@@ -150,7 +179,7 @@ Migrations are plain SQL you can read (`database/migrations/`) and re-check any
 time without changing anything:
 
 ```powershell
-php tools\migrate.php --status      # [ ok ] 0001_… / [todo] 0002_…  + "3 applied, 0 pending."
+php tools\migrate.php --status      # [ ok ] 0001_… / [todo] 0004_…  + "4 applied, 0 pending."
 ```
 
 If a migration fails, the runner stops at that file, prints the statement
@@ -182,13 +211,16 @@ Then open these URLs in order:
 | URL | Expected |
 |---|---|
 | `http://127.0.0.1:8080/` | the product page: hero, a drawn cutting plan, capabilities, benchmarks, plans, FAQ |
-| `http://127.0.0.1:8080/app` | the workspace: sidebar, KPIs, "System status" (engine + database) and "Start here" |
+| `http://127.0.0.1:8080/sign-up` | create a Clerk account |
+| `http://127.0.0.1:8080/sign-in` | sign in to the shared Clerk application |
+| `http://127.0.0.1:8080/app` | the authenticated workspace: sidebar, KPIs, "System status" (engine + database) and "Start here" |
+| `http://127.0.0.1:8080/account` | profile, security and sign-out controls |
 | `http://127.0.0.1:8080/api/health` | `{"status":"ok","engine":{"ok":true,"executed":true,...},"database":{"ok":true,...}}` |
 
-The workspace is honest about scope: schedules, optimisations and plans show
-empty states because the BBS import is the next thing being built, while the
-engine and database panels show **live** values from `/api/health`. Click the
-status pill in the top bar to re-run the engine probe.
+The workspace requires a signed-in Clerk session. Its schedules, optimisations
+and plans are isolated by the internal user UUID; the public marketing page and
+`/api/health` remain available without an account. Click the status pill in the
+top bar to re-run the engine probe.
 
 Working on the interface itself (optional — the app runs fine without it):
 
@@ -246,7 +278,7 @@ It runs seven checks and prints a final table. Expected output:
 
 ```
 ==> PHP unit tests
-PHP 8.2.4 | 75 tests | 255 assertions | 0 failure(s) | 24 ms
+PHP 8.2.4 | 298 tests | 2 345 assertions | 0 failure(s) | 24 ms
 
 ==> PHP front-controller smoke test
 front controller smoke: PASS (status=ok)
@@ -268,8 +300,9 @@ Ran 13 tests in 0.2s ... OK
 [ ok ] 0001_uploads_and_schedule.sql
 [ ok ] 0002_optimisations.sql
 [ ok ] 0003_operations.sql
+[ ok ] 0004_authentication.sql
 
-3 applied, 0 pending.
+4 applied, 0 pending.
 
 ==> Validation against exact MIPs
 claims of proven optimality: 120   non-optimal outcomes: 0   failures: 0
@@ -331,31 +364,37 @@ failure; paste the whole output when reporting.
 | `/` says "front end not built" | `public/assets/` missing (fresh clone) | `npm install && npm run build` |
 | `npm run build` fails on a type error | TypeScript is strict on purpose | the error names file and line; report it, it is a real defect |
 | `/app` renders but the status pill says "API unreachable" | PHP not running at :8080, or you opened the Vite dev server without `serve.ps1` | run both, or open `/app` on the PHP origin |
+| `/app` says "Connect sign-in" | `VITE_CLERK_PUBLISHABLE_KEY` is missing at build time | set the public key, then run `npm run build` |
+| Protected API returns `E1102` | Clerk issuer/JWKS is missing, keys cannot be fetched, or the account store is unavailable | check `CLERK_DOMAIN`/`CLERK_ISSUER`, HTTPS access, PHP OpenSSL/cURL, DB credentials and migration `0004` |
+| Protected API returns `E1104` | a local account already uses the Clerk profile email | automatic linking is disabled; resolve the duplicate local account separately |
 | Files created but `.gitignore` hides them | expected for `.env`, `vendor/`, `.venv/`, `storage/` | do not commit these |
 
 ---
 
 ## 8. What is verified where — read this before trusting a claim
 
-The agent's sandbox has Python, Node and a WebAssembly PHP (8.4) with **json and
-ctype only** — no mbstring, zip, dom, gd or PDO drivers. That produces three
-different levels of confidence, and the project uses them explicitly:
+The agent's sandbox has Python, Node and WebAssembly PHP 8.4.29. OpenSSL is
+available for the RS256 authentication tests, but there is no native PHP,
+PDO driver, MariaDB server or real browser here. That produces different
+levels of confidence, and the project uses them explicitly:
 
 | Area | Verified by agent? | How | Your check |
 |---|---|---|---|
 | Python solver, CLI, benchmarks, validation vs exact MIPs | **Yes, executed** | real CPython 3.12/3.11 runs with OR-Tools | `scripts\test.ps1` re-runs them |
-| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.1 (75 tests / 255 assertions) | same file on native PHP 8.2.4 |
+| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.29 (298 tests / 2,345 assertions) | same file on native PHP 8.2.4 |
+| Clerk JWT verification and ownership isolation | **Yes, executed in PHP-WASM** | public precomputed JWT vectors, RS256 signature and claim checks, cross-user file-store tests | native PHP + live Clerk JWKS + MariaDB on your PC/server |
+| Live Clerk sign-in, JWKS fetch, MariaDB identity writes, Flutter tokens | **No** | no deployment credentials, MariaDB driver or Flutter app in the sandbox | configure one shared Clerk app and run the flows below |
 | Migration planning: ordering, naming, checksum immutability, SQL splitting | **Yes, executed** | pure functions in wasm PHP, plus a plan over the real `database/migrations/*.sql` | `scripts\test.ps1` |
 | Migration SQL actually applied to MariaDB | **No** | no MySQL server/driver in sandbox; statements parsed as MySQL DDL only | `scripts\setup.ps1`, then `php tools\migrate.php --status` |
 | `proc_open` → Python spawn, timeout, output capping | **No** | sandbox PHP lacks `proc_open`; argv/path/truncation logic is unit-tested | `/api/health` on your PC (it runs the real probe) |
-| Front end: TypeScript types, Vite build, bundle | **Yes, executed** | `tsc --noEmit` + `vite build` in the sandbox (React 18, 183 kB JS / 58 kB gzip) | `npm run build` in `scripts\test.ps1` |
-| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/` and `/app`, report what looks off |
+| Front end: TypeScript types, Vite build, bundle and API Bearer-token regression | **Yes, executed** | `tsc --noEmit`, `vite build`, and 11 frontend tests in the sandbox | `npm run build` in `scripts\test.ps1` |
+| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/`, `/sign-in`, `/sign-up`, `/app` and `/account`; report what looks off |
 | Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
-| PHP serving HTML (`/`, `/app/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
+| PHP serving HTML (`/`, `/app/*`, `/sign-in/*`, `/sign-up/*`, `/account/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
 | PHP syntax of every file | **Yes** | PHP parser pass over all files | `php -l` if you want |
 | Excel and PDF export | **Yes** | both writers are pure PHP — `tools\export.php` / `tools\export_pdf.php` build the fixture plans in the sandbox, and `tools\export_check.py` / `tools\pdf_check.py` re-read them with openpyxl / pypdf | you open the same files in Excel and a PDF reader |
 | Database access, migrations | **No** | no MySQL driver in sandbox | `scripts\setup.ps1` then health |
-| Composer / npm / Vite builds | **No** | not installed in sandbox | `scripts\setup.ps1` |
+| Composer / npm / Vite builds | **Partly** | npm dependencies and Vite build executed in sandbox; Composer/native Windows scripts not executed | `scripts\setup.ps1` |
 | Windows paths, PowerShell scripts, encoding | **No** | no Windows environment | first run, then report |
 
 Rules that follow from this, and are enforced in `docs/AGENTS.md`:

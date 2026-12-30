@@ -17,6 +17,12 @@ service, any user-side computation.
 
 **Explicitly out of the critical path:** payments, marketing site, mobile apps.
 
+**Approved mobile exception ([ADR-0032](ADR/0032-online-flutter-client-before-offline-solving.md)):**
+the separately requested, online-only Flutter Android client in `mobile/` is in
+scope for this phase. It is an API presentation client, not user-side
+computation. Offline calculation, offline plan caches and an on-device solver
+remain non-goals until a later ADR and measurements.
+
 ---
 
 ## 2. Fixed constraints
@@ -83,6 +89,19 @@ a path derived from user input.
 
 No optimisation logic in the browser. No number shown in the UI that did not
 come from the API.
+
+### 4.4 Flutter (`mobile/`, online-first ADR-0032)
+
+| Area | Responsibility |
+|---|---|
+| Identity | Shared Clerk publishable configuration and session tokens; no secret key |
+| Upload/mapping | Select a schedule and send it or the operator's mapping to PHP |
+| Calculate | Send integer cutting parameters to `POST /api/optimisations` |
+| Results | Render API labels, coverage and a bounded initial bar list; fetch history on demand |
+
+The Flutter client must not contain a second solver, silently cache a plan for
+offline use, or promote `BEST_FOUND`/`FEASIBLE` to `PROVEN_OPTIMAL`. Offline
+calculation requires a new ADR and device measurements.
 
 ### 4.3 Python (`optimizer/`)
 

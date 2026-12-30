@@ -80,6 +80,7 @@ function api(
         new RowValidator(),
         $overrides['maxUploadBytes'] ?? 10_485_760,
         static fn (string $path): bool => is_file($path),
+        $overrides['ownerId'] ?? null,
     );
 }
 
@@ -598,5 +599,101 @@ return [
         Assert::true($store->acquireLock('solve:test'), 'release makes the lock takeable again');
         $store->releaseLock('solve:test');
         Assert::false(is_file($files[0]), 'releasing removes the file');
+    },
+
+    'uploaded schedules and plans are isolated by the internal user UUID' => static function (): void {
+        $store = test_store();
+        $ownerId = \App\Auth\Uuid::v4();
+        $otherId = \App\Auth\Uuid::v4();
+        $ownerApi = api($store, engine_runner(), null, ['ownerId' => $ownerId]);
+        $otherApi = api($store, engine_runner(), null, ['ownerId' => $otherId]);
+
+        $uploadId = $ownerApi->upload(uploaded_schedule())['upload']['id'];
+        Assert::same($ownerId, $store->findUpload($uploadId)['user_id']);
+        Assert::same([], $otherApi->uploads()['uploads']);
+
+        $error = Assert::throws(static fn () => $otherApi->preview($uploadId, []));
+        Assert::same('E1005', $error->errorCode, 'another user\'s upload must not be readable');
+
+        $planId = $ownerApi->optimise(['upload_id' => $uploadId])['plan']['id'];
+        Assert::same($ownerId, $store->findPlan($planId)['user_id']);
+        Assert::same([], $otherApi->plans()['plans']);
+        $error = Assert::throws(static fn () => $otherApi->plan($planId));
+        Assert::same('E1006', $error->errorCode, 'another user\'s plan must not be readable');
+
+        Assert::same(1, count($ownerApi->uploads()['uploads']));
+        Assert::same(1, count($ownerApi->plans()['plans']));
+
+        $error = Assert::throws(static fn () => $otherApi->plans($uploadId));
+        Assert::same('E1005', $error->errorCode, 'history lookup must not reveal another user\'s upload id');
+    },
+
+    'ownership filtering happens before the upload list limit' => static function (): void {
+        $store = test_store();
+        $ownerId = \App\Auth\Uuid::v4();
+        $otherId = \App\Auth\Uuid::v4();
+        $makeUpload = static function (string $owner, string $contents) use ($store): array {
+            $tmp = tempnam(sys_get_temp_dir(), 'rebarcut-upload-');
+            if ($tmp === false) {
+                throw new RuntimeException('Could not create test upload.');
+            }
+            file_put_contents($tmp, $contents);
+            return $store->createUpload(
+                $tmp,
+                'schedule-' . hash('sha256', $contents) . '.xlsx',
+                hash('sha256', $contents),
+                ['user_id' => $owner],
+            );
+        };
+
+        $ownerUpload = $makeUpload($ownerId, 'owner-schedule');
+        // The owner's record is oldest. Without filtering before array_slice,
+        // these newer records would push it out of the first 50 results.
+        for ($i = 0; $i < 51; $i++) {
+            $makeUpload($otherId, 'other-schedule-' . $i);
+        }
+        $ownerApi = api($store, engine_runner(), null, ['ownerId' => $ownerId]);
+        $uploads = $ownerApi->uploads()['uploads'];
+        Assert::same(1, count($uploads));
+        Assert::same($ownerUpload['id'], $uploads[0]['id']);
+    },
+
+    'plan access checks the parent upload and supports only safe legacy fallback' => static function (): void {
+        $store = test_store();
+        $ownerId = \App\Auth\Uuid::v4();
+        $otherId = \App\Auth\Uuid::v4();
+        $makeUpload = static function (string $owner) use ($store): array {
+            $tmp = tempnam(sys_get_temp_dir(), 'rebarcut-upload-');
+            if ($tmp === false) {
+                throw new RuntimeException('Could not create test upload.');
+            }
+            file_put_contents($tmp, 'schedule-' . $owner);
+            return $store->createUpload(
+                $tmp,
+                'schedule.xlsx',
+                hash('sha256', 'schedule-' . $owner),
+                ['user_id' => $owner],
+            );
+        };
+        $ownerUpload = $makeUpload($ownerId);
+        $otherUpload = $makeUpload($otherId);
+        $ownerApi = api($store, engine_runner(), null, ['ownerId' => $ownerId]);
+        $otherApi = api($store, engine_runner(), null, ['ownerId' => $otherId]);
+
+        $inconsistent = $store->savePlan([
+            'upload_id' => $otherUpload['id'],
+            'user_id' => $ownerId,
+            'summary' => ['bars_needed' => 1],
+        ]);
+        $error = Assert::throws(static fn () => $ownerApi->plan($inconsistent['id']));
+        Assert::same('E1006', $error->errorCode, 'a plan owner cannot override its parent upload owner');
+
+        $legacy = $store->savePlan([
+            'upload_id' => $ownerUpload['id'],
+            'summary' => ['bars_needed' => 2],
+        ]);
+        Assert::same($legacy['id'], $ownerApi->plan($legacy['id'])['plan']['id']);
+        $error = Assert::throws(static fn () => $otherApi->plan($legacy['id']));
+        Assert::same('E1006', $error->errorCode, 'legacy fallback still requires the parent owner');
     },
 ];

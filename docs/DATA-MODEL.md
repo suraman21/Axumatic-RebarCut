@@ -37,6 +37,7 @@ scheduled bar mark it satisfies.
 ```mermaid
 erDiagram
   users ||--o{ uploads : owns
+  users ||--o{ auth_identities : authenticates_with
   uploads ||--o{ sheets : contains
   uploads ||--o{ mapping_versions : has
   mapping_versions ||--o{ bbs_rows : normalises
@@ -59,14 +60,14 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BINARY(16)` PK | UUIDv4 |
-| `email` | `VARCHAR(190)` UNIQUE | login |
-| `password_hash` | `VARCHAR(255)` | Argon2id |
-| `role` | `ENUM('admin','member')` | MVP: single-tenant, admin owns settings |
+| `email` | `VARCHAR(190)` UNIQUE NULL | optional profile email; never used for automatic account linking |
+| `password_hash` | `VARCHAR(255)` NULL | local password accounts only; Clerk-managed users have NULL |
+| `role` | `ENUM('admin','member')` | backend role; defaults to `member` |
 | `created_at`, `updated_at` | `DATETIME` | UTC |
 
-Single-tenant assumption (open question 6 in `SYSTEM-DESIGN.md`): one
-installation serves one company; `role` exists so the schema does not need a
-migration if that changes.
+The internal `users.id` UUID is the permanent application identity. Clerk (or a
+future PHP provider) is represented by `auth_identities`, not by this primary
+key. Ownership and permission checks always compare internal UUIDs.
 
 ### 3.2 `uploads`
 
@@ -238,6 +239,26 @@ Per-account defaults: kerf, trim, min reusable offcut, stock lengths offered,
 diameter/grade allowlists, report options (weight display, page layout).
 `JSON` value column, keyed by name, versioned by `updated_at`.
 
+### 3.12 `auth_identities`
+
+Provider-specific external references, added by forward-only migration
+`0004_authentication.sql`. The `user_id` foreign key is always the internal
+`users.id` UUID; `external_id` is never used as a project or ownership key.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BINARY(16)` PK | internal identity-row UUID |
+| `user_id` | `BINARY(16)` FK → `users` | permanent RebarCut user UUID; cascades on user deletion |
+| `provider` | `VARCHAR(32)` ASCII, case-sensitive | e.g. `clerk`; allows a future PHP provider |
+| `external_id` | `VARBINARY(191)` | exact verified provider-subject bytes, such as Clerk `sub`; case-sensitive and index-safe |
+| `created_at` | `DATETIME` | UTC |
+
+Unique keys are `(provider, external_id)` and `(user_id, provider)`. Email is
+not a linking key: a matching email cannot silently attach a Clerk identity to
+an existing local account. The current file-backed schedules store the same
+internal UUID in their record metadata; the MariaDB relationships remain
+`uploads.user_id` and `mapping_versions.created_by`.
+
 ---
 
 ## 4. Retention and housekeeping
@@ -268,7 +289,8 @@ under 200 MB free rather than failing mid-write.
 * Shipped: `0001_uploads_and_schedule.sql` (users, uploads, sheets,
   mapping_versions, bbs_rows), `0002_optimisations.sql` (optimisations,
   optimisation_groups, cutting_patterns, bars, bar_pieces),
-  `0003_operations.sql` (account_locks, settings).
+  `0003_operations.sql` (account_locks, settings),
+  `0004_authentication.sql` (nullable local credentials and auth_identities).
 * The DDL is written for **MariaDB 10.4** (your PC) and therefore also runs on
   11.4 (production): no `utf8mb4_0900_*` collations, no 10.6+ functions, no
   `DEFAULT (expr)` tricks, integers only for every mm value.

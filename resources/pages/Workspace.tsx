@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { UserButton } from '@clerk/react';
 import {
   ApiError,
   fetchPlan,
@@ -483,9 +484,7 @@ export function Workspace({ path }: { path: string }) {
           </nav>
           <div className="topbar__actions">
             {fileLabel ? <span className="topbar__title">{fileLabel}</span> : null}
-            <span className="avatar" aria-hidden="true">
-              AR
-            </span>
+            <UserButton userProfileUrl="/account" userProfileMode="navigation" />
           </div>
         </div>
 

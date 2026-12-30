@@ -145,18 +145,26 @@ final class FileStore
     }
 
     /**
-     * Newest first.
+     * Newest first. The optional predicate is applied before the limit so an
+     * owner's older records are not hidden by other users' newer records.
+     * Authorization remains in the caller (SchedulesApi), not in this storage
+     * primitive; the predicate only receives a stored record.
      *
+     * @param null|callable(array<string,mixed>):bool $filter
      * @return list<array<string,mixed>>
      */
-    public function listUploads(int $limit = 50): array
+    public function listUploads(int $limit = 50, ?callable $filter = null): array
     {
         $records = [];
         foreach ($this->directories($this->uploadsRoot()) as $directory) {
             $record = $this->readJson($directory . DIRECTORY_SEPARATOR . 'meta.json');
-            if ($record !== null && ($record['kind'] ?? '') === 'upload') {
-                $records[] = $record;
+            if ($record === null || ($record['kind'] ?? '') !== 'upload') {
+                continue;
             }
+            if ($filter !== null && !$filter($record)) {
+                continue;
+            }
+            $records[] = $record;
         }
         return array_slice(self::newestFirst($records), 0, $limit);
     }
@@ -192,9 +200,11 @@ final class FileStore
     }
 
     /**
+     * @param null|callable(array<string,mixed>):bool $filter applied before the
+     *        result limit, just like listUploads()
      * @return list<array<string,mixed>>
      */
-    public function listPlans(?string $uploadId = null, int $limit = 50): array
+    public function listPlans(?string $uploadId = null, int $limit = 50, ?callable $filter = null): array
     {
         $records = [];
         $files = glob($this->plansRoot() . DIRECTORY_SEPARATOR . '*.json') ?: [];
@@ -204,6 +214,9 @@ final class FileStore
                 continue;
             }
             if ($uploadId !== null && ($record['upload_id'] ?? '') !== $uploadId) {
+                continue;
+            }
+            if ($filter !== null && !$filter($record)) {
                 continue;
             }
             $records[] = $record;
@@ -218,15 +231,20 @@ final class FileStore
      * not solve the same schedule twice: the second call returns the stored plan
      * instead of starting the engine again.
      *
+     * @param null|callable(array<string,mixed>):bool $filter
      * @return array<string,mixed>|null
      */
-    public function findPlanByRequest(string $uploadId, string $requestKey, int $ttlSeconds = 600): ?array
-    {
+    public function findPlanByRequest(
+        string $uploadId,
+        string $requestKey,
+        int $ttlSeconds = 600,
+        ?callable $filter = null,
+    ): ?array {
         if ($requestKey === '') {
             return null;
         }
         $now = microtime(true);
-        foreach ($this->listPlans($uploadId, 200) as $record) {
+        foreach ($this->listPlans($uploadId, 200, $filter) as $record) {
             if ((string) ($record['request'] ?? '') !== $requestKey) {
                 continue;
             }

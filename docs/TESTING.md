@@ -22,7 +22,7 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 247 tests / 1 763 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 298 tests / 2 345 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
@@ -36,6 +36,13 @@ script ends with a PASS/FAIL table.
 | Workbook, independent reader | `python3 tools\export_check.py --stock 12m` (also `6m`) | 4 sheets / 23 bars / 127 drawn shapes | Excel's own format is no longer what openpyxl reads: a broken part, a lost banner, an autofilter creeping back in, gridlines switched off, or a bar whose drawing went empty (the shape count is read out of `xl/drawings/drawing1.xml` because openpyxl cannot see shapes) |
 | PDF, independent reader | `python3 tools\pdf_check.py --stock 12m` (also `6m`, `--bars 2000`) | 3 pages / A4 / 248 filled rectangles / `Page 1 of 3` | a real PDF reader (pypdf) can no longer read the file, the text stopped being extractable, `Ø` was lost in transcoding, or the bars are no longer drawn |
 | Plan alternatives | `python3 tools/plan_alternatives.py --stock 12m` | Ø16: 13 patterns / 10 plans / 3 two-pattern | the enumeration disagrees with the engine's bar count, or a plan no longer reconciles the demand — it is the OR-Tools-free second opinion |
+
+The authentication tests use public, precomputed JWT vectors
+(`tests/fixtures/clerk-jwt-vectors.json`) to exercise real RS256 verification,
+tamper rejection, audience/expiry checks and cross-user ownership. The fixture
+contains only a public JWK and signed tokens, never private key material or a
+deployment credential. Frontend tests additionally run with
+`npm run test:frontend` (11 tests), including fresh Bearer-token attachment.
 
 Notes that matter when reading a failure:
 

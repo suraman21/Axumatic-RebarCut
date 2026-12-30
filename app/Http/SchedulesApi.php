@@ -39,6 +39,7 @@ final class SchedulesApi
         private readonly RowValidator $rowValidator = new RowValidator(),
         private readonly int $maxUploadBytes = 10_485_760,
         private readonly ?\Closure $isUploadedFile = null,
+        private readonly ?string $ownerId = null,
     ) {
     }
 
@@ -81,7 +82,12 @@ final class SchedulesApi
         }
 
         $sha256 = (string) @hash_file('sha256', $tmpPath);
-        $record = $this->store->createUpload($tmpPath, $filename, $sha256);
+        $record = $this->store->createUpload(
+            $tmpPath,
+            $filename,
+            $sha256,
+            $this->ownerId === null ? [] : ['user_id' => $this->ownerId],
+        );
         $source = $this->store->sourcePath($record);
         if ($source === null) {
             throw new ImportException('E1005', 'The file was stored but cannot be read back. Upload it again.');
@@ -185,7 +191,12 @@ final class SchedulesApi
         // exists instead of solving again. Two clicks, or a browser retry after
         // a slow response, must not cost another engine run.
         $requestKey = self::requestKey((string) $record['id'], $options);
-        $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
+        $existing = $this->store->findPlanByRequest(
+            (string) $record['id'],
+            $requestKey,
+            600,
+            fn (array $plan): bool => $this->canAccessPlan($plan),
+        );
         if ($existing !== null) {
             return ['plan' => self::planView($existing, true), 'reused' => true];
         }
@@ -204,6 +215,7 @@ final class SchedulesApi
 
         $plan = $this->store->savePlan([
             'upload_id' => (string) $record['id'],
+            'user_id' => $this->ownerId,
             'filename' => (string) $record['filename'],
             'fingerprint' => (string) $run['job_fingerprint'],
             'request' => $requestKey,
@@ -275,7 +287,10 @@ final class SchedulesApi
         // wonder which copy the quotes came from. The copies are counted, not
         // hidden, and every id stays reachable.
         $groups = [];
-        foreach ($this->store->listUploads() as $record) {
+        foreach ($this->store->listUploads(
+            50,
+            fn (array $record): bool => $this->canAccessUpload($record),
+        ) as $record) {
             $content = (string) ($record['sha256'] ?? '');
             $key = $content !== '' ? 'sha:' . $content : 'id:' . (string) ($record['id'] ?? '');
             if (!isset($groups[$key])) {
@@ -291,10 +306,16 @@ final class SchedulesApi
             // just the copy that happens to be first in the list.
             $bars = null;
             foreach ($group['ids'] as $id) {
-                $plans = $this->store->listPlans($id, 1);
-                if (isset($plans[0]['summary']['bars_needed'])) {
-                    $bars = (int) $plans[0]['summary']['bars_needed'];
-                    break;
+                $plans = $this->store->listPlans(
+                    $id,
+                    200,
+                    fn (array $plan): bool => $this->canAccessPlan($plan),
+                );
+                foreach ($plans as $plan) {
+                    if (isset($plan['summary']['bars_needed'])) {
+                        $bars = (int) $plan['summary']['bars_needed'];
+                        break 2;
+                    }
                 }
             }
             $uploads[] = self::uploadView($group['record']) + [
@@ -309,8 +330,17 @@ final class SchedulesApi
     /** @return array<string,mixed> */
     public function plans(?string $uploadId = null): array
     {
+        if ($uploadId !== null) {
+            // A filtered history is still a resource lookup: do not let a
+            // caller use it to distinguish another user's upload id.
+            $this->requireUpload($uploadId);
+        }
         $plans = [];
-        foreach ($this->store->listPlans($uploadId) as $record) {
+        foreach ($this->store->listPlans(
+            $uploadId,
+            50,
+            fn (array $record): bool => $this->canAccessPlan($record),
+        ) as $record) {
             $plans[] = self::planView($record, false);
         }
         return ['plans' => $plans];
@@ -320,7 +350,8 @@ final class SchedulesApi
     public function plan(string $id): array
     {
         $record = $this->store->findPlan($id);
-        if ($record === null) {
+        if ($record === null || !$this->canAccessPlan($record)) {
+            // Do not reveal whether another user's plan exists.
             throw new ImportException('E1006', 'That plan does not exist. Import the schedule again.');
         }
         return ['plan' => self::planView($record, true)];
@@ -330,10 +361,45 @@ final class SchedulesApi
     private function requireUpload(string $id): array
     {
         $record = $this->store->findUpload($id);
-        if ($record === null) {
+        if ($record === null || !$this->canAccessUpload($record)) {
+            // Ownership failures deliberately look like a missing schedule;
+            // callers cannot enumerate another user's workspace.
             throw new ImportException('E1005', 'That schedule is not in the workspace any more. Upload it again.');
         }
         return $record;
+    }
+
+    /** @param array<string,mixed> $record */
+    private function canAccessUpload(array $record): bool
+    {
+        return $this->ownerId === null || \App\Auth\Authorizer::owns($this->ownerId, $record['user_id'] ?? null);
+    }
+
+    /** @param array<string,mixed> $record */
+    private function canAccessPlan(array $record): bool
+    {
+        if ($this->ownerId === null) {
+            return true;
+        }
+        $planOwner = $record['user_id'] ?? null;
+        if ($planOwner !== null) {
+            // Never trust a plan's owner field alone: its parent upload must
+            // belong to the same internal user too. This also protects against
+            // inconsistent/corrupt records joining two users' data.
+            if (!is_string($planOwner) || !\App\Auth\Authorizer::owns($this->ownerId, $planOwner)) {
+                return false;
+            }
+        }
+
+        // Plans written before per-user metadata can remain accessible only
+        // through an upload that the same backend owner can access. A missing
+        // or malformed parent is not an invitation to fall back to global data.
+        $uploadId = $record['upload_id'] ?? null;
+        if (!is_string($uploadId) || !FileStore::isId($uploadId)) {
+            return false;
+        }
+        $upload = $this->store->findUpload($uploadId);
+        return $upload !== null && $this->canAccessUpload($upload);
     }
 
     /**

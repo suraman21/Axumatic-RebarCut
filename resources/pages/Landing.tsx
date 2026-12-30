@@ -95,7 +95,7 @@ const LIVE = [
 
 const NEXT = [
   'Bar Bending Schedule import (.xlsx / .xls / .csv) with column mapping',
-  'Accounts, projects and per-account reuse thresholds',
+  'Project sharing, roles and per-account reuse thresholds',
   'Printable cutting plans (PDF) and Excel hand-off to the shear line',
 ];
 
@@ -490,7 +490,7 @@ export function Landing() {
               <h2>Run your next BBS through the engine and compare the bar count.</h2>
               <p>
                 The workspace shows the engine’s live state, the plans you have produced and exactly
-                what is still being built. No sign-up wall during early access.
+                what is still being built. Sign in with your Clerk account to keep your schedules private.
               </p>
               <div className="cta__actions">
                 <AppLink to="/app" className="btn btn--primary">
