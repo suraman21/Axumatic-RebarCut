@@ -173,6 +173,47 @@ return [
         Assert::same(['Dia' => '12'], $row->raw, 'non-string keys are dropped');
     },
 
+    'reader and validator failures explain their cause and remedy with the worksheet' => static function (): void {
+        $payload = [
+            'sheet' => ['index' => 1, 'name' => 'Annex'],
+            'rows' => [
+                [
+                    'source_row' => 3,
+                    'diameter_mm' => 20,
+                    'length_mm' => null,
+                    'quantity' => 2,
+                    'problems' => [[
+                        'field' => 'length_mm', 'code' => 'too_large', 'value' => '10070000',
+                        'source' => 'reader',
+                    ]],
+                ],
+                [
+                    'source_row' => 4,
+                    'diameter_mm' => 13,
+                    'length_mm' => 2350,
+                    'quantity' => 4,
+                    'problems' => [],
+                ],
+            ],
+        ];
+        $preview = (new RowValidator())->review($payload);
+        $reader = $preview->rows[0];
+        Assert::same('Annex', $reader->sheetName);
+        Assert::same(1, $reader->sheetIndex);
+        Assert::same('reader', $reader->problems[0]['source']);
+        Assert::contains('workbook reader', $reader->problems[0]['cause']);
+        Assert::contains('unit', $reader->problems[0]['remedy']);
+        Assert::same(3, $reader->problems[0]['source_row']);
+        Assert::same('Annex', $reader->problems[0]['sheet_name']);
+
+        $validator = $preview->rows[1];
+        Assert::same('validator', $validator->problems[0]['source']);
+        Assert::contains('application validator', $validator->problems[0]['cause']);
+        Assert::contains('row stays out of the plan', $validator->problems[0]['remedy']);
+        Assert::contains('sheet “Annex”', $validator->label());
+        Assert::contains('row 4', $validator->label());
+    },
+
     'a payload that is not a row list is refused' => static function (): void {
         $thrown = Assert::throws(
             static fn () => (new RowValidator())->review(['rows' => 'nope']),

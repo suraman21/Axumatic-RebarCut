@@ -458,6 +458,37 @@ return [
         Assert::same(1, count($store->listPlans()), 'one request, one stored plan');
     },
 
+    'automatic and explicitly scoped imports do not share a cached plan' => static function (): void {
+        $store = test_store();
+        $result = static fn () => new ProcessResult(
+            0,
+            json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)
+        );
+        $runner = new \Tests\Support\FakeRunner([$result(), $result(), $result()]);
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $automatic = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        // Each of these changes only one part of the reader scope. Neither is
+        // the same question as the automatic, workbook-wide import.
+        $unit = $api->optimise([
+            'upload_id' => $id, 'stock_len_mm' => 12000, 'length_unit' => 'mm',
+        ]);
+        $sheet = $api->optimise([
+            'upload_id' => $id, 'stock_len_mm' => 12000, 'sheet_index' => 0,
+        ]);
+
+        Assert::false($unit['reused'], 'an explicit unit is not an inferred unit');
+        Assert::false($sheet['reused'], 'an explicit sheet is not workbook-wide import');
+        Assert::same(3, count($runner->calls));
+        Assert::same(3, count($store->listPlans()));
+
+        $automaticAgain = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        Assert::true($automaticAgain['reused']);
+        Assert::same($automatic['plan']['id'], $automaticAgain['plan']['id']);
+        Assert::same(3, count($runner->calls), 'the automatic request still caches normally');
+    },
+
     'a different request still solves again' => static function (): void {
         $store = test_store();
         $runner = new \Tests\Support\FakeRunner([

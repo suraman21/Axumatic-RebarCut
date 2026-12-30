@@ -291,6 +291,24 @@ return [
         Assert::contains('check the workbook before ordering steel', $notes[0]['detail']);
     },
 
+    'totals name their worksheet and do not hide flagged or unread rows' => static function (): void {
+        $notes = ImportAttention::notes([
+            ['kind' => 'totals', 'code' => 'totals_agree', 'severity' => 'info', 'checked' => 1,
+             'flagged_rows' => 1, 'unread_blocks' => 1, 'figures' => [
+                 ['label' => 'TOTAL', 'value' => 10, 'read' => 10, 'sheet' => 'Annex',
+                  'source_row' => 84, 'state' => 'agree'],
+             ]],
+            ['kind' => 'totals', 'code' => 'totals_disagree', 'severity' => 'warn', 'figures' => [
+                ['label' => 'TOTAL', 'value' => 10, 'read' => 9, 'sheet' => 'Annex',
+                 'source_row' => 84, 'state' => 'disagree'],
+            ]],
+        ], [], []);
+
+        Assert::contains('flagged row is listed separately', $notes[0]['detail']);
+        Assert::contains('unread block is also listed separately', $notes[0]['detail']);
+        Assert::contains('TOTAL on sheet “Annex” (row 84)', $notes[1]['detail']);
+    },
+
     'a misspelt heading is described as misspelt, not as a guess at the values' => static function (): void {
         $notes = ImportAttention::notes([
             ['kind' => 'columns', 'code' => 'columns_interpreted', 'severity' => 'info',

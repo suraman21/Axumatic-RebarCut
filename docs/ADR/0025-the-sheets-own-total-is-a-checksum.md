@@ -23,12 +23,18 @@ up. Nothing else in that literature catches a missing block.
 
 ## Decision
 
-Every summarised figure is compared with what the import counted.
+Every summarised figure is compared with what the import counted **in its own
+scope**. A block subtotal uses only the rows in that block; a grand total or a
+plain `TOTAL` after the last table uses only its worksheet. Another worksheet's
+rows never enter the comparison, and a block subtotal is not compared with the
+whole workbook.
 
-* `reconcile_totals(rows, summaries)` returns `{pieces, length_mm, checked, agree,
-  figures[], mismatches[]}`. Each figure keeps `label`, `source_row`, `value`, the
-  `diameter_mm` it belongs to, `read` (what we counted), `unit` and a `state` of
-  `agree`, `disagree` or `unchecked`.
+* `reconcile_totals(rows, summaries, tables)` returns `{pieces, length_mm,
+  checked, agree, figures[], mismatches[]}`. Each figure keeps `label`,
+  `sheet_index`, `sheet`, `source_row`, `value`, the `diameter_mm` it belongs to,
+  `read` (what we counted), `expected_pieces`, `expected_length_mm`, `scope`
+  (`block` or `sheet`), `unit` and a `state` of `agree`, `disagree` or
+  `unchecked`. `table_header_row` identifies the block when one applies.
 * A figure is compared against **pieces** (±0.5 % or ±0.51), against **length in
   metres** and against **length in millimetres**. Whichever it matches is what it
   is; nothing is assumed about the unit of a bare number.
@@ -60,6 +66,9 @@ Every summarised figure is compared with what the import counted.
   reader, the preview, the plan and every export, without a single new question.
 * Sheets with no totals (`null`) are untouched: the check is additive, never a new
   obligation on a file that does not print a total.
+* Mixed-unit and multi-sheet workbooks are checked per table and per worksheet;
+  a metre-based annex does not turn a millimetre-based register's bare `10070`
+  into an enormous value, and a block subtotal is not blamed for another block.
 
 ## Evidence
 

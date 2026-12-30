@@ -4,6 +4,7 @@ import {
   runOptimisation,
   type PlanDetail,
   type Preview,
+  type RunRequest,
   type UploadRecord,
 } from '../api/client';
 import { qty } from '../lib/format';
@@ -11,12 +12,37 @@ import { IconAlert, IconScissors } from './Icons';
 
 const PRESETS_MM = [6000, 9000, 12000, 15000];
 
-type Params = {
+export type Params = {
   stock: number;
   kerf: number;
   trim: number;
   offcut: number;
 };
+
+/** Build the run request without hiding the automatic-import scope in a click handler. */
+export function optimisationRequest(
+  upload: UploadRecord,
+  preview: Preview,
+  params: Params,
+): RunRequest {
+  return {
+    upload_id: upload.id,
+    // Automatic import reads every schedule worksheet. Sending the preview's
+    // leading sheet here would silently narrow the plan to that one sheet;
+    // manual mapping, on the other hand, is explicitly scoped.
+    sheet_index: preview.sheet.auto_selected ? undefined : preview.sheet.index,
+    // Only a human answer is a workbook-wide override. An inferred unit belongs
+    // to one table and must be inferred again for the other tables.
+    length_unit: preview.answers?.length_unit ?? undefined,
+    mapping: preview.answers?.mapping,
+    dedupe: preview.answers?.dedupe ?? undefined,
+    incomplete: preview.answers?.incomplete ?? undefined,
+    stock_len_mm: params.stock,
+    kerf_mm: params.kerf,
+    trim_mm: params.trim,
+    min_reusable_offcut_mm: params.offcut,
+  };
+}
 
 function NumberField({
   label,
@@ -118,25 +144,7 @@ export function RunForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await runOptimisation({
-        upload_id: upload.id,
-        sheet_index: preview.sheet.index,
-        // The unit the preview showed is the unit the plan must use: sending it
-        // explicitly stops the engine re-inferring and disagreeing with the
-        // numbers on the screen.
-        length_unit: preview.units.unit,
-        // Columns the operator confirmed and the answer about repeats travel
-        // with the run. Without them the reader would ask again, and the plan
-        // would be refused for a question already answered on the preview.
-        mapping: preview.answers?.mapping,
-        dedupe: preview.answers?.dedupe ?? undefined,
-        // "Plan the rest of the schedule without the block you could not read."
-        incomplete: preview.answers?.incomplete ?? undefined,
-        stock_len_mm: params.stock,
-        kerf_mm: params.kerf,
-        trim_mm: params.trim,
-        min_reusable_offcut_mm: params.offcut,
-      });
+      const result = await runOptimisation(optimisationRequest(upload, preview, params));
       onPlan(result.plan);
     } catch (failure) {
       setError(failure instanceof ApiError ? failure : new ApiError('E9000', 'The run failed.', '', ''));

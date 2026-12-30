@@ -14,60 +14,144 @@ import {
 import { bytes, metres, qty, timestamp } from '../lib/format';
 import { IconAlert, IconCheck } from './Icons';
 import { MappingForm } from './MappingForm';
+import { Modal } from './Modal';
 
-function RowTable({ preview }: { preview: Preview }) {
+function RowTable({ preview, onOpenMapping }: { preview: Preview; onOpenMapping: () => void }) {
   const [showAll, setShowAll] = useState(false);
+  const [viewing, setViewing] = useState<PreviewRow | null>(null);
   const limit = 150;
   const rows: PreviewRow[] = showAll ? preview.rows : preview.rows.slice(0, limit);
+  const sheetName = (row: PreviewRow): string => row.sheet_name || row.sheet || preview.sheet.name;
 
   return (
-    <div className="table-scroll">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th className="num">Row</th>
-            <th>Member</th>
-            <th>Mark</th>
-            <th className="num">Ø</th>
-            <th className="num">Cutting length</th>
-            <th className="num">Qty</th>
-            <th className="num">Total</th>
-            <th>Grade</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.source_row} className={row.status === 'ok' ? undefined : 'row--flagged'}>
-              <td className="num muted">{row.source_row}</td>
-              <td>{row.member_ref || '—'}</td>
-              <td>{row.bar_mark || '—'}</td>
-              <td className="num">{row.diameter_mm ?? '—'}</td>
-              <td className="num">{row.length_mm === null ? '—' : qty(row.length_mm)}</td>
-              <td className="num">{row.quantity ?? '—'}</td>
-              <td className="num muted">{metres(row.total_length_mm)} m</td>
-              <td>{row.grade || '—'}</td>
-              <td>
-                {row.status === 'ok' ? (
-                  <span className="tag tag--ok">
-                    <IconCheck width={12} height={12} /> ok
-                  </span>
-                ) : (
-                  <span className="tag tag--warn" title={row.problems.map((p) => p.message).join(' · ')}>
-                    <IconAlert width={12} height={12} /> {row.problems[0]?.message ?? 'check'}
-                  </span>
-                )}
-              </td>
+    <>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Worksheet / row</th>
+              <th>Member</th>
+              <th>Mark</th>
+              <th className="num">Ø</th>
+              <th className="num">Cutting length</th>
+              <th className="num">Qty</th>
+              <th className="num">Total</th>
+              <th>Grade</th>
+              <th>Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {!showAll && preview.rows.length > limit ? (
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowAll(true)}>
-          Show all {qty(preview.rows.length)} rows
-        </button>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr
+                key={`${row.sheet_index ?? 0}-${row.source_row}-${index}`}
+                className={row.status === 'ok' ? undefined : 'row--flagged'}
+              >
+                <td>
+                  <span className="source-cell">
+                    <strong>{sheetName(row)}</strong>
+                    <span className="muted">row {row.source_row}</span>
+                  </span>
+                </td>
+                <td>{row.member_ref || '—'}</td>
+                <td>{row.bar_mark || '—'}</td>
+                <td className="num">{row.diameter_mm ?? '—'}</td>
+                <td className="num">{row.length_mm === null ? '—' : qty(row.length_mm)}</td>
+                <td className="num">{row.quantity ?? '—'}</td>
+                <td className="num muted">{metres(row.total_length_mm)} m</td>
+                <td>{row.grade || '—'}</td>
+                <td>
+                  {row.status === 'ok' ? (
+                    <span className="tag tag--ok">
+                      <IconCheck width={12} height={12} /> ok
+                    </span>
+                  ) : (
+                    <span className="row-status">
+                      <span className="tag tag--warn" title={row.problems.map((p) => p.message).join(' · ')}>
+                        <IconAlert width={12} height={12} /> {row.problems[0]?.message ?? 'check'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => setViewing(row)}
+                        aria-label={`View source row ${row.source_row} on ${sheetName(row)}`}
+                      >
+                        View source row
+                      </button>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!showAll && preview.rows.length > limit ? (
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowAll(true)}>
+            Show all {qty(preview.rows.length)} rows
+          </button>
+        ) : null}
+      </div>
+
+      {viewing ? (
+        <Modal title={`Source row ${viewing.source_row}`} onClose={() => setViewing(null)}>
+          <div className="source-row-dialog">
+            <p className="source-row-dialog__location">
+              <strong>{sheetName(viewing)}</strong> · Excel row {viewing.source_row}
+              {viewing.bar_mark ? ` · ${viewing.bar_mark}` : ''}
+            </p>
+            <p className="muted small-note">
+              This is the row the reader returned. The original cells are shown below; no value is
+              changed by viewing it.
+            </p>
+            <div className="problem-list">
+              {viewing.problems.map((problem, index) => (
+                <section className="problem" key={`${problem.field}-${problem.code}-${index}`}>
+                  <span className={`tag ${problem.source === 'validator' ? 'tag--warn' : 'tag--plain'}`}>
+                    {problem.source === 'validator' ? 'Application validator' : 'Workbook reader'}
+                  </span>
+                  <strong>{problem.message}</strong>
+                  <p>{problem.cause || 'The value could not be accepted at this stage.'}</p>
+                  <p>
+                    <strong>What to do:</strong> {problem.remedy || 'Correct the source cell or use Manual mapping.'}
+                  </p>
+                </section>
+              ))}
+            </div>
+            <details className="details">
+              <summary>Original worksheet cells</summary>
+              {Object.keys(viewing.raw).length > 0 ? (
+                <table className="data-table data-table--compact">
+                  <tbody>
+                    {Object.entries(viewing.raw).map(([header, value]) => (
+                      <tr key={header}>
+                        <th>{header || '(empty header)'}</th>
+                        <td>{value || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="muted">The reader did not return original cells for this row.</p>
+              )}
+            </details>
+            <div className="row row--end">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => {
+                  setViewing(null);
+                  onOpenMapping();
+                }}
+              >
+                Open Manual mapping
+              </button>
+              <button type="button" className="btn btn--primary" onClick={() => setViewing(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -103,14 +187,20 @@ function SkippedRows({ rows, incomplete }: { rows: SkippedRow[]; incomplete: Inc
       <ul className="plain-list">
         {rows.map((row) => (
           <li key={`skipped-${row.sheet_index ?? 0}-${row.source_row}`}>
-            <span className="mono">row {row.source_row}</span> {row.label || 'subtotal'}
+            <span className="mono">
+              {row.sheet ? `${row.sheet} · ` : ''}row {row.source_row}
+            </span>{' '}
+            {row.label || 'subtotal'}
             {row.value === null ? '' : ` · ${qty(row.value)}`}{' '}
             <span className="muted">— {SKIP_REASON[row.reason ?? 'summary'] ?? SKIP_REASON.summary}</span>
           </li>
         ))}
         {incomplete.map((table) => (
-          <li key={`incomplete-${table.header_row}`}>
-            <span className="mono">row {table.header_row}</span> table has no{' '}
+          <li key={`incomplete-${table.sheet_index ?? 0}-${table.header_row}`}>
+            <span className="mono">
+              {table.sheet_name ? `${table.sheet_name} · ` : ''}row {table.header_row}
+            </span>{' '}
+            table has no{' '}
             {table.missing.join(' or ')} column <span className="muted">— left out of the import</span>
           </li>
         ))}
@@ -438,9 +528,12 @@ export function SchedulePreview({
     incomplete: answers?.incomplete ?? null,
   });
 
+  const requestSheet = (): number | undefined =>
+    preview?.sheet.auto_selected ? undefined : preview?.sheet.index;
+
   const answerUnit = (unit: 'mm' | 'cm' | 'm'): void => {
     void refresh(
-      { sheet_index: preview?.sheet.index, ...carry(), length_unit: unit },
+      { sheet_index: requestSheet(), ...carry(), length_unit: unit },
       'The unit could not be applied.',
     );
   };
@@ -450,7 +543,7 @@ export function SchedulePreview({
     if (note.kind === 'columns' && note.field) {
       void refresh(
         {
-          sheet_index: preview?.sheet.index,
+          sheet_index: requestSheet(),
           ...carried,
           mapping: { ...carried.mapping, [note.field]: Number(value) },
         },
@@ -461,7 +554,7 @@ export function SchedulePreview({
     if (note.kind === 'sheets') {
       void refresh(
         {
-          sheet_index: preview?.sheet.index,
+          sheet_index: requestSheet(),
           ...carried,
           dedupe: value === 'keep' ? 'keep' : 'drop',
         },
@@ -472,7 +565,7 @@ export function SchedulePreview({
     if (note.kind === 'tables') {
       // "Plan the rest of the schedule" — a decision, and it travels.
       void refresh(
-        { sheet_index: preview?.sheet.index, ...carried, incomplete: 'include_rest' },
+        { sheet_index: requestSheet(), ...carried, incomplete: 'include_rest' },
         'The answer about the unread block could not be applied.',
       );
     }
@@ -579,26 +672,12 @@ export function SchedulePreview({
         ) : null}
 
         {showMapping ? (
-          <div
-            ref={mappingRef}
-            id="manual-column-mapping"
-            className="details"
-            role="region"
-            aria-label="Manual column mapping"
-          >
-            <div className="mapping-bar">
+          <Modal title="Manual column mapping" onClose={() => setMappingVisible(false)}>
+            <div ref={mappingRef} id="manual-column-mapping" className="mapping-dialog">
               <p className="muted small-note">
-                <strong>Manual column mapping.</strong> Choose the worksheet and the column that holds
-                each value. Apply the mapping to re-read the schedule.
+                Choose the worksheet and the column that holds each value. Apply the mapping to
+                re-read the schedule; the automatic import is used again when no sheet is chosen.
               </p>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => setMappingVisible(false)}
-              >
-                Close
-              </button>
-            </div>
 
             {sheets.length > 1 ? (
               <div className="field-row">
@@ -639,7 +718,8 @@ export function SchedulePreview({
               }}
               onCancel={() => setMappingVisible(false)}
             />
-          </div>
+            </div>
+          </Modal>
         ) : null}
 
         {preview ? (
@@ -735,7 +815,7 @@ export function SchedulePreview({
               </p>
             ) : null}
 
-            <RowTable preview={preview} />
+            <RowTable preview={preview} onOpenMapping={chooseColumn} />
 
             <SkippedRows rows={preview.skipped ?? []} incomplete={preview.tables_incomplete ?? []} />
 

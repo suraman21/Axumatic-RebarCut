@@ -77,11 +77,12 @@ final class RowValidator
         }
 
         $rows = [];
+        $payloadSheet = is_array($payload['sheet'] ?? null) ? $payload['sheet'] : [];
         foreach (array_values($rawRows) as $position => $rawRow) {
             if (!is_array($rawRow)) {
                 continue;
             }
-            $rows[] = $this->reviewRow($rawRow, $position + 1);
+            $rows[] = $this->reviewRow($rawRow, $position + 1, $payloadSheet);
         }
 
         $columns = is_array($payload['columns'] ?? null) ? $payload['columns'] : [];
@@ -109,13 +110,31 @@ final class RowValidator
         );
     }
 
-    /** @param array<string,mixed> $raw */
-    private function reviewRow(array $raw, int $fallbackRow): ScheduleRow
+    /**
+     * @param array<string,mixed> $raw
+     * @param array<string,mixed> $payloadSheet
+     */
+    private function reviewRow(array $raw, int $fallbackRow, array $payloadSheet = []): ScheduleRow
     {
         $problems = [];
+        $sheetIndex = is_int($raw['sheet_index'] ?? null)
+            ? $raw['sheet_index']
+            : (is_int($payloadSheet['index'] ?? null) ? $payloadSheet['index'] : 0);
+        $sheetName = self::text(
+            $raw['sheet_name'] ?? $raw['sheet'] ?? $payloadSheet['name'] ?? '',
+            80
+        );
+        $sourceRow = is_int($raw['source_row'] ?? null) && $raw['source_row'] > 0
+            ? $raw['source_row']
+            : $fallbackRow;
 
         foreach (self::normaliseProblems($raw['problems'] ?? []) as $problem) {
-            $problems[] = $this->problemMessage($problem['field'], $problem['code'], $problem['value']);
+            $problems[] = $this->problemMessage(
+                $problem['field'],
+                $problem['code'],
+                $problem['value'],
+                $problem['source']
+            );
         }
 
         $diameter = is_int($raw['diameter_mm'] ?? null) ? $raw['diameter_mm'] : null;
@@ -145,8 +164,18 @@ final class RowValidator
             $quantity = null;
         }
 
+        // Every problem carries its own location and origin.  A row number is
+        // only meaningful together with its worksheet when a workbook contains
+        // several schedules.
+        foreach ($problems as &$problem) {
+            $problem['source_row'] = $sourceRow;
+            $problem['sheet_index'] = $sheetIndex;
+            $problem['sheet_name'] = $sheetName;
+        }
+        unset($problem);
+
         return new ScheduleRow(
-            sourceRow: is_int($raw['source_row'] ?? null) && $raw['source_row'] > 0 ? $raw['source_row'] : $fallbackRow,
+            sourceRow: $sourceRow,
             barMark: self::text($raw['bar_mark'] ?? '', 64),
             memberRef: self::text($raw['member_ref'] ?? '', 120),
             diameterMm: $diameter,
@@ -157,6 +186,8 @@ final class RowValidator
             notes: self::text($raw['notes'] ?? '', 255),
             raw: is_array($raw['raw'] ?? null) ? self::stringMap($raw['raw']) : [],
             problems: $problems,
+            sheetIndex: $sheetIndex,
+            sheetName: $sheetName,
         );
     }
 
@@ -182,26 +213,46 @@ final class RowValidator
                 'field' => $field,
                 'code' => self::text($problem['code'] ?? '', 32),
                 'value' => self::text($problem['value'] ?? '', 40),
+                'source' => in_array($problem['source'] ?? 'reader', ['reader', 'validator'], true)
+                    ? (string) ($problem['source'] ?? 'reader')
+                    : 'reader',
             ];
         }
         return $problems;
     }
 
-    /** @return array{field:string,code:string,value:string,message:string} */
-    private function problemMessage(string $field, string $code, string $value): array
-    {
+    /** @return array<string,mixed> */
+    private function problemMessage(
+        string $field,
+        string $code,
+        string $value,
+        string $source = 'reader'
+    ): array {
         $label = self::FIELD_LABEL[$field] ?? 'Value';
         $text = self::PROBLEM_TEXT[$code] ?? 'could not be read';
         $suffix = $value === '' ? '' : ' ("' . $value . '")';
+        $source = $source === 'validator' ? 'validator' : 'reader';
+        $causes = [
+            'empty' => 'The workbook reader found no value in this cell.',
+            'not_a_number' => 'The workbook reader could not convert this cell to a number.',
+            'not_positive' => 'The workbook reader found a zero or negative value.',
+            'too_large' => 'The workbook reader rejected the value as outside its safety limit; the unit may have been misread.',
+            'not_a_whole_number' => 'The workbook reader found a fractional value where a whole number is required.',
+        ];
         return [
             'field' => $field,
             'code' => $code,
             'value' => $value,
             'message' => $label . ' ' . $text . $suffix,
+            'source' => $source,
+            'cause' => $source === 'reader'
+                ? ($causes[$code] ?? 'The workbook reader could not read this value.')
+                : 'The application validator rejected the value returned by the workbook reader.',
+            'remedy' => self::remedy($field, $code, $source),
         ];
     }
 
-    /** @return array{field:string,code:string,value:string,message:string} */
+    /** @return array<string,mixed> */
     private function message(string $field, string $code, string $text): array
     {
         return [
@@ -209,7 +260,31 @@ final class RowValidator
             'code' => $code,
             'value' => '',
             'message' => (self::FIELD_LABEL[$field] ?? 'Value') . ': ' . $text,
+            'source' => 'validator',
+            'cause' => 'The application validator rejected the parsed value: ' . $text,
+            'remedy' => self::remedy($field, $code, 'validator'),
         ];
+    }
+
+    private static function remedy(string $field, string $code, string $source): string
+    {
+        $label = strtolower(self::FIELD_LABEL[$field] ?? 'value');
+        if ($source === 'reader') {
+            if ($code === 'too_large') {
+                return 'Check the unit (mm, cm or m), correct the value, then import again; or use Manual mapping to choose the correct column.';
+            }
+            if ($code === 'not_a_number') {
+                return 'Enter a numeric ' . $label . ' in the worksheet (with an explicit unit if needed), then import again; or use Manual mapping to choose the correct column.';
+            }
+            return 'Correct the ' . $label . ' cell in the worksheet, then import again; or use Manual mapping to choose the correct column.';
+        }
+        if ($code === 'not_allowed') {
+            return 'Choose a listed stock diameter in the worksheet, or update the allowed sizes if this is intentional. The row stays out of the plan until it passes validation.';
+        }
+        if ($field === 'length_mm') {
+            return 'Check the worksheet value and unit for a conversion error. Correct the cell or map the correct column; the row remains excluded until validation passes.';
+        }
+        return 'Correct the ' . $label . ' in the worksheet or choose the right column in Manual mapping. The row remains excluded until validation passes.';
     }
 
     private static function text($value, int $max): string

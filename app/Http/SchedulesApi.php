@@ -243,10 +243,13 @@ final class SchedulesApi
 
         $canonical = [
             'upload' => $uploadId,
-            'sheet_index' => $options['sheet_index'] ?? 0,
+            // Null means automatic reader selection/inference. It is a
+            // different question from an explicit sheet 0 or an explicit mm
+            // override; collapsing both to defaults could reuse the wrong plan.
+            'sheet_index' => $options['sheet_index'] ?? null,
             'mapping' => $mapping,
             'default_grade' => $options['default_grade'] ?? '',
-            'length_unit' => $options['length_unit'] ?? 'mm',
+            'length_unit' => $options['length_unit'] ?? null,
             // Both answers change which rows reach the solver, so they change the
             // plan: two requests that differ only here are two questions, and
             // reusing one plan for the other would hand back a partial plan to

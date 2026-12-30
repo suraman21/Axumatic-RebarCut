@@ -643,6 +643,78 @@ return [
         Assert::same(null, $payload['stats']['totals_agree']);
     },
 
+    'worksheet rows and scoped totals survive the reader sanitiser' => static function (): void {
+        $figure = [
+            'sheet_index' => 1,
+            'sheet' => 'Annex',
+            'source_row' => 84,
+            'label' => 'TOTAL',
+            'value' => 10,
+            'read' => 10.0,
+            'diameter_mm' => null,
+            'state' => 'agree',
+            'unit' => 'pieces',
+            'expected_pieces' => 10,
+            'expected_length_mm' => 12700,
+            'scope' => 'sheet',
+            'table_header_row' => null,
+        ];
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode([
+                'ok' => true,
+                'sheet' => ['index' => 0, 'name' => 'Register'],
+                'rows' => [[
+                    'sheet_index' => 1,
+                    'sheet_name' => 'Annex',
+                    'source_row' => 3,
+                    'bar_mark' => 'QA-02',
+                    'diameter_mm' => 20,
+                    'length_mm' => 3450,
+                    'quantity' => null,
+                    'problems' => [[
+                        'source_row' => 3,
+                        'sheet_index' => 1,
+                        'sheet_name' => 'Annex',
+                        'source' => 'reader',
+                        'field' => 'quantity',
+                        'code' => 'not_a_number',
+                        'value' => 'N/A',
+                    ]],
+                ]],
+                'totals' => ['agree' => true, 'checked' => 1, 'figures' => [$figure]],
+                'attention' => [[
+                    'kind' => 'totals',
+                    'code' => 'totals_agree',
+                    'checked' => 1,
+                    'flagged_rows' => 1,
+                    'unread_blocks' => 0,
+                    'figures' => [$figure],
+                ]],
+                'tables_incomplete' => [[
+                    'sheet_index' => 1,
+                    'sheet_name' => 'Annex',
+                    'header_row' => 90,
+                    'missing' => ['quantity'],
+                    'inferred' => [],
+                ]],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $payload = (new PythonBbsReader($runner))->parse('/tmp/mixed.xlsx');
+        Assert::same('Annex', $payload['rows'][0]['sheet_name']);
+        Assert::same(1, $payload['rows'][0]['sheet_index']);
+        Assert::same('reader', $payload['rows'][0]['problems'][0]['source']);
+        Assert::same('Annex', $payload['rows'][0]['problems'][0]['sheet_name']);
+        Assert::same(3, $payload['rows'][0]['problems'][0]['source_row']);
+        Assert::same('sheet', $payload['totals']['figures'][0]['scope']);
+        Assert::same(12700, $payload['totals']['figures'][0]['expected_length_mm']);
+        Assert::same('Annex', $payload['attention'][0]['figures'][0]['sheet']);
+        Assert::same(1, $payload['attention'][0]['flagged_rows']);
+        Assert::same(1, $payload['tables_incomplete'][0]['sheet_index']);
+        Assert::same('Annex', $payload['tables_incomplete'][0]['sheet_name']);
+        Assert::same(90, $payload['tables_incomplete'][0]['header_row']);
+    },
+
     'sheet index and unit are passed through only when asked for' => static function (): void {
         $empty = static fn (): ProcessResult => new ProcessResult(
             0,
