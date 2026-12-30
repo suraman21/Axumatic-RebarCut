@@ -33,9 +33,16 @@ not forgotten; they are **not** prerequisites for local development.
 |---|---|---|
 | G1–G10 | `proc_open` family, Python, OR-Tools, memory, timeouts, uploads, 5,000-piece solve, 45 s child, end-to-end | **DEFERRED — no server** |
 
-The probe (`tools/hosting_check.php` + `.py`) is already written and waits.
-When a server exists: upload it, open `?token=…&bench=1&long=1`, store the JSON
-in `docs/hosting-evidence/`, delete the probe, fill this table in.
+The probe (`tools/hosting_check.php` + `.py`) is already written and waits. It
+has two doors: the page (`?token=…&bench=1&long=1`) and **the account's shell**
+(`php tools/hosting_check.php --bench --long --python=… > probe.json` — no
+upload, no token, one JSON document on stdout and a table on stderr). The shell
+door is preferred because it also reaches G10. When a server exists: run it,
+commit the JSON to `docs/hosting-evidence/`, delete the probe, fill this table
+in. Exact commands: `docs/hosting-evidence/README.md`.
+
+A shell run flags G4–G6 `sapi_specific`, because cPanel keeps a separate php.ini
+for the CLI and those three limits are the web SAPI's to honour.
 
 Local note: your PC's PHP has **no** `disable_functions` restrictions, so a local
 pass proves the code works — it does **not** prove hosting compatibility. Those
