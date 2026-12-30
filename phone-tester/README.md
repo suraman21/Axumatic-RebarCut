@@ -29,6 +29,15 @@ Uploads are stored under the system temporary directory, not in Git. The
 in-memory session is cleared when the server restarts, so upload again after a
 restart.
 
+## Hosted Vercel version
+
+`vercel/` is a separate FastAPI deployment. Its root `app.py` serves the mobile
+page and `/api/index`; the browser keeps the selected file and sends it again
+with the solve request because serverless instances do not guarantee shared
+memory. CSV and JSON downloads are generated in the browser after a hosted solve.
+The Vercel project uses the native Python preset and the dependencies in
+`vercel/requirements.txt`.
+
 ## Engine source
 
 `optimizer/bbs.py` and `optimizer/solver.py` are copies of the project's Python
