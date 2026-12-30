@@ -29,9 +29,13 @@ function stateFromResponse(response: UploadResponse): ImportState {
 export function Schedules({
   imported,
   onImported,
+  mappingRequested,
+  onMappingOpenChange,
 }: {
   imported: ImportState | null;
   onImported: (state: ImportState) => void;
+  mappingRequested?: boolean;
+  onMappingOpenChange?: (open: boolean) => void;
 }) {
 
   return (
@@ -58,6 +62,8 @@ export function Schedules({
           onChange={(preview, upload) =>
             onImported({ upload, preview, sheets: imported.sheets, previewError: null })
           }
+          mappingOpen={mappingRequested}
+          onMappingOpenChange={onMappingOpenChange}
         />
       ) : (
         <UploadCard onUploaded={(response) => onImported(stateFromResponse(response))} />

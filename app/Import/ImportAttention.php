@@ -601,6 +601,10 @@ final class ImportAttention
         // is: blaming it for a doubt the values caused would be a false statement
         // about the operator's own sheet.
         $named = in_array($match, ['exact', 'prefix', 'contains', 'fuzzy', 'confirmed'], true) || $known;
+        // A numeric cell such as “7,410” is a value, not a heading. Keep the
+        // older, more specific wording for real but unrecognised headings.
+        $valueHeading = $match === 'inferred' && $header !== ''
+            && is_numeric(str_replace([',', ' '], '', $header));
         $rivalLabels = array_map(
             static fn ($rival): string => strtolower(self::FIELD_LABELS[(string) $rival] ?? (string) $rival),
             $rivals
@@ -638,6 +642,20 @@ final class ImportAttention
                     . 'holds the ' . $label . ' is not settled by the headings.';
             } else {
                 $detail .= 'its values (' . self::values($samples) . ') do not all agree with it.';
+            }
+        } elseif ($valueHeading) {
+            // An inferred reading may have been made from a data row rather than
+            // a real heading. Do not call that data (“7,410”) the heading: say
+            // what the reader used and give the operator a concrete next step.
+            $detail = 'The reader used the values in ' . self::columnLabel('', $chosen)
+                . ' as a clue for the ' . $label . ' (' . self::values($samples) . '), but could not confirm a heading. '
+                . 'The text “' . $header . '” is a sheet value, not a confirmed column name. '
+                . 'Choose the column that contains the ' . $label . ' below.';
+            if ($rivals !== []) {
+                $detail .= ' The same values could also be a ' . implode(' or a ', $rivalLabels)
+                    . ', so the values alone do not decide it.';
+            } elseif ($conflict) {
+                $detail .= ' Another column in the same table would serve as well.';
             }
         } else {
             // The heading is not a name the reader knew, so the column was read

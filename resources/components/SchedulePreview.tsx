@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   previewSchedule,
@@ -190,21 +190,44 @@ function UnitQuestion({
   );
 }
 
+/** Spreadsheet column letters are zero-based in the API, one-based on paper. */
+function columnName(value: string): string {
+  const index = Number(value);
+  if (!Number.isInteger(index) || index < 0) return value;
+  let column = index + 1;
+  let name = '';
+  while (column > 0) {
+    name = String.fromCharCode(65 + ((column - 1) % 26)) + name;
+    column = Math.floor((column - 1) / 26);
+  }
+  return `column ${name}`;
+}
+
 /**
  * The questions that are not about units — "is this the diameter column?" and
- * "the same bars are on two worksheets; import once or twice?". Each option is a
- * column the reader would accept, labelled with the values that made it a
- * candidate, because "column 4" tells the operator nothing.
+ * "the same bars are on two worksheets; import once or twice?". Column choices
+ * are actions, not labels: "Use column D" tells the operator what clicking does,
+ * while the sample values help them find that column in the worksheet.
  */
 function AskQuestion({
   note,
   busy,
   onAnswer,
+  onChooseColumn,
 }: {
   note: ImportNote;
   busy: boolean;
   onAnswer: (note: ImportNote, value: string) => void;
+  onChooseColumn: () => void;
 }) {
+  const options = note.options ?? [];
+  const fieldLabel = note.field === 'length_mm'
+    ? 'cutting length'
+    : note.field === 'quantity'
+      ? 'number of bars'
+      : note.field === 'diameter_mm'
+        ? 'bar diameter'
+        : 'requested';
   return (
     <div className="banner banner--warn" role="status">
       <span className="banner__icon">
@@ -215,7 +238,17 @@ function AskQuestion({
         <p>{note.detail}</p>
         {note.question ? <p style={{ marginTop: 8 }}>{note.question}</p> : null}
         <div className="row">
-          {(note.options ?? []).map((option) => (
+          {options.length === 0 && note.kind === 'columns' ? (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              disabled={busy}
+              onClick={onChooseColumn}
+            >
+              Choose the {fieldLabel} column
+            </button>
+          ) : null}
+          {options.map((option) => (
             <button
               key={`${note.code}-${option.value}`}
               type="button"
@@ -224,16 +257,26 @@ function AskQuestion({
               title={option.sample}
               onClick={() => onAnswer(note, option.value)}
             >
-              {option.label}
+              {note.kind === 'columns' ? `Use ${columnName(option.value)}` : option.label}
               {option.sample ? <span className="chip__muted"> · {option.sample}</span> : null}
             </button>
           ))}
+          {note.kind === 'columns' && options.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={busy}
+              onClick={onChooseColumn}
+            >
+              Choose a different column
+            </button>
+          ) : null}
         </div>
         <p className="muted small-note" style={{ marginTop: 6 }}>
           {note.kind === 'columns'
-            ? 'Nothing is planned from a guessed column. Pick the one that holds it, or map by hand under Advanced.'
+            ? `Column letters refer to the worksheet. Choose the column that contains the ${fieldLabel}; the plan stays paused until it is confirmed.`
             : note.kind === 'tables'
-              ? 'A plan over part of a schedule must never look like a plan over all of it. Plan the rest, or map this block by hand under Advanced.'
+              ? 'A plan over part of a schedule must never look like a plan over all of it. Plan the rest, or use Manual mapping in the sidebar to map this block by hand.'
               : 'The plan is not built until this is answered, so the steel is never counted twice by accident.'}
         </p>
       </div>
@@ -320,8 +363,8 @@ function Notes({ notes, preview }: { notes: ImportNote[]; preview: Preview }) {
 /**
  * The import, as read. Automatic first: the reader chose the worksheet, found the
  * tables and understood the headings, and this screen only says what it decided
- * and asks the one thing it cannot know. The eight dropdowns are still here for a
- * workbook no reader can understand, behind "Advanced".
+ * and asks the one thing it cannot know. The eight dropdowns are available through
+ * Manual mapping in the sidebar and beside any question that needs them.
  */
 export function SchedulePreview({
   upload,
@@ -329,17 +372,34 @@ export function SchedulePreview({
   sheets,
   previewError,
   onChange,
+  mappingOpen,
+  onMappingOpenChange,
 }: {
   upload: UploadRecord;
   preview: Preview | null;
   sheets: SheetInfo[];
   previewError: { code: string; detail: string; context?: { missing?: string[] } } | null;
   onChange: (preview: Preview, upload: UploadRecord) => void;
+  /** Controlled by the workspace so the sidebar can open the same panel. */
+  mappingOpen?: boolean;
+  onMappingOpenChange?: (open: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [sheetIndex, setSheetIndex] = useState(preview?.sheet.index ?? 0);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [localMappingOpen, setLocalMappingOpen] = useState(previewError !== null);
+  const mappingRef = useRef<HTMLDivElement>(null);
+  const mappingVisible = mappingOpen ?? localMappingOpen;
+  const setMappingVisible = (open: boolean): void => {
+    setLocalMappingOpen(open);
+    onMappingOpenChange?.(open);
+  };
+
+  // A reader error asks for help automatically. Once the operator closes the
+  // panel, do not reopen it on every render; a new error can ask again.
+  useEffect(() => {
+    if (previewError) setMappingVisible(true);
+  }, [previewError]);
 
   const summary = preview?.summary;
   const attention = summary?.needs_attention ?? 0;
@@ -418,6 +478,15 @@ export function SchedulePreview({
     }
   };
 
+  const chooseColumn = (): void => {
+    setMappingVisible(true);
+    // The action is in the warning above the form. Bring the form into view so
+    // choosing a different column does not send the operator hunting for it.
+    window.setTimeout(() => {
+      mappingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+  };
+
   const pickSheet = (index: number): void => {
     setSheetIndex(index);
     // Only an answered unit travels; an inferred one is the reader's to re-read.
@@ -427,10 +496,10 @@ export function SchedulePreview({
   // A missing column is the one case that genuinely needs the dropdowns; open
   // them, but say what was recognised so the operator starts from something.
   const missingColumns = previewError?.context?.missing ?? [];
-  const showAdvanced = advancedOpen || previewError !== null;
+  const showMapping = mappingVisible;
   const tables = preview?.tables ?? [];
-  // Opening "Advanced" starts from the columns the reader recognised, not from
-  // eight empty dropdowns: the reader already read this sheet, and asking the
+  // Opening Manual mapping starts from the columns the reader recognised, not
+  // from eight empty dropdowns: the reader already read this sheet, and asking the
   // operator to do it again is asking them to check work that has been checked.
   const detectedMapping: Record<string, number> = {
     ...Object.fromEntries(
@@ -472,6 +541,104 @@ export function SchedulePreview({
               {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
               <p className="mono muted">{error.code}</p>
             </div>
+          </div>
+        ) : null}
+
+        {previewError ? (
+          <div className="banner banner--warn" role="status">
+            <span className="banner__icon">
+              <IconAlert width={15} height={15} />
+            </span>
+            <div>
+              <strong>
+                {previewError.code === 'E2002'
+                  ? 'This workbook is readable, but the columns need a hand'
+                  : 'No schedule header was found'}
+              </strong>
+              <p>
+                {missingColumns.length > 0
+                  ? `Missing: ${missingColumns.join(', ')}. Point each field at the right column below.`
+                  : previewError.detail}
+              </p>
+              {previewError.code === 'E2002' ? (
+                <p className="muted small-note">
+                  Everything else was read automatically — only this column is unnamed or ambiguous.
+                </p>
+              ) : null}
+              {!mappingVisible ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => setMappingVisible(true)}
+                >
+                  Open manual mapping
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {showMapping ? (
+          <div
+            ref={mappingRef}
+            id="manual-column-mapping"
+            className="details"
+            role="region"
+            aria-label="Manual column mapping"
+          >
+            <div className="mapping-bar">
+              <p className="muted small-note">
+                <strong>Manual column mapping.</strong> Choose the worksheet and the column that holds
+                each value. Apply the mapping to re-read the schedule.
+              </p>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setMappingVisible(false)}
+              >
+                Close
+              </button>
+            </div>
+
+            {sheets.length > 1 ? (
+              <div className="field-row">
+                <label className="field field--inline">
+                  <span>Sheet</span>
+                  <select
+                    value={sheetIndex}
+                    disabled={busy}
+                    onChange={(event) => pickSheet(Number(event.target.value))}
+                  >
+                    {sheets.map((sheet) => (
+                      <option key={sheet.index} value={sheet.index}>
+                        {sheet.name}
+                        {sheet.header
+                          ? sheet.tables && sheet.tables.length > 0
+                            ? ` · ${sheet.tables.length} ${sheet.tables.length === 1 ? 'table' : 'tables'}`
+                            : ' · header found'
+                          : ' · no header found'}
+                        {sheet.best ? ' · looks like the schedule' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {busy ? <span className="muted small-note">Reading…</span> : null}
+              </div>
+            ) : null}
+
+            <MappingForm
+              key={`${sheetIndex}-${JSON.stringify(detectedMapping)}-${preview?.units.unit ?? 'mm'}`}
+              upload={upload}
+              sheetIndex={sheetIndex}
+              headers={preview?.header.headers ?? []}
+              initialUnit={preview?.units.unit ?? 'mm'}
+              initialMapping={detectedMapping}
+              onPreviewed={(nextPreview, nextUpload) => {
+                setMappingVisible(false);
+                onChange(nextPreview, nextUpload);
+              }}
+              onCancel={() => setMappingVisible(false)}
+            />
           </div>
         ) : null}
 
@@ -526,7 +693,12 @@ export function SchedulePreview({
             ) : null}
 
             {question && question.kind !== 'unit' ? (
-              <AskQuestion note={question} busy={busy} onAnswer={answerQuestion} />
+              <AskQuestion
+                note={question}
+                busy={busy}
+                onAnswer={answerQuestion}
+                onChooseColumn={chooseColumn}
+              />
             ) : null}
 
             <Notes notes={notes} preview={preview} />
@@ -575,81 +747,6 @@ export function SchedulePreview({
           </>
         ) : null}
 
-        {previewError ? (
-          <div className="banner banner--warn" role="status">
-            <span className="banner__icon">
-              <IconAlert width={15} height={15} />
-            </span>
-            <div>
-              <strong>
-                {previewError.code === 'E2002'
-                  ? 'This workbook is readable, but the columns need a hand'
-                  : 'No schedule header was found'}
-              </strong>
-              <p>
-                {missingColumns.length > 0
-                  ? `Missing: ${missingColumns.join(', ')}. Point each field at the right column below.`
-                  : previewError.detail}
-              </p>
-              {previewError.code === 'E2002' ? (
-                <p className="muted small-note">
-                  Everything else was read automatically — only this column is unnamed or ambiguous.
-                </p>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
-        <details
-          className="details"
-          open={showAdvanced}
-          onToggle={(event) => setAdvancedOpen((event.target as HTMLDetailsElement).open)}
-        >
-          <summary>Advanced: manual column mapping</summary>
-          <p className="muted small-note">
-            Only needed when a workbook names its columns in a way no reader can follow. The automatic
-            import above is the normal path.
-          </p>
-
-          {sheets.length > 1 ? (
-            <div className="field-row">
-              <label className="field field--inline">
-                <span>Sheet</span>
-                <select
-                  value={sheetIndex}
-                  disabled={busy}
-                  onChange={(event) => pickSheet(Number(event.target.value))}
-                >
-                  {sheets.map((sheet) => (
-                    <option key={sheet.index} value={sheet.index}>
-                      {sheet.name}
-                      {sheet.header
-                        ? sheet.tables && sheet.tables.length > 0
-                          ? ` · ${sheet.tables.length} ${sheet.tables.length === 1 ? 'table' : 'tables'}`
-                          : ' · header found'
-                        : ' · no header found'}
-                      {sheet.best ? ' · looks like the schedule' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {busy ? <span className="muted small-note">Reading…</span> : null}
-            </div>
-          ) : null}
-
-          <MappingForm
-            upload={upload}
-            sheetIndex={sheetIndex}
-            headers={preview?.header.headers ?? []}
-            initialUnit={preview?.units.unit ?? 'mm'}
-            initialMapping={detectedMapping}
-            onPreviewed={(nextPreview, nextUpload) => {
-              setAdvancedOpen(false);
-              onChange(nextPreview, nextUpload);
-            }}
-            onCancel={() => setAdvancedOpen(false)}
-          />
-        </details>
       </div>
     </div>
   );

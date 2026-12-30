@@ -1196,8 +1196,8 @@ svg {
   align-self: start;
   height: 100vh;
   display: grid;
-  /* brand · new job · the steps (which take the slack) · the foot */
-  grid-template-rows: auto auto 1fr auto;
+  /* brand · contextual tools · guidance · the foot */
+  grid-template-rows: auto auto auto 1fr;
   gap: 14px;
   padding: 18px 14px;
   background: var(--surface);
@@ -1230,8 +1230,13 @@ svg {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   padding: 9px 10px;
+  border: 0;
   border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   font-size: 0.9rem;
   font-weight: 540;
   color: var(--muted);
@@ -1245,9 +1250,14 @@ svg {
   color: var(--muted-2);
 }
 
-.nav-item:hover {
+.nav-item:hover:not(:disabled) {
   background: var(--canvas);
   color: var(--ink);
+}
+
+.nav-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .nav-item--active {
@@ -1270,8 +1280,17 @@ svg {
   font-weight: 620;
 }
 
+.sidebar__hint {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
 .sidebar__foot {
   display: grid;
+  align-self: end;
   gap: 10px;
   padding: 12px;
   border-radius: var(--r-md);
@@ -1291,8 +1310,8 @@ svg {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 0 clamp(18px, 3vw, 32px);
-  height: 62px;
+  padding: 8px clamp(18px, 3vw, 32px);
+  min-height: 62px;
   background: rgb(255 255 255 / 86%);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -1303,9 +1322,18 @@ svg {
 }
 
 .topbar__title {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.95rem;
   font-weight: 620;
   letter-spacing: -0.015em;
+}
+
+.topbar > .progress {
+  flex: 1 1 auto;
+  margin: 0;
 }
 
 .topbar__crumb {
@@ -1867,7 +1895,7 @@ svg {
   color: #0b7d6e;
 }
 
-/* Collapsible detail: the advanced path lives here, closed. */
+/* Collapsible optional detail; primary workflow actions live outside it. */
 .details {
   border-radius: var(--r-md);
   border: 1px solid var(--line);
@@ -2491,7 +2519,7 @@ svg {
   .sidebar {
     position: static;
     height: auto;
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
@@ -2504,11 +2532,13 @@ svg {
   }
 
   .sidebar__group,
-  .sidebar__foot {
+  .sidebar__foot,
+  .sidebar__hint {
     display: none;
   }
 
   .nav-item {
+    width: auto;
     white-space: nowrap;
   }
 }
@@ -2545,6 +2575,19 @@ svg {
     height: auto;
     padding-block: 10px;
     flex-wrap: wrap;
+  }
+
+  .topbar > .progress {
+    width: 100%;
+  }
+
+  .topbar__actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .topbar__title {
+    max-width: none;
   }
 }
 
@@ -2690,8 +2733,15 @@ svg {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted-2);
+  font: inherit;
   font-size: 0.78rem;
   font-weight: 560;
+  cursor: pointer;
+}
+
+.progress__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .progress__mark {
@@ -2814,97 +2864,7 @@ svg {
   color: var(--ink);
 }
 
-/* 22. The job rail, the readout and the bar that never scrolls away --------- */
-/* The rail is the job, not a menu: four steps, the one you are on, and the way
-   back to any step you have finished. A sidebar with a single tab was a menu
-   with nothing in it; this is a map with one route on it. */
-.rail {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 18px -8px 0;
-  padding: 0;
-}
-
-.rail__new {
-  margin-top: 18px;
-}
-
-.rail-step {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  color: var(--muted);
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.rail-step:hover:not(:disabled) {
-  background: var(--canvas-2);
-  color: var(--ink);
-}
-
-.rail-step:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.rail-step__mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--muted-2);
-}
-
-.rail-step__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  line-height: 1.25;
-  padding-top: 2px;
-}
-
-.rail-step__text strong {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: inherit;
-}
-
-.rail-step__text small {
-  font-size: 0.73rem;
-  color: var(--muted-2);
-}
-
-.rail-step.is-current {
-  background: var(--brand-soft);
-  color: var(--ink);
-}
-
-.rail-step.is-current .rail-step__mark {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: #fff;
-}
-
-.rail-step.is-done .rail-step__mark {
-  border-color: transparent;
-  background: var(--success-soft);
-  color: #0a7d6e;
-}
+/* 22. The readout and the bar that never scrolls away ---------------------- */
 
 /* What the reader found, in four numbers and one verdict: the space one green
    card used to take, and no sentence that needs reading twice. */
