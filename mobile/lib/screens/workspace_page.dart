@@ -440,7 +440,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ChoiceChip(
                     label: Text('${length ~/ 1000} m'),
                     selected: selectedStock == length,
-                    onChanged: _busy
+                    onSelected: _busy
                         ? null
                         : (selected) {
                             if (selected) _stockController.text = '$length';

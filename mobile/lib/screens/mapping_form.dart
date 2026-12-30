@@ -5,6 +5,40 @@ import '../api/models.dart';
 import '../api/request.dart';
 import '../widgets/common.dart';
 
+/// Keeps the form decoration without relying on the deprecated
+/// DropdownButtonFormField.value parameter. `initialValue` is not available on
+/// the minimum supported Flutter version, while DropdownButton.value remains
+/// supported there and in current Flutter releases.
+class _MappingDropdown<T> extends StatelessWidget {
+  const _MappingDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    required this.decoration,
+  });
+
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final InputDecoration decoration;
+
+  @override
+  Widget build(BuildContext context) {
+    return InputDecorator(
+      decoration: decoration,
+      child: DropdownButton<T>(
+        value: value,
+        items: items,
+        onChanged: onChanged,
+        isDense: true,
+        isExpanded: true,
+        underline: const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
 class MappingField {
   const MappingField(this.key, this.label, {this.required = false});
 
@@ -200,7 +234,7 @@ class _MappingFormState extends State<MappingForm> {
           'and quantity. Applying sends the choices to the server.',
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
+        _MappingDropdown<int>(
           decoration: const InputDecoration(labelText: 'Worksheet scope'),
           value: _selectedSheet,
           items: [
@@ -230,7 +264,7 @@ class _MappingFormState extends State<MappingForm> {
         for (final field in mappingFields)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: DropdownButtonFormField<int>(
+            child: _MappingDropdown<int>(
               decoration: InputDecoration(
                 labelText: '${field.label}${field.required ? ' *' : ''}',
               ),
@@ -272,7 +306,7 @@ class _MappingFormState extends State<MappingForm> {
           ),
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
+        _MappingDropdown<String>(
           decoration: const InputDecoration(labelText: 'Lengths are in'),
           value: _unit,
           items: const [
