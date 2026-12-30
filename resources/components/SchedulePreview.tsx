@@ -16,142 +16,195 @@ import { IconAlert, IconCheck } from './Icons';
 import { MappingForm } from './MappingForm';
 import { Modal } from './Modal';
 
-function RowTable({ preview, onOpenMapping }: { preview: Preview; onOpenMapping: () => void }) {
+function rowSheetName(row: PreviewRow, preview: Preview): string {
+  return (
+    row.sheet_name ||
+    row.sheet ||
+    row.problems.find((problem) => problem.sheet_name)?.sheet_name ||
+    preview.sheet.name
+  );
+}
+
+function SourceRowDetails({ row, preview }: { row: PreviewRow; preview: Preview }) {
+  return (
+    <div className="source-row-dialog">
+      <p className="source-row-dialog__location">
+        <strong>{rowSheetName(row, preview)}</strong> · Excel row {row.source_row}
+        {row.bar_mark ? ` · ${row.bar_mark}` : ''}
+      </p>
+      <p className="muted small-note">
+        This is the row the reader returned. The original cells are shown below; no value is
+        changed by viewing it. Correct the cited source cell and import again, or use Manual mapping.
+      </p>
+      <div className="problem-list">
+        {row.problems.map((problem, index) => (
+          <section className="problem" key={`${problem.field}-${problem.code}-${index}`}>
+            <span className={`tag ${problem.source === 'validator' ? 'tag--warn' : 'tag--plain'}`}>
+              {problem.source === 'validator' ? 'Application validator' : 'Workbook reader'}
+            </span>
+            <strong>{problem.message}</strong>
+            <p>{problem.cause || 'The value could not be accepted at this stage.'}</p>
+            <p>
+              <strong>What to do:</strong> {problem.remedy || 'Correct the source cell or use Manual mapping.'}
+            </p>
+          </section>
+        ))}
+      </div>
+      <details className="details">
+        <summary>Original worksheet cells</summary>
+        {Object.keys(row.raw).length > 0 ? (
+          <table className="data-table data-table--compact">
+            <tbody>
+              {Object.entries(row.raw).map(([header, value]) => (
+                <tr key={header}>
+                  <th>{header || '(empty header)'}</th>
+                  <td>{value || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">The reader did not return original cells for this row.</p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+/** The same evidence dialog is reachable from both the banner and the row table. */
+export function SourceRowModal({
+  rows,
+  viewing,
+  preview,
+  onSelect,
+  onClose,
+  onOpenMapping,
+}: {
+  rows: PreviewRow[];
+  viewing: PreviewRow;
+  preview: Preview;
+  onSelect: (row: PreviewRow) => void;
+  onClose: () => void;
+  onOpenMapping: () => void;
+}) {
+  return (
+    <Modal
+      title={rows.length > 1 ? `Flagged source rows (${rows.length})` : `Source row ${viewing.source_row}`}
+      onClose={onClose}
+    >
+      {rows.length > 1 ? (
+        <label className="field">
+          <span>Flagged worksheet row</span>
+          <select
+            value={Math.max(0, rows.indexOf(viewing))}
+            onChange={(event) => onSelect(rows[Number(event.target.value)]!)}
+          >
+            {rows.map((row, index) => (
+              <option key={`${row.sheet_index ?? 0}-${row.source_row}-${index}`} value={index}>
+                {rowSheetName(row, preview)} · row {row.source_row}
+                {row.bar_mark ? ` · ${row.bar_mark}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <SourceRowDetails row={viewing} preview={preview} />
+      <div className="row row--end">
+        <button
+          type="button"
+          className="btn btn--ghost"
+          onClick={() => {
+            onClose();
+            onOpenMapping();
+          }}
+        >
+          Open Manual mapping
+        </button>
+        <button type="button" className="btn btn--primary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function RowTable({
+  preview,
+  onViewRow,
+}: {
+  preview: Preview;
+  onViewRow: (row: PreviewRow) => void;
+}) {
   const [showAll, setShowAll] = useState(false);
-  const [viewing, setViewing] = useState<PreviewRow | null>(null);
   const limit = 150;
   const rows: PreviewRow[] = showAll ? preview.rows : preview.rows.slice(0, limit);
-  const sheetName = (row: PreviewRow): string => row.sheet_name || row.sheet || preview.sheet.name;
 
   return (
-    <>
-      <div className="table-scroll">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Worksheet / row</th>
-              <th>Member</th>
-              <th>Mark</th>
-              <th className="num">Ø</th>
-              <th className="num">Cutting length</th>
-              <th className="num">Qty</th>
-              <th className="num">Total</th>
-              <th>Grade</th>
-              <th>Status</th>
+    <div className="table-scroll">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Worksheet / row</th>
+            <th>Member</th>
+            <th>Mark</th>
+            <th className="num">Ø</th>
+            <th className="num">Cutting length</th>
+            <th className="num">Qty</th>
+            <th className="num">Total</th>
+            <th>Grade</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr
+              key={`${row.sheet_index ?? 0}-${row.source_row}-${index}`}
+              className={row.status === 'ok' ? undefined : 'row--flagged'}
+            >
+              <td>
+                <span className="source-cell">
+                  <strong>{rowSheetName(row, preview)}</strong>
+                  <span className="muted">row {row.source_row}</span>
+                </span>
+              </td>
+              <td>{row.member_ref || '—'}</td>
+              <td>{row.bar_mark || '—'}</td>
+              <td className="num">{row.diameter_mm ?? '—'}</td>
+              <td className="num">{row.length_mm === null ? '—' : qty(row.length_mm)}</td>
+              <td className="num">{row.quantity ?? '—'}</td>
+              <td className="num muted">{metres(row.total_length_mm)} m</td>
+              <td>{row.grade || '—'}</td>
+              <td>
+                {row.status === 'ok' ? (
+                  <span className="tag tag--ok">
+                    <IconCheck width={12} height={12} /> ok
+                  </span>
+                ) : (
+                  <span className="row-status">
+                    <span className="tag tag--warn" title={row.problems.map((p) => p.message).join(' · ')}>
+                      <IconAlert width={12} height={12} /> {row.problems[0]?.message ?? 'check'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => onViewRow(row)}
+                      aria-label={`View source row ${row.source_row} on ${rowSheetName(row, preview)}`}
+                    >
+                      View source row
+                    </button>
+                  </span>
+                )}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr
-                key={`${row.sheet_index ?? 0}-${row.source_row}-${index}`}
-                className={row.status === 'ok' ? undefined : 'row--flagged'}
-              >
-                <td>
-                  <span className="source-cell">
-                    <strong>{sheetName(row)}</strong>
-                    <span className="muted">row {row.source_row}</span>
-                  </span>
-                </td>
-                <td>{row.member_ref || '—'}</td>
-                <td>{row.bar_mark || '—'}</td>
-                <td className="num">{row.diameter_mm ?? '—'}</td>
-                <td className="num">{row.length_mm === null ? '—' : qty(row.length_mm)}</td>
-                <td className="num">{row.quantity ?? '—'}</td>
-                <td className="num muted">{metres(row.total_length_mm)} m</td>
-                <td>{row.grade || '—'}</td>
-                <td>
-                  {row.status === 'ok' ? (
-                    <span className="tag tag--ok">
-                      <IconCheck width={12} height={12} /> ok
-                    </span>
-                  ) : (
-                    <span className="row-status">
-                      <span className="tag tag--warn" title={row.problems.map((p) => p.message).join(' · ')}>
-                        <IconAlert width={12} height={12} /> {row.problems[0]?.message ?? 'check'}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={() => setViewing(row)}
-                        aria-label={`View source row ${row.source_row} on ${sheetName(row)}`}
-                      >
-                        View source row
-                      </button>
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!showAll && preview.rows.length > limit ? (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowAll(true)}>
-            Show all {qty(preview.rows.length)} rows
-          </button>
-        ) : null}
-      </div>
-
-      {viewing ? (
-        <Modal title={`Source row ${viewing.source_row}`} onClose={() => setViewing(null)}>
-          <div className="source-row-dialog">
-            <p className="source-row-dialog__location">
-              <strong>{sheetName(viewing)}</strong> · Excel row {viewing.source_row}
-              {viewing.bar_mark ? ` · ${viewing.bar_mark}` : ''}
-            </p>
-            <p className="muted small-note">
-              This is the row the reader returned. The original cells are shown below; no value is
-              changed by viewing it.
-            </p>
-            <div className="problem-list">
-              {viewing.problems.map((problem, index) => (
-                <section className="problem" key={`${problem.field}-${problem.code}-${index}`}>
-                  <span className={`tag ${problem.source === 'validator' ? 'tag--warn' : 'tag--plain'}`}>
-                    {problem.source === 'validator' ? 'Application validator' : 'Workbook reader'}
-                  </span>
-                  <strong>{problem.message}</strong>
-                  <p>{problem.cause || 'The value could not be accepted at this stage.'}</p>
-                  <p>
-                    <strong>What to do:</strong> {problem.remedy || 'Correct the source cell or use Manual mapping.'}
-                  </p>
-                </section>
-              ))}
-            </div>
-            <details className="details">
-              <summary>Original worksheet cells</summary>
-              {Object.keys(viewing.raw).length > 0 ? (
-                <table className="data-table data-table--compact">
-                  <tbody>
-                    {Object.entries(viewing.raw).map(([header, value]) => (
-                      <tr key={header}>
-                        <th>{header || '(empty header)'}</th>
-                        <td>{value || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="muted">The reader did not return original cells for this row.</p>
-              )}
-            </details>
-            <div className="row row--end">
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  setViewing(null);
-                  onOpenMapping();
-                }}
-              >
-                Open Manual mapping
-              </button>
-              <button type="button" className="btn btn--primary" onClick={() => setViewing(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </Modal>
+          ))}
+        </tbody>
+      </table>
+      {!showAll && preview.rows.length > limit ? (
+        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowAll(true)}>
+          Show all {qty(preview.rows.length)} rows
+        </button>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -383,7 +436,15 @@ function AskQuestion({
  * decision is a list item, not a panel: the ones that need attention keep their
  * card, the rest are one line each behind a click.
  */
-function Notes({ notes, preview }: { notes: ImportNote[]; preview: Preview }) {
+function Notes({
+  notes,
+  preview,
+  onInspectRows,
+}: {
+  notes: ImportNote[];
+  preview: Preview;
+  onInspectRows: () => void;
+}) {
   // The open question is rendered as a question above; everything else is a
   // statement about the file.
   const rest = notes.filter(
@@ -423,6 +484,11 @@ function Notes({ notes, preview }: { notes: ImportNote[]; preview: Preview }) {
           <div>
             <strong>{note.title}</strong>
             <p>{note.detail}</p>
+            {note.kind === 'rows' ? (
+              <button type="button" className="btn btn--primary btn--sm" onClick={onInspectRows}>
+                {note.rows === 1 ? 'Inspect affected row' : 'Inspect flagged rows'}
+              </button>
+            ) : null}
           </div>
         </div>
       ))}
@@ -477,7 +543,10 @@ export function SchedulePreview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [sheetIndex, setSheetIndex] = useState(preview?.sheet.index ?? 0);
+  const [sheetExplicit, setSheetExplicit] = useState(preview?.sheet.auto_selected === false);
   const [localMappingOpen, setLocalMappingOpen] = useState(previewError !== null);
+  const [reviewRows, setReviewRows] = useState<PreviewRow[]>([]);
+  const [viewingRow, setViewingRow] = useState<PreviewRow | null>(null);
   const mappingRef = useRef<HTMLDivElement>(null);
   const mappingVisible = mappingOpen ?? localMappingOpen;
   const setMappingVisible = (open: boolean): void => {
@@ -490,6 +559,15 @@ export function SchedulePreview({
   useEffect(() => {
     if (previewError) setMappingVisible(true);
   }, [previewError]);
+
+  // A re-read replaces the row objects and can also come from a different job.
+  // Do not leave an old source row or a stale worksheet choice on screen.
+  useEffect(() => {
+    setSheetIndex(preview?.sheet.index ?? 0);
+    setSheetExplicit(preview?.sheet.auto_selected === false);
+    setReviewRows([]);
+    setViewingRow(null);
+  }, [preview]);
 
   const summary = preview?.summary;
   const attention = summary?.needs_attention ?? 0;
@@ -528,8 +606,7 @@ export function SchedulePreview({
     incomplete: answers?.incomplete ?? null,
   });
 
-  const requestSheet = (): number | undefined =>
-    preview?.sheet.auto_selected ? undefined : preview?.sheet.index;
+  const requestSheet = (): number | undefined => (sheetExplicit ? sheetIndex : undefined);
 
   const answerUnit = (unit: 'mm' | 'cm' | 'm'): void => {
     void refresh(
@@ -582,8 +659,27 @@ export function SchedulePreview({
 
   const pickSheet = (index: number): void => {
     setSheetIndex(index);
+    setSheetExplicit(true);
     // Only an answered unit travels; an inferred one is the reader's to re-read.
     void refresh({ sheet_index: index, ...carry() }, 'The sheet could not be read.');
+  };
+
+  const openRowReview = (rows: PreviewRow[]): void => {
+    if (rows.length === 0) return;
+    setReviewRows(rows);
+    setViewingRow(rows[0]!);
+  };
+
+  const closeRowReview = (): void => {
+    setViewingRow(null);
+    setReviewRows([]);
+  };
+
+  const inspectFlaggedRows = (): void => {
+    if (!preview) return;
+    openRowReview(
+      preview.rows.filter((row) => row.status !== 'ok' || row.problems.length > 0),
+    );
   };
 
   // A missing column is the one case that genuinely needs the dropdowns; open
@@ -706,12 +802,14 @@ export function SchedulePreview({
             ) : null}
 
             <MappingForm
-              key={`${sheetIndex}-${JSON.stringify(detectedMapping)}-${preview?.units.unit ?? 'mm'}`}
+              key={`${sheetIndex}-${JSON.stringify(detectedMapping)}-${preview?.units.unit ?? 'mm'}-${JSON.stringify(preview?.answers ?? {})}-${preview?.sheet.auto_selected === false}`}
               upload={upload}
               sheetIndex={sheetIndex}
               headers={preview?.header.headers ?? []}
               initialUnit={preview?.units.unit ?? 'mm'}
               initialMapping={detectedMapping}
+              answers={preview?.answers}
+              sheetExplicit={preview ? sheetExplicit : true}
               onPreviewed={(nextPreview, nextUpload) => {
                 setMappingVisible(false);
                 onChange(nextPreview, nextUpload);
@@ -781,7 +879,7 @@ export function SchedulePreview({
               />
             ) : null}
 
-            <Notes notes={notes} preview={preview} />
+            <Notes notes={notes} preview={preview} onInspectRows={inspectFlaggedRows} />
 
             {fields.length > 0 ? (
               <div className="chip-list">
@@ -815,7 +913,7 @@ export function SchedulePreview({
               </p>
             ) : null}
 
-            <RowTable preview={preview} onOpenMapping={chooseColumn} />
+            <RowTable preview={preview} onViewRow={(row) => openRowReview([row])} />
 
             <SkippedRows rows={preview.skipped ?? []} incomplete={preview.tables_incomplete ?? []} />
 
@@ -823,6 +921,17 @@ export function SchedulePreview({
               <p className="muted small-note">
                 Answer “{question.question ?? question.title}” first — nothing is planned from a guess.
               </p>
+            ) : null}
+
+            {viewingRow ? (
+              <SourceRowModal
+                rows={reviewRows.length > 0 ? reviewRows : [viewingRow]}
+                viewing={viewingRow}
+                preview={preview}
+                onSelect={setViewingRow}
+                onClose={closeRowReview}
+                onOpenMapping={chooseColumn}
+              />
             ) : null}
           </>
         ) : null}

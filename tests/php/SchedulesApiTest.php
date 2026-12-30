@@ -185,6 +185,19 @@ return [
         Assert::null($call['sheet'], 'answering the unit does not pin the sheet');
     },
 
+    'preview carries an unread-block answer into the reader' => static function (): void {
+        $store = test_store();
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+        $api = api($store, engine_runner(), $reader);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $api->preview($id, ['incomplete' => 'include_rest']);
+
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same('include_rest', $call['incomplete']);
+        Assert::null($call['sheet'], 'carrying this answer does not pin a worksheet');
+    },
+
     'preview re-reads one sheet with the operator mapping' => static function (): void {
         $store = test_store();
         $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));

@@ -140,6 +140,7 @@ final class SchedulesApi
             self::stringOr($body['default_grade'] ?? ''),
             self::unitOrNull($body['length_unit'] ?? null),
             self::dedupeOrNull($body['dedupe'] ?? null),
+            self::incompleteAnswerOrNull($body['incomplete'] ?? null),
         );
 
         return ['preview' => $preview->toArray(), 'upload' => self::uploadView($record)];

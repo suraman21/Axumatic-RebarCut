@@ -1,6 +1,74 @@
 import { useState } from 'react';
-import { ApiError, previewSchedule, type Preview, type UploadRecord } from '../api/client';
+import {
+  ApiError,
+  previewSchedule,
+  type MappingOverride,
+  type Preview,
+  type UploadRecord,
+} from '../api/client';
 import { IconAlert } from './Icons';
+
+type LengthUnit = 'mm' | 'cm' | 'm';
+type StoredAnswers = NonNullable<Preview['answers']>;
+
+function sameMapping(left: Record<string, number>, right: Record<string, number>): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key) => left[key] === right[key]) &&
+    rightKeys.every((key) => key in left)
+  );
+}
+
+/**
+ * Build the re-read request without turning the reader's detections into new
+ * operator answers. An unchanged form keeps automatic sheet/unit inference and
+ * only carries answers that were already explicit. A real edit sends the new
+ * mapping/unit without inventing a sheet choice that the operator did not make.
+ */
+export function mappingPreviewRequest({
+  sheetIndex,
+  sheetExplicit,
+  mapping,
+  initialMapping,
+  unit,
+  initialUnit,
+  answers,
+  grade,
+  mappingAnswered = false,
+  unitAnswered = false,
+}: {
+  sheetIndex: number;
+  sheetExplicit: boolean;
+  mapping: Record<string, number>;
+  initialMapping: Record<string, number>;
+  unit: LengthUnit;
+  initialUnit: LengthUnit;
+  answers?: StoredAnswers;
+  grade: string;
+  /** A dropdown was edited, even if its final value equals the detection. */
+  mappingAnswered?: boolean;
+  unitAnswered?: boolean;
+}): MappingOverride {
+  const request: MappingOverride = { default_grade: grade.trim() };
+  const previousMapping = answers?.mapping ?? {};
+  const mappingChanged = !sameMapping(mapping, initialMapping);
+  const unitChanged = unit !== initialUnit;
+
+  if (sheetExplicit) request.sheet_index = sheetIndex;
+  if (mappingChanged || mappingAnswered) request.mapping = mapping;
+  else if (Object.keys(previousMapping).length > 0) request.mapping = previousMapping;
+
+  if (unitChanged || unitAnswered) request.length_unit = unit;
+  else if (answers?.length_unit) request.length_unit = answers.length_unit;
+
+  // These answers belong to the same re-read as the mapping. Dropping them
+  // here would reopen a question that the operator had already answered.
+  if (answers?.dedupe) request.dedupe = answers.dedupe;
+  if (answers?.incomplete) request.incomplete = answers.incomplete;
+  return request;
+}
 
 /** The fields the reader needs, in the order an operator reads a schedule. */
 const FIELDS: Array<{ key: string; label: string; required: boolean }> = [
@@ -28,27 +96,36 @@ export function MappingForm({
   headers,
   initialUnit = 'mm',
   initialMapping = {},
+  answers,
+  sheetExplicit = true,
   onPreviewed,
   onCancel,
 }: {
   upload: UploadRecord;
   sheetIndex: number;
   headers: string[];
-  /** The unit the preview settled on, so applying a mapping cannot change it by accident. */
-  initialUnit?: 'mm' | 'cm' | 'm';
+  /** The unit shown in the select, whether inferred or explicitly answered. */
+  initialUnit?: LengthUnit;
   /**
    * The columns the reader already recognised. Opening this form must never throw
    * that away: a person who wants to change one column should not have to re-map
    * the six that were already right — and the sheet is the same file either way.
+   * Unchanged detections are not sent as a new explicit mapping.
    */
   initialMapping?: Record<string, number>;
+  /** Decisions already made by the operator, which must survive a re-read. */
+  answers?: StoredAnswers;
+  /** False for an automatic workbook-wide import; true for a chosen worksheet. */
+  sheetExplicit?: boolean;
   onPreviewed: (preview: Preview, upload: UploadRecord) => void;
   onCancel: () => void;
 }) {
   const [mapping, setMapping] = useState<Record<string, number>>(initialMapping);
   const preset = Object.keys(initialMapping).length;
   const [grade, setGrade] = useState('');
-  const [unit, setUnit] = useState<'mm' | 'cm' | 'm'>(initialUnit);
+  const [unit, setUnit] = useState<LengthUnit>(initialUnit);
+  const [mappingAnswered, setMappingAnswered] = useState(false);
+  const [unitAnswered, setUnitAnswered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -60,12 +137,21 @@ export function MappingForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await previewSchedule(upload.id, {
-        sheet_index: sheetIndex,
-        mapping,
-        default_grade: grade.trim(),
-        length_unit: unit,
-      });
+      const result = await previewSchedule(
+        upload.id,
+        mappingPreviewRequest({
+          sheetIndex,
+          sheetExplicit,
+          mapping,
+          initialMapping,
+          unit,
+          initialUnit,
+          answers,
+          grade,
+          mappingAnswered,
+          unitAnswered,
+        }),
+      );
       onPreviewed(result.preview, result.upload);
     } catch (failure) {
       setError(failure instanceof ApiError ? failure : new ApiError('E9000', 'The columns could not be applied.', '', ''));
@@ -98,6 +184,7 @@ export function MappingForm({
               className={initialMapping[field.key] !== undefined ? 'field--preset' : undefined}
               onChange={(event) => {
                 const value = Number(event.target.value);
+                setMappingAnswered(true);
                 setMapping((current) => {
                   const next = { ...current };
                   if (value < 0) delete next[field.key];
@@ -131,7 +218,14 @@ export function MappingForm({
         </label>
         <label className="field">
           <span>Lengths are in</span>
-          <select value={unit} disabled={busy} onChange={(event) => setUnit(event.target.value as 'mm' | 'cm' | 'm')}>
+          <select
+            value={unit}
+            disabled={busy}
+            onChange={(event) => {
+              setUnitAnswered(true);
+              setUnit(event.target.value as LengthUnit);
+            }}
+          >
             <option value="mm">millimetres</option>
             <option value="cm">centimetres</option>
             <option value="m">metres</option>

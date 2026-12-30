@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import path from 'node:path';
 import React from 'react';
@@ -17,7 +18,9 @@ after(async () => {
 });
 
 const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
-const { SchedulePreview } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
+const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
+const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
+const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
 const upload = {
   id: 'upload-1',
@@ -97,6 +100,149 @@ test('manual runs retain the chosen sheet and explicit unit answer', () => {
   assert.equal(request.length_unit, 'm');
 });
 
+test('unchanged mapping keeps automatic sheet and unit inference out of the request', () => {
+  const detected = { bar_mark: 0, diameter_mm: 1, length_mm: 2, quantity: 3 };
+  const request = mappingPreviewRequest({
+    sheetIndex: 0,
+    sheetExplicit: false,
+    mapping: detected,
+    initialMapping: detected,
+    unit: 'mm',
+    initialUnit: 'mm',
+    answers: { mapping: {}, dedupe: null, length_unit: null, incomplete: null },
+    grade: '',
+  });
+
+  assert.deepEqual(request, { default_grade: '' });
+  const wire = JSON.parse(JSON.stringify(request));
+  assert.equal('sheet_index' in wire, false);
+  assert.equal('mapping' in wire, false);
+  assert.equal('length_unit' in wire, false);
+});
+
+test('editing a dropdown can explicitly confirm the same inferred values', () => {
+  const detected = { bar_mark: 0, diameter_mm: 1, length_mm: 2, quantity: 3 };
+  const request = mappingPreviewRequest({
+    sheetIndex: 0,
+    sheetExplicit: false,
+    mapping: detected,
+    initialMapping: detected,
+    unit: 'mm',
+    initialUnit: 'mm',
+    answers: { mapping: {}, dedupe: null, length_unit: null, incomplete: null },
+    grade: '',
+    mappingAnswered: true,
+    unitAnswered: true,
+  });
+  assert.deepEqual(request, {
+    mapping: detected,
+    length_unit: 'mm',
+    default_grade: '',
+  });
+});
+
+test('the recorded parser to PHP to frontend flow keeps the warning actionable after unchanged Apply', () => {
+  const initial = flow.preview.automatic;
+  const detected = Object.fromEntries(
+    Object.entries(initial.columns)
+      .filter(([, column]) => column.match !== 'assumed')
+      .map(([field, column]) => [field, column.column]),
+  );
+  const request = mappingPreviewRequest({
+    sheetIndex: initial.sheet.index,
+    sheetExplicit: initial.sheet.auto_selected === false,
+    mapping: detected,
+    initialMapping: detected,
+    unit: initial.units.unit,
+    initialUnit: initial.units.unit,
+    answers: initial.answers,
+    grade: '',
+  });
+  assert.equal(request.sheet_index, undefined);
+  assert.equal(request.mapping, undefined);
+  assert.equal(request.length_unit, undefined);
+
+  // The fixture contains the actual PHP previews for the legacy and fixed
+  // requests. Selecting by the wire shape models the API response without
+  // hiding the fact that the old request changed the parser's scope.
+  const legacyRequest = request.sheet_index === 0 && request.mapping && request.length_unit === 'mm';
+  const next = legacyRequest ? flow.preview.legacy_apply : flow.preview.unchanged_apply;
+  assert.equal(next.summary.flagged_rows, 1);
+  assert.equal(next.summary.needs_attention, 1);
+  const flagged = next.rows.find((row) => row.status === 'flagged');
+  assert.equal(flagged.sheet_name, 'QA Exceptions');
+  assert.equal(flagged.source_row, 3);
+  assert.equal(flagged.raw.Quantity, 'N/A');
+  assert.equal(flagged.problems[0].code, 'not_a_number');
+
+  const html = renderToStaticMarkup(React.createElement(SchedulePreview, {
+    upload, preview: next, sheets: [], previewError: null, onChange: () => {}, mappingOpen: false,
+  }));
+  assert.match(html, /Inspect affected row/);
+  assert.match(html, /QA Exceptions/);
+  assert.match(html, /row 3/);
+
+  const dialogHtml = renderToStaticMarkup(React.createElement(SourceRowModal, {
+    rows: [flagged], viewing: flagged, preview: next,
+    onSelect: () => {}, onClose: () => {}, onOpenMapping: () => {},
+  }));
+  assert.match(dialogHtml, /QA Exceptions/);
+  assert.match(dialogHtml, /Excel row 3/);
+  assert.match(dialogHtml, /Original worksheet cells/);
+  assert.match(dialogHtml, /N\/A/);
+  assert.match(dialogHtml, /Quantity is not a number/);
+  assert.match(dialogHtml, /The workbook reader could not convert/);
+  assert.match(dialogHtml, /Manual mapping/);
+
+  const legacyHtml = renderToStaticMarkup(React.createElement(SchedulePreview, {
+    upload, preview: flow.preview.legacy_apply, sheets: [], previewError: null, onChange: () => {}, mappingOpen: false,
+  }));
+  assert.doesNotMatch(legacyHtml, /1 row needs attention/);
+});
+
+test('unchanged mapping carries answers, while a real edit remains an explicit override', () => {
+  const detected = { bar_mark: 0, diameter_mm: 1, length_mm: 2, quantity: 3 };
+  const answers = {
+    mapping: { quantity: 3 },
+    dedupe: 'drop',
+    length_unit: 'm',
+    incomplete: 'include_rest',
+  };
+  const initialMapping = { ...detected, quantity: 3 };
+  const unchanged = mappingPreviewRequest({
+    sheetIndex: 1,
+    sheetExplicit: true,
+    mapping: initialMapping,
+    initialMapping,
+    unit: 'm',
+    initialUnit: 'm',
+    answers,
+    grade: 'B500BWR',
+  });
+  assert.deepEqual(unchanged, {
+    sheet_index: 1,
+    mapping: answers.mapping,
+    length_unit: 'm',
+    dedupe: 'drop',
+    incomplete: 'include_rest',
+    default_grade: 'B500BWR',
+  });
+
+  const edited = mappingPreviewRequest({
+    sheetIndex: 1,
+    sheetExplicit: false,
+    mapping: { ...initialMapping, diameter_mm: 2 },
+    initialMapping,
+    unit: 'm',
+    initialUnit: 'mm',
+    answers: { ...answers, length_unit: null },
+    grade: '',
+  });
+  assert.equal(edited.sheet_index, undefined);
+  assert.deepEqual(edited.mapping, { ...initialMapping, diameter_mm: 2 });
+  assert.equal(edited.length_unit, 'm');
+});
+
 test('flagged rows expose their worksheet, source row, and a working view action', () => {
   const html = renderToStaticMarkup(React.createElement(SchedulePreview, {
     upload, preview, sheets, previewError: null, onChange: () => {}, mappingOpen: false,
@@ -105,6 +251,25 @@ test('flagged rows expose their worksheet, source row, and a working view action
   assert.match(html, /row 3/);
   assert.match(html, /View source row/);
   assert.match(html, /aria-label="View source row 3 on Annex"/);
+});
+
+test('the attention banner exposes a flagged-row review action', () => {
+  const flaggedPreview = {
+    ...preview,
+    notes: [{
+      code: 'rows_need_attention',
+      kind: 'rows',
+      state: 'warn',
+      title: '1 row needs attention',
+      detail: 'One source row was excluded from the plan.',
+      rows: 1,
+    }],
+  };
+  const html = renderToStaticMarkup(React.createElement(SchedulePreview, {
+    upload, preview: flaggedPreview, sheets, previewError: null, onChange: () => {}, mappingOpen: false,
+  }));
+  assert.match(html, /Inspect affected row/);
+  assert.match(html, /View source row/);
 });
 
 test('skipped and unread blocks keep their worksheet in the Check screen', () => {

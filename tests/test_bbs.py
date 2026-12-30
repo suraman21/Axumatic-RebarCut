@@ -424,6 +424,54 @@ class AutomaticImportTests(unittest.TestCase):
             cover = error.code
         self.assertEqual("no_header", cover)
 
+    def test_workbook_wide_parse_retains_flagged_rows_and_explicit_sheet_narrows_scope(self) -> None:
+        path = self.workbook(
+            {
+                "Workshop Register": [
+                    ["Bar mark", "Diameter", "Cut Length (mm)", "Quantity"],
+                    ["W-01", 16, 2350, 4],
+                    ["W-02", 20, 3000, 2],
+                    ["W-03", 12, 2400, 3],
+                ],
+                "Annex": [
+                    ["Bar mark", "Diameter", "Cut Length (m)", "Quantity"],
+                    ["A-01", 12, 2.35, 4],
+                    ["A-02", 16, 2.95, 2],
+                ],
+                "QA Exceptions": [
+                    ["Bar mark", "Diameter", "Cut Length (mm)", "Quantity"],
+                    ["QA-01", 20, 12600, 12],
+                    ["QA-02", 20, 3450, "N/A"],
+                    ["QA-03", 16, 2350, 4],
+                ],
+            },
+            "unchanged-mapping.xlsx",
+        )
+
+        automatic = bbs.parse_file(path)
+        self.assertTrue(automatic["sheet"]["auto_selected"])
+        self.assertEqual(8, automatic["stats"]["rows"])
+        self.assertEqual(1, automatic["stats"]["with_problems"])
+        self.assertIn("rows_need_attention", [note["code"] for note in automatic["attention"]])
+        flagged = [row for row in automatic["rows"] if row["problems"]]
+        self.assertEqual(1, len(flagged))
+        self.assertEqual(("QA Exceptions", 3, "N/A"), (
+            flagged[0]["sheet_name"], flagged[0]["source_row"], flagged[0]["raw"]["Quantity"]
+        ))
+
+        # This is the old form's request shape. It is a real scope change, not
+        # a validation correction: sheet 0 contains only the three clean rows.
+        legacy_apply = bbs.parse_file(
+            path,
+            0,
+            mapping_override={"bar_mark": 0, "diameter_mm": 1, "length_mm": 2, "quantity": 3},
+            length_unit="mm",
+            unit_answered=True,
+        )
+        self.assertEqual(3, legacy_apply["stats"]["rows"])
+        self.assertEqual(0, legacy_apply["stats"]["with_problems"])
+        self.assertNotIn("rows_need_attention", [note["code"] for note in legacy_apply["attention"]])
+
     # --- headings -----------------------------------------------------------
     def test_unusual_headings_are_understood_from_their_values(self) -> None:
         path = self.workbook({"BBS": [["Size", "Len", "Count"], [12, 2350, 4], [16, 3035, 2]]})

@@ -6,8 +6,13 @@
 | `messy-import-test.xlsx` | **The operator's own messy workbook** (`Axumatic-RebarCut-Messy-Import-Test.xlsx`, 5 463 B, one sheet "Workshop Register", 2026-12-29) — a synthetic mess test: two blocks that word the same columns differently, three units, counts written as text, subtotals, a grand total, a notes block | `tests/test_bbs.py` (`RealMessyWorkbookTests`), `tests/php/RowValidatorTest.php` |
 | `parsed.json` | Output of `python -m optimizer.bbs parse --file footing-schedule.xlsx --grade B500BWR` | `tests/php/RowValidatorTest.php`, `JobBuilderTest.php`, `OptimisationServiceTest.php`, `PlanReportTest.php` |
 | `messy-parsed.json` | Output of `python -m optimizer.bbs parse --file messy-import-test.xlsx` | `tests/php/RowValidatorTest.php` |
+| `unchanged-mapping-flow.json` | Real parser output for the synthetic three-sheet workbook in `AutomaticImportTests.test_workbook_wide_parse_retains_flagged_rows_and_explicit_sheet_narrows_scope`, plus the corresponding PHP `RowValidator`/`ImportPreview` results for automatic, legacy Apply, and unchanged Apply requests | `tests/php/ImportFlowTest.php`, `tests/frontend/import-regression.test.mjs` |
 | `job-12m.json` | The job `JobBuilder` must produce for `parsed.json` at 12 000 mm stock; `JobBuilderTest` asserts byte-equality | `JobBuilderTest.php`, `ResultValidatorTest.php` |
 | `engine-12m.json` | Real output of `python -m optimizer.cli --job job-12m.json`, saved verbatim | `ResultValidatorTest.php`, `OptimisationServiceTest.php`, `PlanReportTest.php` |
+
+The `unchanged-mapping-flow.json` recording is regenerated from the synthetic
+workbook in the Python regression test; `ImportFlowTest` also compares its
+preview side with the real API output, so it must not be hand-edited.
 
 Why these exist: the PHP side cannot read a workbook or spawn Python in the
 agent's sandbox (`proc_open`, `zip`, `dom` are all missing). Recording the real
