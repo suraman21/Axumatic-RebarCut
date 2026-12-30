@@ -1,0 +1,26 @@
+# PHP
+/vendor/
+.env
+.env.local
+/public/assets/
+
+# Node
+/node_modules/
+npm-debug.log*
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+var/venv/
+
+# Runtime storage (uploads, job files, result files) — never committed
+storage/
+!storage/.gitkeep
+
+# Local scratch
+.linttmp/
+linttmp/
+*.tmp

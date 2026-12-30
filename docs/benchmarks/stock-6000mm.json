@@ -1,0 +1,178 @@
+{
+  "meta": {
+    "generated_at_utc": "2026-12-28T11:27:54Z",
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "machine": "x86_64",
+    "cpu_count": 2,
+    "seed": 20261228,
+    "stock_len_mm": 6000,
+    "kerf_mm": 5,
+    "trim_mm": 20,
+    "min_reusable_offcut_mm": 1000,
+    "note": "Times are single-process wall clock; no GPU/thread tuning.",
+    "ortools": "9.15.6755"
+  },
+  "instances": [
+    {
+      "instance": "M",
+      "pieces": 401,
+      "groups": 1,
+      "distinct_lengths": 8,
+      "stock_len_mm": 6000,
+      "runs": [
+        {
+          "wall_s": 0.135,
+          "bars": 158,
+          "utilisation_pct": 95.78,
+          "waste_pct": 3.68,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 46.7,
+          "groups": [
+            {
+              "diameter": 8,
+              "grade": "B500BWR",
+              "pieces": 401,
+              "distinct_lengths": 8,
+              "bars": 158,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 157.1923,
+              "lower_bound_bars": 158,
+              "gap_pct": 0.0,
+              "runtime_s": 0.09,
+              "patterns": 29,
+              "iters": 16
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.007,
+        "bars": 160,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "L",
+      "pieces": 1000,
+      "groups": 1,
+      "distinct_lengths": 8,
+      "stock_len_mm": 6000,
+      "runs": [
+        {
+          "wall_s": 0.28,
+          "bars": 795,
+          "utilisation_pct": 76.51,
+          "waste_pct": 1.84,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 47.1,
+          "groups": [
+            {
+              "diameter": 8,
+              "grade": "B500BWR",
+              "pieces": 1000,
+              "distinct_lengths": 8,
+              "bars": 795,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 794.5,
+              "lower_bound_bars": 795,
+              "gap_pct": 0.0,
+              "runtime_s": 0.276,
+              "patterns": 18,
+              "iters": 6
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.128,
+        "bars": 795,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XL",
+      "pieces": 2001,
+      "groups": 1,
+      "distinct_lengths": 8,
+      "stock_len_mm": 6000,
+      "runs": [
+        {
+          "wall_s": 0.401,
+          "bars": 903,
+          "utilisation_pct": 94.55,
+          "waste_pct": 5.34,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 47.3,
+          "groups": [
+            {
+              "diameter": 20,
+              "grade": "B500BWR",
+              "pieces": 2001,
+              "distinct_lengths": 8,
+              "bars": 903,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 902.1667,
+              "lower_bound_bars": 903,
+              "gap_pct": 0.0,
+              "runtime_s": 0.398,
+              "patterns": 22,
+              "iters": 8
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.216,
+        "bars": 912,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XXL",
+      "pieces": 5001,
+      "groups": 1,
+      "distinct_lengths": 8,
+      "stock_len_mm": 6000,
+      "runs": [
+        {
+          "wall_s": 1.833,
+          "bars": 2036,
+          "utilisation_pct": 93.4,
+          "waste_pct": 6.57,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 48.9,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 5001,
+              "distinct_lengths": 8,
+              "bars": 2036,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 2035.5,
+              "lower_bound_bars": 2036,
+              "gap_pct": 0.0,
+              "runtime_s": 1.829,
+              "patterns": 41,
+              "iters": 12
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 1.02,
+        "bars": 2036,
+        "optimality": "FEASIBLE"
+      }
+    }
+  ]
+}

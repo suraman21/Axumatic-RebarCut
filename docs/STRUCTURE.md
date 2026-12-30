@@ -1,0 +1,145 @@
+# Repository structure — Axumatic RebarCut
+
+The tree below is canonical. Directories marked *(empty, Phase 1)* exist as
+placeholders with a `.gitkeep` so the shape is visible before code lands.
+
+```
+rebar/
+├── app/                          PHP 8.2 application (PSR-4: App\)
+│   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
+│   ├── Import/                   reader client, row validation, import preview (exists, tested)
+│   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
+│   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
+│   │   ├── ImportAttention.php   the words for an uncertain import (ADR-0018)
+│   ├── Job/                      grouping, job JSON, result verification, plan summary (exists, tested)
+│   │   ├── JobRequest.php  JobBuilder.php  ResultValidator.php  PlanSummary.php
+│   │   ├── OptimisationService.php  reader → validate → job → solve → verify → summary
+│   │   ├── PlanText.php          the words for a value the schedule did not give (ADR-0017)
+│   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
+│   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
+│   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan report workbook (exists, tested)
+│   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
+│   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Patterns / Offcuts
+│   ├── Storage/                  file store: schedules/{id}/, plans/{id}.json (exists, tested)
+│   ├── Pdf/                      PDF writer + the printed cutting plan (exists, tested)
+│   │   ├── PdfDocument.php  PdfPage.php    PDF 1.4, A4, Helvetica, WinAnsi, xref
+│   │   └── CuttingPlanPdf.php    the report: answer, every bar drawn, offcuts
+│   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
+├── bootstrap/autoload.php        PSR-4 autoloader (works without Composer)
+├── config/app.php                configuration read from .env
+├── scripts/                      Windows tooling (PowerShell)
+│   ├── _common.ps1  doctor.ps1  setup.ps1  serve.ps1  test.ps1
+├── public/                       the ONLY web-served directory
+│   ├── index.php                 front controller (HTML for /, /app/*; JSON for /api/*)
+│   ├── .htaccess                 rewrite to index.php, immutable cache for hashed assets
+│   └── assets/                   Vite build output (generated, git-ignored)
+├── resources/                    React + TypeScript front end (exists, built by npm)
+│   ├── index.html                Vite entry (served at / and /app by PHP)
+│   ├── main.tsx  App.tsx         mount + route switch (marketing vs workspace)
+│   ├── pages/                    Landing.tsx, Workspace.tsx
+│   ├── components/              Icons, Brand, MarketingChrome, PlanPreview, StatusChip
+│   ├── api/client.ts             typed fetch of /api/health
+│   ├── lib/                      tiny history router, useHealth hook
+│   ├── styles/app.css            design tokens + every component style
+│   └── public/favicon.svg        copied to public/assets/ by Vite
+├── optimizer/                    Python optimisation engine (exists, tested)
+│   ├── __init__.py  solver.py  cli.py  health_probe.py
+│   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
+├── tools/                        developer and operations tooling (exists)
+│   ├── pipeline.php              one real run: xlsx → job → engine → verified bar count
+│   ├── benchmark.py  benchmark_baseline.py  validate.py
+│   ├── gen_schedule.py           a 500–10 000-row BBS in the customer's layout, fixed seed
+│   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
+│   ├── hosting_check.php  hosting_check.py
+│   ├── export.php                fixture → workbook (the file to open in Excel)
+│   ├── export_check.py           opens that workbook with openpyxl and asserts the design
+│   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
+│   ├── fixture_plan.php          one solved plan from the fixtures, shared by the exporters
+│   ├── pdf_check.py              opens that PDF with pypdf and asserts what a reader sees
+│   ├── plan_alternatives.py      every minimum-bar plan for a group, and the offcuts each leaves
+│   ├── render_workbook.py        paints a sheet into a PNG (design aid, not a renderer)
+│   └── migrate.php               (Phase 1)
+├── tests/
+│   ├── test_solver.py            Python unit + invariant tests (exists)
+│   ├── test_bbs.py               schedule-reader tests incl. the customer's own file
+│   ├── test_plan_alternatives.py the enumeration agrees with the engine and with the audit
+│   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
+│   └── fixtures/bbs/             footing-schedule.xlsx + parsed/job/engine golden JSON
+├── database/
+│   ├── migrations/               NNNN_name.sql, forward-only
+│   └── seed/                     allowlists, default settings
+├── docs/                         see docs/README.md for the index
+│   ├── TECHNICAL-PROPOSAL.md  SYSTEM-DESIGN.md  STRUCTURE.md
+│   ├── DATA-MODEL.md  API.md  TESTING.md  BENCHMARKS.md  RESEARCH.md
+│   ├── AGENTS.md  STATUS.md  TASKS.md
+│   ├── ADR/                      decision records, append-only
+│   ├── benchmarks/               raw benchmark JSON
+│   └── hosting-evidence/         raw Phase 0 probe output, dated
+├── examples/job-example.json     sample job payload
+├── storage/                      runtime files, NEVER committed
+│   ├── uploads/  jobs/  results/  logs/
+├── config/                       app config (real values not committed)
+├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
+├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
+├── composer.json                 optional dev tooling only — the app itself needs no packages
+├── pyproject.toml                Python lint/format/test configuration
+├── .editorconfig
+└── README.md
+```
+
+## Rules
+
+### Where code goes
+
+| You are adding… | It goes in | Never in |
+|---|---|---|
+| An HTTP endpoint | `app/Http/` + route table | `public/index.php` |
+| Anything that reads a spreadsheet | `app/Spreadsheet/` | the endpoint |
+| Anything that builds or validates a job/result | `app/Job/` | the endpoint |
+| Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
+| Excel rendering | `app/Spreadsheet/` | the endpoint, and never in Python |
+| PDF rendering | `app/Pdf/` | the endpoint, and never in Python |
+| Optimisation mathematics | `optimizer/solver.py` | PHP |
+| A benchmark, probe or maintenance script | `tools/` | `app/` |
+| A decision | `docs/ADR/` | a commit message or chat |
+| Work to be done | `docs/TASKS.md` | code comments, TODOs, issues |
+
+### Naming
+
+| Kind | Convention | Example |
+|---|---|---|
+| PHP classes | `StudlyCase.php`, one class per file, namespace matches directory | `app/Process/PythonRunner.php` |
+| PHP methods/vars | `camelCase`; constants `SCREAMING_SNAKE` | `runJob()` |
+| DB tables/columns | `snake_case`, plural tables, `_mm` suffix for lengths | `optimisation_groups.stock_len_mm` |
+| Python modules | `snake_case`, pure functions where possible | `column_generation_solve` |
+| React components | `PascalCase.tsx`; hooks `useThing.ts` | `MappingGrid.tsx` |
+| API fields | `snake_case` JSON, `_mm` / `_pct` suffixes | `reusable_offcut_mm` |
+| Migrations | `NNNN_short_name.sql` | `0003_add_bar_pieces.sql` |
+| Tasks | `P{phase}-{nn}` | `P2-04` |
+
+### Forbidden in this repository
+
+* `.env`, credentials, DB passwords, probe tokens with real values.
+* `storage/` contents, `node_modules/`, `vendor/`, `.venv/`, `__pycache__/`.
+* Generated assets in `public/assets/` (build output, git-ignored).
+* Large binary fixtures over 1 MB — use a generator script instead.
+* Any second source of truth for progress (`TODO.md`, `PROGRESS.md`, issues).
+
+### Root-level discipline
+
+Only these files belong at the repository root: `README.md`, `requirements.txt`,
+`pyproject.toml`, `.editorconfig`, `.gitignore`, `package.json`,
+`composer.json`, and the directories listed above. If a new root file appears,
+justify it in `STATUS.md` or move it.
+
+### Generated vs committed
+
+| Generated | Committed |
+|---|---|
+| `public/assets/*` | `resources/` source |
+| `storage/**` | `database/migrations/*.sql` |
+| `docs/benchmarks/*.json` (committed — they are evidence) | — |
+| `__pycache__`, `.venv` | `requirements.txt` |
+
+Benchmark JSON is deliberately committed: it is the evidence behind performance
+claims and must be reviewable in a diff.

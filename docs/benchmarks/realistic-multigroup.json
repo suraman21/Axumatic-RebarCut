@@ -1,0 +1,1124 @@
+{
+  "meta": {
+    "generated_at_utc": "2026-12-28T11:26:58Z",
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "machine": "x86_64",
+    "cpu_count": 2,
+    "seed": 20261228,
+    "stock_len_mm": 12000,
+    "kerf_mm": 5,
+    "trim_mm": 20,
+    "min_reusable_offcut_mm": 1000,
+    "note": "Times are single-process wall clock; no GPU/thread tuning.",
+    "ortools": "9.15.6755"
+  },
+  "instances": [
+    {
+      "instance": "XS",
+      "pieces": 60,
+      "groups": 2,
+      "distinct_lengths": 9,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.135,
+          "bars": 18,
+          "utilisation_pct": 78.61,
+          "waste_pct": 0.61,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 49.4,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 30,
+              "distinct_lengths": 5,
+              "bars": 6,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 5.1646,
+              "lower_bound_bars": 6,
+              "gap_pct": 0.0,
+              "runtime_s": 0.064,
+              "patterns": 26,
+              "iters": 6
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 30,
+              "distinct_lengths": 4,
+              "bars": 12,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 11.5,
+              "lower_bound_bars": 12,
+              "gap_pct": 0.0,
+              "runtime_s": 0.016,
+              "patterns": 20,
+              "iters": 2
+            }
+          ]
+        },
+        {
+          "wall_s": 0.089,
+          "bars": 18,
+          "utilisation_pct": 78.61,
+          "waste_pct": 0.61,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 50.5,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 30,
+              "distinct_lengths": 5,
+              "bars": 6,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 5.1646,
+              "lower_bound_bars": 6,
+              "gap_pct": 0.0,
+              "runtime_s": 0.069,
+              "patterns": 26,
+              "iters": 6
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 30,
+              "distinct_lengths": 4,
+              "bars": 12,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 11.5,
+              "lower_bound_bars": 12,
+              "gap_pct": 0.0,
+              "runtime_s": 0.015,
+              "patterns": 20,
+              "iters": 2
+            }
+          ]
+        },
+        {
+          "wall_s": 0.09,
+          "bars": 18,
+          "utilisation_pct": 78.61,
+          "waste_pct": 0.61,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 51.5,
+          "groups": [
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 30,
+              "distinct_lengths": 5,
+              "bars": 6,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 5.1646,
+              "lower_bound_bars": 6,
+              "gap_pct": 0.0,
+              "runtime_s": 0.07,
+              "patterns": 26,
+              "iters": 6
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 30,
+              "distinct_lengths": 4,
+              "bars": 12,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 11.5,
+              "lower_bound_bars": 12,
+              "gap_pct": 0.0,
+              "runtime_s": 0.015,
+              "patterns": 20,
+              "iters": 2
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.0,
+        "bars": 15,
+        "optimality": "PROVEN_OPTIMAL"
+      }
+    },
+    {
+      "instance": "S",
+      "pieces": 152,
+      "groups": 2,
+      "distinct_lengths": 14,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.29,
+          "bars": 36,
+          "utilisation_pct": 96.63,
+          "waste_pct": 2.0,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 52.5,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 76,
+              "distinct_lengths": 10,
+              "bars": 19,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 18.6364,
+              "lower_bound_bars": 19,
+              "gap_pct": 0.0,
+              "runtime_s": 0.252,
+              "patterns": 158,
+              "iters": 19
+            },
+            {
+              "diameter": 10,
+              "grade": "B400BWR",
+              "pieces": 76,
+              "distinct_lengths": 4,
+              "bars": 17,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 16.9231,
+              "lower_bound_bars": 17,
+              "gap_pct": 0.0,
+              "runtime_s": 0.033,
+              "patterns": 19,
+              "iters": 3
+            }
+          ]
+        },
+        {
+          "wall_s": 0.279,
+          "bars": 36,
+          "utilisation_pct": 96.63,
+          "waste_pct": 2.0,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 53.3,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 76,
+              "distinct_lengths": 10,
+              "bars": 19,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 18.6364,
+              "lower_bound_bars": 19,
+              "gap_pct": 0.0,
+              "runtime_s": 0.234,
+              "patterns": 158,
+              "iters": 19
+            },
+            {
+              "diameter": 10,
+              "grade": "B400BWR",
+              "pieces": 76,
+              "distinct_lengths": 4,
+              "bars": 17,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 16.9231,
+              "lower_bound_bars": 17,
+              "gap_pct": 0.0,
+              "runtime_s": 0.039,
+              "patterns": 19,
+              "iters": 3
+            }
+          ]
+        },
+        {
+          "wall_s": 0.303,
+          "bars": 36,
+          "utilisation_pct": 96.63,
+          "waste_pct": 2.0,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 53.3,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 76,
+              "distinct_lengths": 10,
+              "bars": 19,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 18.6364,
+              "lower_bound_bars": 19,
+              "gap_pct": 0.0,
+              "runtime_s": 0.264,
+              "patterns": 158,
+              "iters": 19
+            },
+            {
+              "diameter": 10,
+              "grade": "B400BWR",
+              "pieces": 76,
+              "distinct_lengths": 4,
+              "bars": 17,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 16.9231,
+              "lower_bound_bars": 17,
+              "gap_pct": 0.0,
+              "runtime_s": 0.033,
+              "patterns": 19,
+              "iters": 3
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.001,
+        "bars": 36,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "M",
+      "pieces": 400,
+      "groups": 2,
+      "distinct_lengths": 18,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.324,
+          "bars": 108,
+          "utilisation_pct": 96.06,
+          "waste_pct": 2.42,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 53.3,
+          "groups": [
+            {
+              "diameter": 20,
+              "grade": "B500BWR",
+              "pieces": 201,
+              "distinct_lengths": 12,
+              "bars": 61,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 60.1905,
+              "lower_bound_bars": 61,
+              "gap_pct": 0.0,
+              "runtime_s": 0.258,
+              "patterns": 122,
+              "iters": 17
+            },
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 199,
+              "distinct_lengths": 6,
+              "bars": 47,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 46.1333,
+              "lower_bound_bars": 47,
+              "gap_pct": 0.0,
+              "runtime_s": 0.06,
+              "patterns": 139,
+              "iters": 5
+            }
+          ]
+        },
+        {
+          "wall_s": 0.319,
+          "bars": 108,
+          "utilisation_pct": 96.06,
+          "waste_pct": 2.42,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 53.3,
+          "groups": [
+            {
+              "diameter": 20,
+              "grade": "B500BWR",
+              "pieces": 201,
+              "distinct_lengths": 12,
+              "bars": 61,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 60.1905,
+              "lower_bound_bars": 61,
+              "gap_pct": 0.0,
+              "runtime_s": 0.249,
+              "patterns": 122,
+              "iters": 17
+            },
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 199,
+              "distinct_lengths": 6,
+              "bars": 47,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 46.1333,
+              "lower_bound_bars": 47,
+              "gap_pct": 0.0,
+              "runtime_s": 0.065,
+              "patterns": 139,
+              "iters": 5
+            }
+          ]
+        },
+        {
+          "wall_s": 0.32,
+          "bars": 108,
+          "utilisation_pct": 96.06,
+          "waste_pct": 2.42,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 53.3,
+          "groups": [
+            {
+              "diameter": 20,
+              "grade": "B500BWR",
+              "pieces": 201,
+              "distinct_lengths": 12,
+              "bars": 61,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 60.1905,
+              "lower_bound_bars": 61,
+              "gap_pct": 0.0,
+              "runtime_s": 0.252,
+              "patterns": 122,
+              "iters": 17
+            },
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 199,
+              "distinct_lengths": 6,
+              "bars": 47,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 46.1333,
+              "lower_bound_bars": 47,
+              "gap_pct": 0.0,
+              "runtime_s": 0.062,
+              "patterns": 139,
+              "iters": 5
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.003,
+        "bars": 107,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "L",
+      "pieces": 1001,
+      "groups": 4,
+      "distinct_lengths": 40,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 1.966,
+          "bars": 242,
+          "utilisation_pct": 97.9,
+          "waste_pct": 1.6,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 16,
+              "grade": "B400BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 62,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 61.2911,
+              "lower_bound_bars": 62,
+              "gap_pct": 0.0,
+              "runtime_s": 0.16,
+              "patterns": 147,
+              "iters": 13
+            },
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 251,
+              "distinct_lengths": 12,
+              "bars": 54,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 53.3924,
+              "lower_bound_bars": 54,
+              "gap_pct": 0.0,
+              "runtime_s": 1.045,
+              "patterns": 1319,
+              "iters": 14
+            },
+            {
+              "diameter": 8,
+              "grade": "B500BWR",
+              "pieces": 246,
+              "distinct_lengths": 12,
+              "bars": 67,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 66.7595,
+              "lower_bound_bars": 67,
+              "gap_pct": 0.0,
+              "runtime_s": 0.56,
+              "patterns": 550,
+              "iters": 27
+            },
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 59,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 58.7692,
+              "lower_bound_bars": 59,
+              "gap_pct": 0.0,
+              "runtime_s": 0.176,
+              "patterns": 68,
+              "iters": 17
+            }
+          ]
+        },
+        {
+          "wall_s": 1.949,
+          "bars": 242,
+          "utilisation_pct": 97.9,
+          "waste_pct": 1.6,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 16,
+              "grade": "B400BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 62,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 61.2911,
+              "lower_bound_bars": 62,
+              "gap_pct": 0.0,
+              "runtime_s": 0.147,
+              "patterns": 147,
+              "iters": 13
+            },
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 251,
+              "distinct_lengths": 12,
+              "bars": 54,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 53.3924,
+              "lower_bound_bars": 54,
+              "gap_pct": 0.0,
+              "runtime_s": 0.98,
+              "patterns": 1319,
+              "iters": 14
+            },
+            {
+              "diameter": 8,
+              "grade": "B500BWR",
+              "pieces": 246,
+              "distinct_lengths": 12,
+              "bars": 67,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 66.7595,
+              "lower_bound_bars": 67,
+              "gap_pct": 0.0,
+              "runtime_s": 0.558,
+              "patterns": 550,
+              "iters": 27
+            },
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 59,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 58.7692,
+              "lower_bound_bars": 59,
+              "gap_pct": 0.0,
+              "runtime_s": 0.241,
+              "patterns": 68,
+              "iters": 17
+            }
+          ]
+        },
+        {
+          "wall_s": 1.851,
+          "bars": 242,
+          "utilisation_pct": 97.9,
+          "waste_pct": 1.6,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 16,
+              "grade": "B400BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 62,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 61.2911,
+              "lower_bound_bars": 62,
+              "gap_pct": 0.0,
+              "runtime_s": 0.148,
+              "patterns": 147,
+              "iters": 13
+            },
+            {
+              "diameter": 14,
+              "grade": "B400BWR",
+              "pieces": 251,
+              "distinct_lengths": 12,
+              "bars": 54,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 53.3924,
+              "lower_bound_bars": 54,
+              "gap_pct": 0.0,
+              "runtime_s": 0.964,
+              "patterns": 1319,
+              "iters": 14
+            },
+            {
+              "diameter": 8,
+              "grade": "B500BWR",
+              "pieces": 246,
+              "distinct_lengths": 12,
+              "bars": 67,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 66.7595,
+              "lower_bound_bars": 67,
+              "gap_pct": 0.0,
+              "runtime_s": 0.544,
+              "patterns": 550,
+              "iters": 27
+            },
+            {
+              "diameter": 12,
+              "grade": "B500BWR",
+              "pieces": 252,
+              "distinct_lengths": 8,
+              "bars": 59,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 58.7692,
+              "lower_bound_bars": 59,
+              "gap_pct": 0.0,
+              "runtime_s": 0.174,
+              "patterns": 68,
+              "iters": 17
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.016,
+        "bars": 242,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XL",
+      "pieces": 1999,
+      "groups": 2,
+      "distinct_lengths": 20,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.506,
+          "bars": 593,
+          "utilisation_pct": 97.94,
+          "waste_pct": 1.82,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 999,
+              "distinct_lengths": 10,
+              "bars": 299,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 298.2333,
+              "lower_bound_bars": 299,
+              "gap_pct": 0.0,
+              "runtime_s": 0.242,
+              "patterns": 68,
+              "iters": 18
+            },
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 1000,
+              "distinct_lengths": 10,
+              "bars": 294,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 293.325,
+              "lower_bound_bars": 294,
+              "gap_pct": 0.0,
+              "runtime_s": 0.258,
+              "patterns": 61,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 0.507,
+          "bars": 593,
+          "utilisation_pct": 97.94,
+          "waste_pct": 1.82,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 999,
+              "distinct_lengths": 10,
+              "bars": 299,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 298.2333,
+              "lower_bound_bars": 299,
+              "gap_pct": 0.0,
+              "runtime_s": 0.244,
+              "patterns": 68,
+              "iters": 18
+            },
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 1000,
+              "distinct_lengths": 10,
+              "bars": 294,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 293.325,
+              "lower_bound_bars": 294,
+              "gap_pct": 0.0,
+              "runtime_s": 0.257,
+              "patterns": 61,
+              "iters": 20
+            }
+          ]
+        },
+        {
+          "wall_s": 0.504,
+          "bars": 593,
+          "utilisation_pct": 97.94,
+          "waste_pct": 1.82,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.7,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 999,
+              "distinct_lengths": 10,
+              "bars": 299,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 298.2333,
+              "lower_bound_bars": 299,
+              "gap_pct": 0.0,
+              "runtime_s": 0.245,
+              "patterns": 68,
+              "iters": 18
+            },
+            {
+              "diameter": 24,
+              "grade": "B500BWR",
+              "pieces": 1000,
+              "distinct_lengths": 10,
+              "bars": 294,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 293.325,
+              "lower_bound_bars": 294,
+              "gap_pct": 0.0,
+              "runtime_s": 0.253,
+              "patterns": 61,
+              "iters": 20
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.092,
+        "bars": 600,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XXL",
+      "pieces": 4996,
+      "groups": 4,
+      "distinct_lengths": 33,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 0.779,
+          "bars": 1426,
+          "utilisation_pct": 96.67,
+          "waste_pct": 3.16,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 80.8,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1248,
+              "distinct_lengths": 12,
+              "bars": 363,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 362.3333,
+              "lower_bound_bars": 363,
+              "gap_pct": 0.0,
+              "runtime_s": 0.291,
+              "patterns": 637,
+              "iters": 15
+            },
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 7,
+              "bars": 327,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 327.0,
+              "lower_bound_bars": 327,
+              "gap_pct": 0.0,
+              "runtime_s": 0.165,
+              "patterns": 53,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 10,
+              "bars": 377,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 376.0769,
+              "lower_bound_bars": 377,
+              "gap_pct": 0.0,
+              "runtime_s": 0.209,
+              "patterns": 75,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1250,
+              "distinct_lengths": 4,
+              "bars": 359,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 358.0769,
+              "lower_bound_bars": 359,
+              "gap_pct": 0.0,
+              "runtime_s": 0.101,
+              "patterns": 18,
+              "iters": 6
+            }
+          ]
+        },
+        {
+          "wall_s": 0.792,
+          "bars": 1426,
+          "utilisation_pct": 96.67,
+          "waste_pct": 3.16,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 81.3,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1248,
+              "distinct_lengths": 12,
+              "bars": 363,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 362.3333,
+              "lower_bound_bars": 363,
+              "gap_pct": 0.0,
+              "runtime_s": 0.295,
+              "patterns": 637,
+              "iters": 15
+            },
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 7,
+              "bars": 327,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 327.0,
+              "lower_bound_bars": 327,
+              "gap_pct": 0.0,
+              "runtime_s": 0.17,
+              "patterns": 53,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 10,
+              "bars": 377,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 376.0769,
+              "lower_bound_bars": 377,
+              "gap_pct": 0.0,
+              "runtime_s": 0.208,
+              "patterns": 75,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1250,
+              "distinct_lengths": 4,
+              "bars": 359,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 358.0769,
+              "lower_bound_bars": 359,
+              "gap_pct": 0.0,
+              "runtime_s": 0.105,
+              "patterns": 18,
+              "iters": 6
+            }
+          ]
+        },
+        {
+          "wall_s": 0.799,
+          "bars": 1426,
+          "utilisation_pct": 96.67,
+          "waste_pct": 3.16,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 81.3,
+          "groups": [
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1248,
+              "distinct_lengths": 12,
+              "bars": 363,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 362.3333,
+              "lower_bound_bars": 363,
+              "gap_pct": 0.0,
+              "runtime_s": 0.303,
+              "patterns": 637,
+              "iters": 15
+            },
+            {
+              "diameter": 14,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 7,
+              "bars": 327,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 327.0,
+              "lower_bound_bars": 327,
+              "gap_pct": 0.0,
+              "runtime_s": 0.167,
+              "patterns": 53,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1249,
+              "distinct_lengths": 10,
+              "bars": 377,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 376.0769,
+              "lower_bound_bars": 377,
+              "gap_pct": 0.0,
+              "runtime_s": 0.214,
+              "patterns": 75,
+              "iters": 13
+            },
+            {
+              "diameter": 32,
+              "grade": "B500BWR",
+              "pieces": 1250,
+              "distinct_lengths": 4,
+              "bars": 359,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 358.0769,
+              "lower_bound_bars": 359,
+              "gap_pct": 0.0,
+              "runtime_s": 0.101,
+              "patterns": 18,
+              "iters": 6
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 0.567,
+        "bars": 1406,
+        "optimality": "FEASIBLE"
+      }
+    },
+    {
+      "instance": "XXXL",
+      "pieces": 9998,
+      "groups": 2,
+      "distinct_lengths": 22,
+      "stock_len_mm": 12000,
+      "runs": [
+        {
+          "wall_s": 1.964,
+          "bars": 2176,
+          "utilisation_pct": 98.73,
+          "waste_pct": 1.26,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 81.3,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 4998,
+              "distinct_lengths": 12,
+              "bars": 1119,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1118.9241,
+              "lower_bound_bars": 1119,
+              "gap_pct": 0.0,
+              "runtime_s": 0.873,
+              "patterns": 247,
+              "iters": 16
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 5000,
+              "distinct_lengths": 10,
+              "bars": 1057,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1056.6582,
+              "lower_bound_bars": 1057,
+              "gap_pct": 0.0,
+              "runtime_s": 1.074,
+              "patterns": 850,
+              "iters": 16
+            }
+          ]
+        },
+        {
+          "wall_s": 2.041,
+          "bars": 2176,
+          "utilisation_pct": 98.73,
+          "waste_pct": 1.26,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 81.3,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 4998,
+              "distinct_lengths": 12,
+              "bars": 1119,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1118.9241,
+              "lower_bound_bars": 1119,
+              "gap_pct": 0.0,
+              "runtime_s": 0.916,
+              "patterns": 247,
+              "iters": 16
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 5000,
+              "distinct_lengths": 10,
+              "bars": 1057,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1056.6582,
+              "lower_bound_bars": 1057,
+              "gap_pct": 0.0,
+              "runtime_s": 1.108,
+              "patterns": 850,
+              "iters": 16
+            }
+          ]
+        },
+        {
+          "wall_s": 1.958,
+          "bars": 2176,
+          "utilisation_pct": 98.73,
+          "waste_pct": 1.26,
+          "optimality": [
+            "PROVEN_OPTIMAL"
+          ],
+          "peak_rss_mb": 81.3,
+          "groups": [
+            {
+              "diameter": 12,
+              "grade": "B400BWR",
+              "pieces": 4998,
+              "distinct_lengths": 12,
+              "bars": 1119,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1118.9241,
+              "lower_bound_bars": 1119,
+              "gap_pct": 0.0,
+              "runtime_s": 0.904,
+              "patterns": 247,
+              "iters": 16
+            },
+            {
+              "diameter": 8,
+              "grade": "B400BWR",
+              "pieces": 5000,
+              "distinct_lengths": 10,
+              "bars": 1057,
+              "optimality": "PROVEN_OPTIMAL",
+              "lp_bound": 1056.6582,
+              "lower_bound_bars": 1057,
+              "gap_pct": 0.0,
+              "runtime_s": 1.034,
+              "patterns": 850,
+              "iters": 16
+            }
+          ]
+        }
+      ],
+      "heuristic": {
+        "runtime_s": 1.514,
+        "bars": 2201,
+        "optimality": "FEASIBLE"
+      }
+    }
+  ]
+}

@@ -1,0 +1,231 @@
+{
+ "header": {
+  "columns": {
+   "diameter_mm": 3,
+   "length_mm": 6,
+   "member_ref": 0,
+   "notes": 2,
+   "quantity": 5,
+   "spacing_mm": 4
+  },
+  "headers": [
+   "Footing ID",
+   "Mat",
+   "Direction",
+   "Dia (mm)",
+   "Spacing (mm)",
+   "No. of Bars",
+   "Cutting Length (mm)",
+   "Total Length (m)",
+   "Weight (kg)"
+  ],
+  "missing": [],
+  "reasons": [
+   "3/3 required columns, 6 recognised"
+  ],
+  "row_index": 2,
+  "score": 15.0
+ },
+ "ok": true,
+ "rows": [
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2350,
+   "member_ref": "F1",
+   "notes": "X",
+   "problems": [],
+   "quantity": 16,
+   "raw": {
+    "Cutting Length (mm)": "2350",
+    "Dia (mm)": "12",
+    "Direction": "X",
+    "Footing ID": "F1",
+    "Mat": "Bottom",
+    "No. of Bars": "16",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 4,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2950,
+   "member_ref": "F1",
+   "notes": "Y",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "2950",
+    "Dia (mm)": "12",
+    "Direction": "Y",
+    "Footing ID": "F1",
+    "Mat": "Bottom",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 5,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 16,
+   "grade": "B500BWR",
+   "length_mm": 3035,
+   "member_ref": "LF2",
+   "notes": "X",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "3035",
+    "Dia (mm)": "16",
+    "Direction": "X",
+    "Footing ID": "LF2",
+    "Mat": "Bottom",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 6,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 16,
+   "grade": "B500BWR",
+   "length_mm": 2435,
+   "member_ref": "LF2",
+   "notes": "Y",
+   "problems": [],
+   "quantity": 16,
+   "raw": {
+    "Cutting Length (mm)": "2435",
+    "Dia (mm)": "16",
+    "Direction": "Y",
+    "Footing ID": "LF2",
+    "Mat": "Bottom",
+    "No. of Bars": "16",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 7,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2350,
+   "member_ref": "F2",
+   "notes": "X",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "2350",
+    "Dia (mm)": "12",
+    "Direction": "X",
+    "Footing ID": "F2",
+    "Mat": "Bottom",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 8,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2350,
+   "member_ref": "F2",
+   "notes": "Y",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "2350",
+    "Dia (mm)": "12",
+    "Direction": "Y",
+    "Footing ID": "F2",
+    "Mat": "Bottom",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 9,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2350,
+   "member_ref": "F2",
+   "notes": "X",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "2350",
+    "Dia (mm)": "12",
+    "Direction": "X",
+    "Footing ID": "F2",
+    "Mat": "Top",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 10,
+   "spacing_mm": 150
+  },
+  {
+   "bar_mark": "",
+   "diameter_mm": 12,
+   "grade": "B500BWR",
+   "length_mm": 2350,
+   "member_ref": "F2",
+   "notes": "Y",
+   "problems": [],
+   "quantity": 12,
+   "raw": {
+    "Cutting Length (mm)": "2350",
+    "Dia (mm)": "12",
+    "Direction": "Y",
+    "Footing ID": "F2",
+    "Mat": "Top",
+    "No. of Bars": "12",
+    "Spacing (mm)": "150",
+    "Total Length (m)": "",
+    "Weight (kg)": ""
+   },
+   "source_row": 11,
+   "spacing_mm": 150
+  }
+ ],
+ "sheet": {
+  "index": 0,
+  "name": "Reinforcement Schedule"
+ },
+ "stats": {
+  "clean": 8,
+  "pieces": 104,
+  "pieces_flagged": 0,
+  "rows": 8,
+  "total_length_mm": 261180,
+  "with_problems": 0
+ },
+ "units": {
+  "length": "mm"
+ }
+}

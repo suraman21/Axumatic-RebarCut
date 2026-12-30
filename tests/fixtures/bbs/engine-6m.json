@@ -1,0 +1,538 @@
+{
+ "ok": true,
+ "result": {
+  "groups": [
+   {
+    "bars_used": 38,
+    "total_pieces": 76,
+    "useful_mm": 185800,
+    "kerf_loss_mm": 380,
+    "trim_loss_mm": 760,
+    "reusable_offcut_mm": 40640,
+    "scrap_mm": 420,
+    "total_consumption_mm": 228000,
+    "utilisation_pct": 81.49,
+    "waste_pct": 0.68,
+    "lower_bound_bars": 38,
+    "lp_bound": 38.0,
+    "optimality": "PROVEN_OPTIMAL",
+    "gap_pct": 0.0,
+    "solver": "column-generation (ortools 9.15.6755)",
+    "runtime_s": 0.008,
+    "patterns_generated": 5,
+    "cg_iterations": 1,
+    "converged": true,
+    "error": null,
+    "bars": [
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2950,
+       2950
+      ],
+      "remainder_mm": 70,
+      "reusable": false,
+      "utilisation_pct": 98.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     },
+     {
+      "pieces_mm": [
+       2350,
+       2350
+      ],
+      "remainder_mm": 1270,
+      "reusable": true,
+      "utilisation_pct": 78.33
+     }
+    ],
+    "diameter": 12,
+    "grade": "B500BWR"
+   },
+   {
+    "bars_used": 14,
+    "total_pieces": 28,
+    "useful_mm": 75380,
+    "kerf_loss_mm": 140,
+    "trim_loss_mm": 280,
+    "reusable_offcut_mm": 2200,
+    "scrap_mm": 6000,
+    "total_consumption_mm": 84000,
+    "utilisation_pct": 89.74,
+    "waste_pct": 7.64,
+    "lower_bound_bars": 14,
+    "lp_bound": 14.0,
+    "optimality": "PROVEN_OPTIMAL",
+    "gap_pct": 0.0,
+    "solver": "column-generation (ortools 9.15.6755)",
+    "runtime_s": 0.007,
+    "patterns_generated": 4,
+    "cg_iterations": 2,
+    "converged": true,
+    "error": null,
+    "bars": [
+     {
+      "pieces_mm": [
+       2435,
+       2435
+      ],
+      "remainder_mm": 1100,
+      "reusable": true,
+      "utilisation_pct": 81.17
+     },
+     {
+      "pieces_mm": [
+       2435,
+       2435
+      ],
+      "remainder_mm": 1100,
+      "reusable": true,
+      "utilisation_pct": 81.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     },
+     {
+      "pieces_mm": [
+       3035,
+       2435
+      ],
+      "remainder_mm": 500,
+      "reusable": false,
+      "utilisation_pct": 91.17
+     }
+    ],
+    "diameter": 16,
+    "grade": "B500BWR"
+   }
+  ],
+  "totals": {
+   "bars_used": 52,
+   "useful_mm": 261180,
+   "kerf_loss_mm": 520,
+   "trim_loss_mm": 1040,
+   "reusable_offcut_mm": 42840,
+   "scrap_mm": 6420,
+   "total_consumption_mm": 312000,
+   "utilisation_pct": 83.71,
+   "waste_pct": 2.56
+  }
+ }
+}
