@@ -1,0 +1,2026 @@
+{
+  "description": "Synthetic three-sheet workbook regression: automatic workbook-wide parsing retains QA Exceptions row 3 with quantity N/A; the legacy unchanged Apply request pins sheet 0 and hides that row.",
+  "parser": {
+    "automatic": {
+      "ok": true,
+      "sheet": {
+        "index": 0,
+        "name": "Workshop Register",
+        "auto_selected": true,
+        "sheets_scanned": 3,
+        "sheets": [
+          {
+            "index": 0,
+            "name": "Workshop Register",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": true
+          },
+          {
+            "index": 1,
+            "name": "Annex",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 2,
+            "selected": false
+          },
+          {
+            "index": 2,
+            "name": "QA Exceptions",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": false
+          }
+        ]
+      },
+      "header": {
+        "row_index": 0,
+        "header_rows": [
+          0
+        ],
+        "columns": {
+          "length_mm": 2,
+          "diameter_mm": 1,
+          "quantity": 3,
+          "bar_mark": 0
+        },
+        "headers": [
+          "Bar mark",
+          "Diameter",
+          "Cut Length (mm)",
+          "Quantity"
+        ],
+        "score": 14.5,
+        "missing": [],
+        "reasons": [
+          "3/3 required columns, 4 recognised"
+        ],
+        "rows": 3,
+        "match": {
+          "length_mm": "exact",
+          "diameter_mm": "exact",
+          "quantity": "exact",
+          "bar_mark": "exact"
+        },
+        "confidence": {
+          "diameter_mm": "high",
+          "length_mm": "high",
+          "quantity": "high"
+        }
+      },
+      "tables": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "header_row": 0,
+          "header_rows": [
+            0
+          ],
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "rows": 3,
+          "columns": {
+            "bar_mark": {
+              "column": 0,
+              "header": "Bar mark",
+              "match": "exact"
+            },
+            "diameter_mm": {
+              "column": 1,
+              "header": "Diameter",
+              "match": "exact"
+            },
+            "length_mm": {
+              "column": 2,
+              "header": "Cut Length (mm)",
+              "match": "exact"
+            },
+            "quantity": {
+              "column": 3,
+              "header": "Quantity",
+              "match": "exact"
+            }
+          },
+          "inferred": [],
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "segment": null
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "header_row": 0,
+          "header_rows": [
+            0
+          ],
+          "first_data_row": 2,
+          "last_data_row": 3,
+          "rows": 2,
+          "columns": {
+            "bar_mark": {
+              "column": 0,
+              "header": "Bar mark",
+              "match": "exact"
+            },
+            "diameter_mm": {
+              "column": 1,
+              "header": "Diameter",
+              "match": "exact"
+            },
+            "length_mm": {
+              "column": 2,
+              "header": "Cut Length (m)",
+              "match": "exact"
+            },
+            "quantity": {
+              "column": 3,
+              "header": "Quantity",
+              "match": "exact"
+            }
+          },
+          "inferred": [],
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "segment": null
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "header_row": 0,
+          "header_rows": [
+            0
+          ],
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "rows": 3,
+          "columns": {
+            "bar_mark": {
+              "column": 0,
+              "header": "Bar mark",
+              "match": "exact"
+            },
+            "diameter_mm": {
+              "column": 1,
+              "header": "Diameter",
+              "match": "exact"
+            },
+            "length_mm": {
+              "column": 2,
+              "header": "Cut Length (mm)",
+              "match": "exact"
+            },
+            "quantity": {
+              "column": 3,
+              "header": "Quantity",
+              "match": "exact"
+            }
+          },
+          "inferred": [],
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "segment": null
+        }
+      ],
+      "tables_incomplete": [],
+      "skipped": [],
+      "columns": {
+        "diameter_mm": {
+          "column": 1,
+          "header": "Diameter",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1
+        },
+        "length_mm": {
+          "column": 2,
+          "header": "Cut Length (mm)",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": "mm"
+        },
+        "quantity": {
+          "column": 3,
+          "header": "Quantity",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1
+        },
+        "bar_mark": {
+          "column": 0,
+          "header": "Bar mark",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1
+        }
+      },
+      "answers": {
+        "mapping": {},
+        "dedupe": null,
+        "length_unit": null,
+        "incomplete": null
+      },
+      "units": {
+        "unit": "mm",
+        "length": "mm",
+        "source": "header",
+        "ambiguous": false,
+        "candidates": [],
+        "samples": [],
+        "mixed": false,
+        "header": "Cut Length (mm)"
+      },
+      "rows": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 2,
+          "bar_mark": "W-01",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-01",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 3,
+          "bar_mark": "W-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3000,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3000",
+            "Quantity": "2"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 4,
+          "bar_mark": "W-03",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2400,
+          "quantity": 3,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-03",
+            "Diameter": "12",
+            "Cut Length (mm)": "2400",
+            "Quantity": "3"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "source_row": 2,
+          "bar_mark": "A-01",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "A-01",
+            "Diameter": "12",
+            "Cut Length (m)": "2.35",
+            "Quantity": "4"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "source_row": 3,
+          "bar_mark": "A-02",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2950,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "A-02",
+            "Diameter": "16",
+            "Cut Length (m)": "2.95",
+            "Quantity": "2"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "source_row": 2,
+          "bar_mark": "QA-01",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 12600,
+          "quantity": 12,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "QA-01",
+            "Diameter": "20",
+            "Cut Length (mm)": "12600",
+            "Quantity": "12"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "source_row": 3,
+          "bar_mark": "QA-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3450,
+          "quantity": null,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "QA-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3450",
+            "Quantity": "N/A"
+          },
+          "problems": [
+            {
+              "source_row": 3,
+              "source": "reader",
+              "field": "quantity",
+              "code": "not_a_number",
+              "value": "N/A",
+              "sheet_index": 2,
+              "sheet_name": "QA Exceptions"
+            }
+          ]
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "source_row": 4,
+          "bar_mark": "QA-03",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "QA-03",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          },
+          "problems": []
+        }
+      ],
+      "duplicates": {
+        "groups": 0,
+        "rows": 0,
+        "pieces": 0,
+        "details": []
+      },
+      "attention": [
+        {
+          "kind": "rows",
+          "code": "rows_need_attention",
+          "severity": "action",
+          "rows": 1,
+          "pieces": 0
+        },
+        {
+          "kind": "tables",
+          "code": "several_tables",
+          "severity": "info",
+          "tables": 3,
+          "sheets": 3,
+          "rows": 8
+        }
+      ],
+      "totals": {
+        "pieces": 31,
+        "length_mm": 198500,
+        "checked": 0,
+        "agree": null,
+        "figures": [],
+        "mismatches": []
+      },
+      "stats": {
+        "totals_agree": null,
+        "totals_checked": 0,
+        "rows": 8,
+        "tables": 3,
+        "blocks_unread": 0,
+        "sheets": 3,
+        "skipped": 0,
+        "clean": 7,
+        "with_problems": 1,
+        "excluded_rows": 1,
+        "questions": 0,
+        "warnings": 0,
+        "pieces": 31,
+        "pieces_flagged": 0,
+        "total_length_mm": 198500
+      }
+    },
+    "legacy_apply": {
+      "ok": true,
+      "sheet": {
+        "index": 0,
+        "name": "Workshop Register",
+        "auto_selected": false,
+        "sheets_scanned": 3,
+        "sheets": [
+          {
+            "index": 0,
+            "name": "Workshop Register",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": true
+          }
+        ]
+      },
+      "header": {
+        "row_index": 0,
+        "header_rows": [
+          0
+        ],
+        "columns": {
+          "length_mm": 2,
+          "diameter_mm": 1,
+          "quantity": 3,
+          "bar_mark": 0
+        },
+        "headers": [
+          "Bar mark",
+          "Diameter",
+          "Cut Length (mm)",
+          "Quantity"
+        ],
+        "score": 14.5,
+        "missing": [],
+        "reasons": [
+          "3/3 required columns, 4 recognised"
+        ],
+        "rows": 3,
+        "match": {
+          "length_mm": "confirmed",
+          "diameter_mm": "confirmed",
+          "quantity": "confirmed",
+          "bar_mark": "confirmed"
+        },
+        "confidence": {
+          "diameter_mm": "high",
+          "length_mm": "high",
+          "quantity": "high",
+          "bar_mark": "high"
+        }
+      },
+      "tables": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "header_row": 0,
+          "header_rows": [
+            0
+          ],
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "rows": 3,
+          "columns": {
+            "bar_mark": {
+              "column": 0,
+              "header": "Bar mark",
+              "match": "confirmed"
+            },
+            "diameter_mm": {
+              "column": 1,
+              "header": "Diameter",
+              "match": "confirmed"
+            },
+            "length_mm": {
+              "column": 2,
+              "header": "Cut Length (mm)",
+              "match": "confirmed"
+            },
+            "quantity": {
+              "column": 3,
+              "header": "Quantity",
+              "match": "confirmed"
+            }
+          },
+          "inferred": [],
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high",
+            "bar_mark": "high"
+          },
+          "segment": null
+        }
+      ],
+      "tables_incomplete": [],
+      "skipped": [],
+      "columns": {
+        "diameter_mm": {
+          "column": 1,
+          "header": "Diameter",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1
+        },
+        "length_mm": {
+          "column": 2,
+          "header": "Cut Length (mm)",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": "mm"
+        },
+        "quantity": {
+          "column": 3,
+          "header": "Quantity",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1
+        },
+        "bar_mark": {
+          "column": 0,
+          "header": "Bar mark",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1
+        }
+      },
+      "answers": {
+        "mapping": {
+          "bar_mark": 0,
+          "diameter_mm": 1,
+          "length_mm": 2,
+          "quantity": 3
+        },
+        "dedupe": null,
+        "length_unit": "mm",
+        "incomplete": null
+      },
+      "units": {
+        "unit": "mm",
+        "length": "mm",
+        "source": "answer",
+        "ambiguous": false,
+        "candidates": [],
+        "samples": [],
+        "mixed": false,
+        "header": "Cut Length (mm)"
+      },
+      "rows": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 2,
+          "bar_mark": "W-01",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-01",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 3,
+          "bar_mark": "W-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3000,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3000",
+            "Quantity": "2"
+          },
+          "problems": []
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "source_row": 4,
+          "bar_mark": "W-03",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2400,
+          "quantity": 3,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "raw": {
+            "Bar mark": "W-03",
+            "Diameter": "12",
+            "Cut Length (mm)": "2400",
+            "Quantity": "3"
+          },
+          "problems": []
+        }
+      ],
+      "duplicates": {
+        "groups": 0,
+        "rows": 0,
+        "pieces": 0,
+        "details": []
+      },
+      "attention": [
+        {
+          "kind": "columns",
+          "code": "columns_interpreted",
+          "severity": "info",
+          "fields": [
+            "bar_mark",
+            "diameter_mm",
+            "length_mm",
+            "quantity"
+          ],
+          "inferred": []
+        }
+      ],
+      "totals": {
+        "pieces": 9,
+        "length_mm": 22600,
+        "checked": 0,
+        "agree": null,
+        "figures": [],
+        "mismatches": []
+      },
+      "stats": {
+        "totals_agree": null,
+        "totals_checked": 0,
+        "rows": 3,
+        "tables": 1,
+        "blocks_unread": 0,
+        "sheets": 1,
+        "skipped": 0,
+        "clean": 3,
+        "with_problems": 0,
+        "excluded_rows": 0,
+        "questions": 0,
+        "warnings": 0,
+        "pieces": 9,
+        "pieces_flagged": 0,
+        "total_length_mm": 22600
+      }
+    }
+  },
+  "preview": {
+    "automatic": {
+      "sheet": {
+        "index": 0,
+        "name": "Workshop Register",
+        "auto_selected": true,
+        "sheets_scanned": 3,
+        "sheets": [
+          {
+            "index": 0,
+            "name": "Workshop Register",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": true
+          },
+          {
+            "index": 1,
+            "name": "Annex",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 2,
+            "selected": false
+          },
+          {
+            "index": 2,
+            "name": "QA Exceptions",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": false
+          }
+        ]
+      },
+      "header": {
+        "row_index": 0,
+        "header_rows": [
+          0
+        ],
+        "columns": {
+          "length_mm": 2,
+          "diameter_mm": 1,
+          "quantity": 3,
+          "bar_mark": 0
+        },
+        "headers": [
+          "Bar mark",
+          "Diameter",
+          "Cut Length (mm)",
+          "Quantity"
+        ]
+      },
+      "units": {
+        "length": "mm",
+        "unit": "mm",
+        "source": "header",
+        "ambiguous": false,
+        "mixed": false,
+        "header": "Cut Length (mm)",
+        "candidates": [],
+        "samples": []
+      },
+      "columns": {
+        "diameter_mm": {
+          "column": 1,
+          "header": "Diameter",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "length_mm": {
+          "column": 2,
+          "header": "Cut Length (mm)",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": "mm"
+        },
+        "quantity": {
+          "column": 3,
+          "header": "Quantity",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "bar_mark": {
+          "column": 0,
+          "header": "Bar mark",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        }
+      },
+      "answers": {
+        "mapping": {},
+        "dedupe": null,
+        "length_unit": null,
+        "incomplete": null
+      },
+      "fields": [
+        {
+          "field": "member_ref",
+          "label": "Member / footing ID",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "bar_mark",
+          "label": "Bar mark",
+          "header": "Bar mark",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Bar mark”",
+          "unit": ""
+        },
+        {
+          "field": "diameter_mm",
+          "label": "Diameter",
+          "header": "Diameter",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Diameter”",
+          "unit": ""
+        },
+        {
+          "field": "length_mm",
+          "label": "Cutting length",
+          "header": "Cut Length (mm)",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Cut Length (mm)”",
+          "unit": "mm"
+        },
+        {
+          "field": "quantity",
+          "label": "Quantity",
+          "header": "Quantity",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Quantity”",
+          "unit": ""
+        },
+        {
+          "field": "spacing_mm",
+          "label": "Spacing",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "grade",
+          "label": "Grade",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "notes",
+          "label": "Notes / direction",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        }
+      ],
+      "notes": [
+        {
+          "code": "rows_need_attention",
+          "kind": "rows",
+          "state": "warn",
+          "title": "1 row needs attention",
+          "detail": "They stay in the preview with the reason against them, and they are left out of the plan until they are fixed.",
+          "rows": 1
+        },
+        {
+          "code": "several_tables",
+          "kind": "tables",
+          "title": "3 tables found on this worksheet",
+          "detail": "8 rows were read from all of them — a schedule is often split by structure.",
+          "state": "ok"
+        }
+      ],
+      "duplicates": {
+        "groups": 0,
+        "rows": 0,
+        "pieces": 0,
+        "details": []
+      },
+      "tables": [
+        {
+          "header_row": 0,
+          "rows": 3,
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        },
+        {
+          "header_row": 0,
+          "rows": 2,
+          "first_data_row": 2,
+          "last_data_row": 3,
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        },
+        {
+          "header_row": 0,
+          "rows": 3,
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        }
+      ],
+      "tables_incomplete": [],
+      "totals": {
+        "agree": null,
+        "checked": 0,
+        "figures": [],
+        "mismatches": []
+      },
+      "skipped": [],
+      "rows": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 2,
+          "bar_mark": "W-01",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-01",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 3,
+          "bar_mark": "W-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3000,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 6000,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3000",
+            "Quantity": "2"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 4,
+          "bar_mark": "W-03",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2400,
+          "quantity": 3,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 7200,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-03",
+            "Diameter": "12",
+            "Cut Length (mm)": "2400",
+            "Quantity": "3"
+          }
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "sheet": "Annex",
+          "source_row": 2,
+          "bar_mark": "A-01",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "A-01",
+            "Diameter": "12",
+            "Cut Length (m)": "2.35",
+            "Quantity": "4"
+          }
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "sheet": "Annex",
+          "source_row": 3,
+          "bar_mark": "A-02",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2950,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 5900,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "A-02",
+            "Diameter": "16",
+            "Cut Length (m)": "2.95",
+            "Quantity": "2"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 2,
+          "bar_mark": "QA-01",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 12600,
+          "quantity": 12,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 151200,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "QA-01",
+            "Diameter": "20",
+            "Cut Length (mm)": "12600",
+            "Quantity": "12"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 3,
+          "bar_mark": "QA-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3450,
+          "quantity": null,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 0,
+          "status": "flagged",
+          "problems": [
+            {
+              "field": "quantity",
+              "code": "not_a_number",
+              "value": "N/A",
+              "message": "Quantity is not a number (\"N/A\")",
+              "source": "reader",
+              "cause": "The workbook reader could not convert this cell to a number.",
+              "remedy": "Enter a numeric quantity in the worksheet (with an explicit unit if needed), then import again; or use Manual mapping to choose the correct column.",
+              "source_row": 3,
+              "sheet_index": 2,
+              "sheet_name": "QA Exceptions"
+            }
+          ],
+          "raw": {
+            "Bar mark": "QA-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3450",
+            "Quantity": "N/A"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 4,
+          "bar_mark": "QA-03",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "QA-03",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          }
+        }
+      ],
+      "summary": {
+        "rows": 8,
+        "importable_rows": 7,
+        "flagged_rows": 1,
+        "pieces": 31,
+        "total_length_mm": 198500,
+        "by_diameter": [
+          {
+            "diameter_mm": 16,
+            "grade": "",
+            "rows": 3,
+            "pieces": 10,
+            "total_length_mm": 24700
+          },
+          {
+            "diameter_mm": 20,
+            "grade": "",
+            "rows": 2,
+            "pieces": 14,
+            "total_length_mm": 157200
+          },
+          {
+            "diameter_mm": 12,
+            "grade": "",
+            "rows": 2,
+            "pieces": 7,
+            "total_length_mm": 16600
+          }
+        ],
+        "tables": 3,
+        "blocks_unread": 0,
+        "skipped": 0,
+        "totals_agree": null,
+        "totals_expected": null,
+        "sheets": 3,
+        "needs_attention": 1,
+        "open_question": null
+      }
+    },
+    "legacy_apply": {
+      "sheet": {
+        "index": 0,
+        "name": "Workshop Register",
+        "auto_selected": false,
+        "sheets_scanned": 3,
+        "sheets": [
+          {
+            "index": 0,
+            "name": "Workshop Register",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": true
+          }
+        ]
+      },
+      "header": {
+        "row_index": 0,
+        "header_rows": [
+          0
+        ],
+        "columns": {
+          "length_mm": 2,
+          "diameter_mm": 1,
+          "quantity": 3,
+          "bar_mark": 0
+        },
+        "headers": [
+          "Bar mark",
+          "Diameter",
+          "Cut Length (mm)",
+          "Quantity"
+        ]
+      },
+      "units": {
+        "length": "mm",
+        "unit": "mm",
+        "source": "answer",
+        "ambiguous": false,
+        "mixed": false,
+        "header": "Cut Length (mm)",
+        "candidates": [],
+        "samples": []
+      },
+      "columns": {
+        "diameter_mm": {
+          "column": 1,
+          "header": "Diameter",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "length_mm": {
+          "column": 2,
+          "header": "Cut Length (mm)",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": "mm"
+        },
+        "quantity": {
+          "column": 3,
+          "header": "Quantity",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "bar_mark": {
+          "column": 0,
+          "header": "Bar mark",
+          "match": "confirmed",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        }
+      },
+      "answers": {
+        "mapping": {
+          "bar_mark": 0,
+          "diameter_mm": 1,
+          "length_mm": 2,
+          "quantity": 3
+        },
+        "dedupe": null,
+        "length_unit": "mm",
+        "incomplete": null
+      },
+      "fields": [
+        {
+          "field": "member_ref",
+          "label": "Member / footing ID",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "bar_mark",
+          "label": "Bar mark",
+          "header": "Bar mark",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "You confirmed “Bar mark” as the bar mark",
+          "unit": ""
+        },
+        {
+          "field": "diameter_mm",
+          "label": "Diameter",
+          "header": "Diameter",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "You confirmed “Diameter” as the diameter",
+          "unit": ""
+        },
+        {
+          "field": "length_mm",
+          "label": "Cutting length",
+          "header": "Cut Length (mm)",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "You confirmed “Cut Length (mm)” as the cutting length",
+          "unit": "mm"
+        },
+        {
+          "field": "quantity",
+          "label": "Quantity",
+          "header": "Quantity",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "You confirmed “Quantity” as the quantity",
+          "unit": ""
+        },
+        {
+          "field": "spacing_mm",
+          "label": "Spacing",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "grade",
+          "label": "Grade",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "notes",
+          "label": "Notes / direction",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        }
+      ],
+      "notes": [
+        {
+          "code": "columns_interpreted",
+          "kind": "columns",
+          "state": "ok",
+          "title": "Columns understood from their headings",
+          "detail": "These headings name the columns, with words around the name the reader had to see past: “Bar mark” → bar mark; “Diameter” → diameter; “Cut Length (mm)” → cutting length; “Quantity” → quantity.",
+          "inferred": [],
+          "misspelt": []
+        }
+      ],
+      "duplicates": {
+        "groups": 0,
+        "rows": 0,
+        "pieces": 0,
+        "details": []
+      },
+      "tables": [
+        {
+          "header_row": 0,
+          "rows": 3,
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high",
+            "bar_mark": "high"
+          },
+          "inferred": [],
+          "segment": null
+        }
+      ],
+      "tables_incomplete": [],
+      "totals": {
+        "agree": null,
+        "checked": 0,
+        "figures": [],
+        "mismatches": []
+      },
+      "skipped": [],
+      "rows": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 2,
+          "bar_mark": "W-01",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-01",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 3,
+          "bar_mark": "W-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3000,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 6000,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3000",
+            "Quantity": "2"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 4,
+          "bar_mark": "W-03",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2400,
+          "quantity": 3,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 7200,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-03",
+            "Diameter": "12",
+            "Cut Length (mm)": "2400",
+            "Quantity": "3"
+          }
+        }
+      ],
+      "summary": {
+        "rows": 3,
+        "importable_rows": 3,
+        "flagged_rows": 0,
+        "pieces": 9,
+        "total_length_mm": 22600,
+        "by_diameter": [
+          {
+            "diameter_mm": 16,
+            "grade": "",
+            "rows": 1,
+            "pieces": 4,
+            "total_length_mm": 9400
+          },
+          {
+            "diameter_mm": 20,
+            "grade": "",
+            "rows": 1,
+            "pieces": 2,
+            "total_length_mm": 6000
+          },
+          {
+            "diameter_mm": 12,
+            "grade": "",
+            "rows": 1,
+            "pieces": 3,
+            "total_length_mm": 7200
+          }
+        ],
+        "tables": 1,
+        "blocks_unread": 0,
+        "skipped": 0,
+        "totals_agree": null,
+        "totals_expected": null,
+        "sheets": 1,
+        "needs_attention": 0,
+        "open_question": null
+      }
+    },
+    "unchanged_apply": {
+      "sheet": {
+        "index": 0,
+        "name": "Workshop Register",
+        "auto_selected": true,
+        "sheets_scanned": 3,
+        "sheets": [
+          {
+            "index": 0,
+            "name": "Workshop Register",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": true
+          },
+          {
+            "index": 1,
+            "name": "Annex",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 2,
+            "selected": false
+          },
+          {
+            "index": 2,
+            "name": "QA Exceptions",
+            "tables": 1,
+            "tables_read": 1,
+            "rows": 3,
+            "selected": false
+          }
+        ]
+      },
+      "header": {
+        "row_index": 0,
+        "header_rows": [
+          0
+        ],
+        "columns": {
+          "length_mm": 2,
+          "diameter_mm": 1,
+          "quantity": 3,
+          "bar_mark": 0
+        },
+        "headers": [
+          "Bar mark",
+          "Diameter",
+          "Cut Length (mm)",
+          "Quantity"
+        ]
+      },
+      "units": {
+        "length": "mm",
+        "unit": "mm",
+        "source": "header",
+        "ambiguous": false,
+        "mixed": false,
+        "header": "Cut Length (mm)",
+        "candidates": [],
+        "samples": []
+      },
+      "columns": {
+        "diameter_mm": {
+          "column": 1,
+          "header": "Diameter",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "length_mm": {
+          "column": 2,
+          "header": "Cut Length (mm)",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": "mm"
+        },
+        "quantity": {
+          "column": 3,
+          "header": "Quantity",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        },
+        "bar_mark": {
+          "column": 0,
+          "header": "Bar mark",
+          "match": "exact",
+          "confidence": "high",
+          "table_row": 1,
+          "unit": ""
+        }
+      },
+      "answers": {
+        "mapping": {},
+        "dedupe": null,
+        "length_unit": null,
+        "incomplete": null
+      },
+      "fields": [
+        {
+          "field": "member_ref",
+          "label": "Member / footing ID",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "bar_mark",
+          "label": "Bar mark",
+          "header": "Bar mark",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Bar mark”",
+          "unit": ""
+        },
+        {
+          "field": "diameter_mm",
+          "label": "Diameter",
+          "header": "Diameter",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Diameter”",
+          "unit": ""
+        },
+        {
+          "field": "length_mm",
+          "label": "Cutting length",
+          "header": "Cut Length (mm)",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Cut Length (mm)”",
+          "unit": "mm"
+        },
+        {
+          "field": "quantity",
+          "label": "Quantity",
+          "header": "Quantity",
+          "state": "confirmed",
+          "confidence": "high",
+          "note": "Read from “Quantity”",
+          "unit": ""
+        },
+        {
+          "field": "spacing_mm",
+          "label": "Spacing",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "grade",
+          "label": "Grade",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        },
+        {
+          "field": "notes",
+          "label": "Notes / direction",
+          "header": "",
+          "state": "missing",
+          "confidence": "high",
+          "note": "Not in this file",
+          "unit": ""
+        }
+      ],
+      "notes": [
+        {
+          "code": "rows_need_attention",
+          "kind": "rows",
+          "state": "warn",
+          "title": "1 row needs attention",
+          "detail": "They stay in the preview with the reason against them, and they are left out of the plan until they are fixed.",
+          "rows": 1
+        },
+        {
+          "code": "several_tables",
+          "kind": "tables",
+          "title": "3 tables found on this worksheet",
+          "detail": "8 rows were read from all of them — a schedule is often split by structure.",
+          "state": "ok"
+        }
+      ],
+      "duplicates": {
+        "groups": 0,
+        "rows": 0,
+        "pieces": 0,
+        "details": []
+      },
+      "tables": [
+        {
+          "header_row": 0,
+          "rows": 3,
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        },
+        {
+          "header_row": 0,
+          "rows": 2,
+          "first_data_row": 2,
+          "last_data_row": 3,
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        },
+        {
+          "header_row": 0,
+          "rows": 3,
+          "first_data_row": 2,
+          "last_data_row": 4,
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "confidence": {
+            "diameter_mm": "high",
+            "length_mm": "high",
+            "quantity": "high"
+          },
+          "inferred": [],
+          "segment": null
+        }
+      ],
+      "tables_incomplete": [],
+      "totals": {
+        "agree": null,
+        "checked": 0,
+        "figures": [],
+        "mismatches": []
+      },
+      "skipped": [],
+      "rows": [
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 2,
+          "bar_mark": "W-01",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-01",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 3,
+          "bar_mark": "W-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3000,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 6000,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3000",
+            "Quantity": "2"
+          }
+        },
+        {
+          "sheet_index": 0,
+          "sheet_name": "Workshop Register",
+          "sheet": "Workshop Register",
+          "source_row": 4,
+          "bar_mark": "W-03",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2400,
+          "quantity": 3,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 7200,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "W-03",
+            "Diameter": "12",
+            "Cut Length (mm)": "2400",
+            "Quantity": "3"
+          }
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "sheet": "Annex",
+          "source_row": 2,
+          "bar_mark": "A-01",
+          "member_ref": "",
+          "diameter_mm": 12,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "A-01",
+            "Diameter": "12",
+            "Cut Length (m)": "2.35",
+            "Quantity": "4"
+          }
+        },
+        {
+          "sheet_index": 1,
+          "sheet_name": "Annex",
+          "sheet": "Annex",
+          "source_row": 3,
+          "bar_mark": "A-02",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2950,
+          "quantity": 2,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 5900,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "A-02",
+            "Diameter": "16",
+            "Cut Length (m)": "2.95",
+            "Quantity": "2"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 2,
+          "bar_mark": "QA-01",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 12600,
+          "quantity": 12,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 151200,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "QA-01",
+            "Diameter": "20",
+            "Cut Length (mm)": "12600",
+            "Quantity": "12"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 3,
+          "bar_mark": "QA-02",
+          "member_ref": "",
+          "diameter_mm": 20,
+          "length_mm": 3450,
+          "quantity": null,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 0,
+          "status": "flagged",
+          "problems": [
+            {
+              "field": "quantity",
+              "code": "not_a_number",
+              "value": "N/A",
+              "message": "Quantity is not a number (\"N/A\")",
+              "source": "reader",
+              "cause": "The workbook reader could not convert this cell to a number.",
+              "remedy": "Enter a numeric quantity in the worksheet (with an explicit unit if needed), then import again; or use Manual mapping to choose the correct column.",
+              "source_row": 3,
+              "sheet_index": 2,
+              "sheet_name": "QA Exceptions"
+            }
+          ],
+          "raw": {
+            "Bar mark": "QA-02",
+            "Diameter": "20",
+            "Cut Length (mm)": "3450",
+            "Quantity": "N/A"
+          }
+        },
+        {
+          "sheet_index": 2,
+          "sheet_name": "QA Exceptions",
+          "sheet": "QA Exceptions",
+          "source_row": 4,
+          "bar_mark": "QA-03",
+          "member_ref": "",
+          "diameter_mm": 16,
+          "length_mm": 2350,
+          "quantity": 4,
+          "grade": "",
+          "spacing_mm": null,
+          "notes": "",
+          "total_length_mm": 9400,
+          "status": "ok",
+          "problems": [],
+          "raw": {
+            "Bar mark": "QA-03",
+            "Diameter": "16",
+            "Cut Length (mm)": "2350",
+            "Quantity": "4"
+          }
+        }
+      ],
+      "summary": {
+        "rows": 8,
+        "importable_rows": 7,
+        "flagged_rows": 1,
+        "pieces": 31,
+        "total_length_mm": 198500,
+        "by_diameter": [
+          {
+            "diameter_mm": 16,
+            "grade": "",
+            "rows": 3,
+            "pieces": 10,
+            "total_length_mm": 24700
+          },
+          {
+            "diameter_mm": 20,
+            "grade": "",
+            "rows": 2,
+            "pieces": 14,
+            "total_length_mm": 157200
+          },
+          {
+            "diameter_mm": 12,
+            "grade": "",
+            "rows": 2,
+            "pieces": 7,
+            "total_length_mm": 16600
+          }
+        ],
+        "tables": 3,
+        "blocks_unread": 0,
+        "skipped": 0,
+        "totals_agree": null,
+        "totals_expected": null,
+        "sheets": 3,
+        "needs_attention": 1,
+        "open_question": null
+      }
+    }
+  }
+}
