@@ -223,6 +223,17 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-28 — agent — Flutter analyzer follow-up
+
+- Replaced the invalid `ChoiceChip.onChanged` callback with `onSelected`, added
+  a compatibility dropdown adapter for Flutter versions before `initialValue`,
+  and fixed the plan string interpolation lint. The dropdown adapter preserves
+  the existing Flutter 3.27.4 minimum instead of raising the SDK requirement.
+- The user-reported Flutter test run passed **13 tests**. A clean `flutter
+  analyze` rerun remains required. This sandbox has no Flutter/Dart SDK; the
+  independent Dart parser read 13 files with 0 ERROR nodes. Frontend typecheck
+  and 11/11 frontend tests passed after restoring the locked npm dependencies.
+
 ### 2026-12-28 — agent — online Flutter client source
 
 - Added the separate Android-first `mobile/` client for the user's online-first

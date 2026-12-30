@@ -242,7 +242,7 @@ class _GroupCard extends StatelessWidget {
                         ),
                         Expanded(
                           child: Text(
-                            visible[index].piecesMm.join(' + ') + ' mm',
+                            '${visible[index].piecesMm.join(' + ')} mm',
                           ),
                         ),
                         Text('${visible[index].remainderMm} mm left'),
