@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ClerkProvider, useAuth } from '@clerk/react';
 import { useRoute } from './lib/router';
 import { registerApiTokenProvider } from './lib/apiAuth';
+import { normalizeAccountPath } from './lib/account';
 import { Landing } from './pages/Landing';
 import { Workspace } from './pages/Workspace';
 import {
@@ -36,12 +37,14 @@ function AuthRouter({ path }: { path: string }) {
 
   if (!isLoaded) return <AuthLoading />;
 
-  const workspacePath = path === '/app' || path.startsWith('/app/');
   const accountPath = path === '/account' || path.startsWith('/account/');
+  const workspacePath = path === '/app' || path.startsWith('/app/');
   const signInPath = path === '/sign-in' || path.startsWith('/sign-in/');
   const signUpPath = path === '/sign-up' || path.startsWith('/sign-up/');
   const requiresAccount = workspacePath || accountPath;
+  const accountPathChanged = normalizeAccountPath(path) !== path;
 
+  if (accountPathChanged && isSignedIn) return <AuthRedirect to="/account" />;
   if (requiresAccount && !isSignedIn) return <AuthRequired />;
   if (requiresAccount && !tokenReady) return <AuthLoading />;
   if (isSignedIn && (signInPath || signUpPath)) {

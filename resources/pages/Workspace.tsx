@@ -484,7 +484,11 @@ export function Workspace({ path }: { path: string }) {
           </nav>
           <div className="topbar__actions">
             {fileLabel ? <span className="topbar__title">{fileLabel}</span> : null}
-            <UserButton userProfileUrl="/account" userProfileMode="navigation" />
+            <UserButton
+              userProfileUrl="/account"
+              userProfileMode="navigation"
+              userProfileProps={{ apiKeysProps: { hide: true } }}
+            />
           </div>
         </div>
 

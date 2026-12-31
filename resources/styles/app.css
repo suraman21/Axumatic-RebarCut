@@ -3133,16 +3133,13 @@ svg {
   width: min(100%, 520px);
 }
 
-.auth-card .clerk-rootBox,
-.auth-card .clerk-card {
-  width: 100%;
-}
-
 /* Shared account profile and settings ------------------------------------- */
 .account-shell {
   display: grid;
   gap: 20px;
-  width: min(100%, 1100px);
+  width: 100%;
+  min-width: 0;
+  max-width: var(--page);
 }
 
 .account-page .page-head .eyebrow {
@@ -3154,6 +3151,18 @@ svg {
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.account-profile,
+.account-profile__body {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.account-profile__body {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .account-summary .panel__body {
@@ -3216,11 +3225,8 @@ svg {
   line-height: 1.5;
 }
 
-.account-profile__body .clerk-rootBox,
-.account-profile__body .clerk-card {
-  width: 100%;
-}
-
+/* Clerk's internal class names are deliberately not targeted here. The
+   accountProfileAppearance prop constrains its card and form containers. */
 .account-profile .panel__head p {
   margin-top: 4px;
   font-size: 0.82rem;
@@ -3230,7 +3236,7 @@ svg {
   font-size: 0.82rem;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1280px) {
   .account-layout {
     grid-template-columns: minmax(0, 1fr);
   }
