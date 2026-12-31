@@ -76,6 +76,7 @@ creating it.
 | [0030](ADR/0030-the-workbook-wears-the-operators-design.md) | The workbook wears the operator's design: one house style read cell by cell from their styled file — four-band header on every sheet, brand tiles and ink header bands, zebra rows inside hairlines, mint KPI tiles, a solid swatch per key line; two typefaces, one palette, no chart parts |
 
 | [0032](ADR/0032-online-flutter-client-before-offline-solving.md) | Online-first Flutter Android API client; no on-device solver or offline cache in the first slice |
+| [0033](ADR/0033-shared-account-profile-and-settings.md) | Clerk remains the profile source of truth; shared web/mobile account surfaces use public SDK entry points |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

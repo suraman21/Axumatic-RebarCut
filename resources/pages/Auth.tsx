@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { SignIn, SignOutButton, SignUp, UserProfile } from '@clerk/react';
+import { SignIn, SignOutButton, SignUp, UserProfile, useUser } from '@clerk/react';
+import { accountDisplayName, accountInitials } from '../lib/account';
 
 export function AuthLoading() {
   return (
@@ -84,25 +85,69 @@ export function SignUpPage() {
   );
 }
 
-export function AccountPage() {
+function AccountAvatar({ name, imageUrl }: { name: string; imageUrl?: string }) {
+  if (imageUrl) {
+    return <img className="account-summary__avatar" src={imageUrl} alt="" />;
+  }
   return (
-    <main className="page section auth-page">
-      <div className="panel auth-card">
-        <div className="panel__head">
+    <div className="account-summary__avatar account-summary__avatar--initials" aria-hidden="true">
+      {accountInitials(name)}
+    </div>
+  );
+}
+
+export function AccountPage() {
+  const { user } = useUser();
+  const email = user?.primaryEmailAddress?.emailAddress;
+  const displayName = accountDisplayName(user?.fullName, email);
+
+  return (
+    <main className="page section auth-page account-page">
+      <div className="account-shell">
+        <div className="page-head">
           <div>
-            <h1>Your account</h1>
-            <p className="muted">Manage your profile, security, and sign-out from Clerk.</p>
+            <span className="eyebrow">Account settings</span>
+            <h1>Profile &amp; settings</h1>
+            <p>Manage your personal details, sign-in methods and security.</p>
           </div>
+          <a className="btn btn--ghost" href="/app">Back to workspace</a>
         </div>
-        <div className="panel__body stack">
-          <UserProfile routing="path" path="/account" />
-          <div className="row">
-            <SignOutButton>
-              <button type="button" className="btn btn--ghost">Sign out</button>
-            </SignOutButton>
-            <a className="btn btn--quiet" href="/app">Back to workspace</a>
-          </div>
+
+        <div className="account-layout">
+          <aside className="panel account-summary" aria-label="Account summary">
+            <div className="panel__body">
+              <AccountAvatar name={displayName} imageUrl={user?.imageUrl ?? undefined} />
+              <div className="account-summary__identity">
+                <h2>{displayName}</h2>
+                <p className="muted">{email ?? 'Clerk account'}</p>
+              </div>
+              <span className="pill"><span className="pill__dot" />Clerk secured</span>
+              <div className="account-summary__note">
+                <strong>One account, everywhere</strong>
+                <p className="muted">Your web and mobile sessions use this same Clerk profile.</p>
+              </div>
+              <SignOutButton>
+                <button type="button" className="btn btn--ghost btn--block">Sign out</button>
+              </SignOutButton>
+            </div>
+          </aside>
+
+          <section className="panel account-profile" aria-labelledby="account-profile-title">
+            <div className="panel__head">
+              <div>
+                <h2 id="account-profile-title">Profile &amp; security</h2>
+                <p className="muted">Edit your name, photo, email addresses and connected accounts.</p>
+              </div>
+            </div>
+            <div className="panel__body account-profile__body">
+              <UserProfile routing="path" path="/account" />
+            </div>
+          </section>
         </div>
+
+        <p className="muted account-footnote">
+          Profile changes stay in Clerk. Your schedules and cutting plans remain private to your RebarCut account.
+        </p>
       </div>
     </main>
   );

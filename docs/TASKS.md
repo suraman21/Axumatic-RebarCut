@@ -152,6 +152,7 @@ Nothing here starts until a server exists. All ten probe gates live in
 | V2-02 | Barcode/label printing per bar | todo |
 | V2-03 | Multi-tenant accounts and quotas | **in progress** — Clerk sign-in, internal UUID identity mapping and per-user schedule/plan isolation are built; quotas and administrative account management remain |
 | V2-04 | Amharic UI and report localisation | todo |
+| V2-05 | Shared web/mobile profile and settings | **doing** — Clerk-backed account summaries and profile entry points are implemented in `resources/pages/Auth.tsx` and `mobile/lib/screens/workspace_page.dart`; live browser/Android verification and SDK security coverage remain pending |
 
 ---
 

@@ -20,6 +20,7 @@ after(async () => {
 const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
 const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
 const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
+const { accountDisplayName, accountInitials } = await server.ssrLoadModule('/lib/account.ts');
 const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
 const upload = {
@@ -322,4 +323,16 @@ test('API calls attach the current Clerk Bearer token without storing it', async
     unregister();
     globalThis.fetch = originalFetch;
   }
+});
+
+test('account summary prefers the Clerk name and uses safe fallbacks', () => {
+  assert.equal(accountDisplayName('  Ada Lovelace  ', 'ada@example.com'), 'Ada Lovelace');
+  assert.equal(accountDisplayName(' ', 'ada@example.com'), 'ada');
+  assert.equal(accountDisplayName(null, null), 'RebarCut user');
+});
+
+test('account avatar initials stay compact and never throw on empty input', () => {
+  assert.equal(accountInitials('Ada Lovelace'), 'AL');
+  assert.equal(accountInitials('ada'), 'A');
+  assert.equal(accountInitials('  '), 'RC');
 });
