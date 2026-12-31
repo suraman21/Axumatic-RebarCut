@@ -223,6 +223,18 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 
 Newest first. One entry per session; facts and file paths.
 
+### 2026-12-28 — agent — Android release build follow-up
+
+- The user's `flutter run --release` reached `:app:ReleaseMinSdkCheck` and
+  stopped because no release keystore was configured; the signing guard remains
+  intentional. Configured NDK `28.2.13676358` for the `jni` dependency and
+  clarified the debug device-test versus signed-release commands in
+  `mobile/README.md`.
+- No Android build ran in this sandbox because Flutter and Java are absent.
+  The Gradle, AGP, Kotlin and built-in-Kotlin messages are forward-compatibility
+  warnings, not the reported build failure; a validated toolchain upgrade is
+  still pending.
+
 ### 2026-12-28 — agent — Flutter analyzer follow-up
 
 - Replaced the invalid `ChoiceChip.onChanged` callback with `onSelected`, added
