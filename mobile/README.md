@@ -53,7 +53,9 @@ flutter analyze
 flutter test
 ```
 
-Then start the app with build-time public configuration:
+For device testing without a keystore, use the default debug run with
+build-time public configuration. Do not add `--release`: release-mode runs
+intentionally require a signed release configuration.
 
 ```bash
 flutter run \
@@ -73,7 +75,9 @@ credentials are ignored. For a release APK/AAB, copy
 `android/key.properties.example` to `android/key.properties`, replace its
 placeholders with your own keystore details, and keep that file and the
 keystore outside Git. Release tasks stop with instructions when signing is not
-configured; they never fall back to the debug key. Example:
+configured; they never fall back to the debug key. For release-mode device
+testing, configure signing first; never distribute a debug-signed release
+artifact. Example:
 
 ```bash
 cp android/key.properties.example android/key.properties

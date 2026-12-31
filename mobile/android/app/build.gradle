@@ -31,6 +31,8 @@ def releaseSigningConfigured = keystorePropertiesFile.exists() &&
 android {
     namespace "com.axumatic.rebarcut"
     compileSdkVersion 36
+    // jni (pulled in by the pinned Clerk SDK) requires this NDK version.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -81,8 +83,10 @@ tasks.configureEach { task ->
         task.doFirst {
             if (!releaseSigningConfigured) {
                 throw new GradleException(
-                    'Release signing is not configured. Copy android/key.properties.example ' +
-                    'to android/key.properties and provide your own keystore credentials.'
+                    'Release signing is not configured. For local device testing, use ' +
+                    'flutter run (debug). For a signed release, copy ' +
+                    'android/key.properties.example to android/key.properties and provide ' +
+                    'your own keystore credentials.'
                 )
             }
         }
