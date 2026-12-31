@@ -109,7 +109,11 @@ notepad .env          # fill in DB credentials and absolute paths
    for Clerk's default session token unless your deployment requires otherwise.
 4. Run the migration below, rebuild the web bundle, and open `/sign-up` or
    `/sign-in`. `/account` and the workspace user menu provide profile, security
-   and sign-out controls through Clerk.
+   and sign-out controls through Clerk. On Android, open the **Account** tab,
+   tap the account panel, and choose **Profile** to edit the available Clerk
+   profile fields. The pinned Flutter beta SDK exposes that editor through its
+   public account button; native password/security coverage can differ from
+   the web and still needs device verification.
 
 The first protected API request maps the verified Clerk `sub` to a permanent
 internal UUID. It does not link an existing local account merely because the
@@ -387,7 +391,7 @@ levels of confidence, and the project uses them explicitly:
 | Migration planning: ordering, naming, checksum immutability, SQL splitting | **Yes, executed** | pure functions in wasm PHP, plus a plan over the real `database/migrations/*.sql` | `scripts\test.ps1` |
 | Migration SQL actually applied to MariaDB | **No** | no MySQL server/driver in sandbox; statements parsed as MySQL DDL only | `scripts\setup.ps1`, then `php tools\migrate.php --status` |
 | `proc_open` → Python spawn, timeout, output capping | **No** | sandbox PHP lacks `proc_open`; argv/path/truncation logic is unit-tested | `/api/health` on your PC (it runs the real probe) |
-| Front end: TypeScript types, Vite build, bundle and API Bearer-token regression | **Yes, executed** | `tsc --noEmit`, `vite build`, and 11 frontend tests in the sandbox | `npm run build` in `scripts\test.ps1` |
+| Front end: TypeScript types, Vite build, bundle and API Bearer-token regression | **Yes, executed** | `tsc --noEmit`, `vite build`, and 13 frontend tests in the sandbox | `npm run build` in `scripts\test.ps1` |
 | Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/`, `/sign-in`, `/sign-up`, `/app` and `/account`; report what looks off |
 | Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
 | PHP serving HTML (`/`, `/app/*`, `/sign-in/*`, `/sign-up/*`, `/account/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |

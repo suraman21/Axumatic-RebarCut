@@ -145,6 +145,7 @@ it. When you do, this table is updated with the date and the command output.
 
 | ID | Task | Owner |
 |---|---|---|
+| V2-05 | After Clerk connection, verify `/account` and the Android Account → Profile flow, including available security controls | user |
 | P0-01 | Clone, copy `.env.example` → `.env`, run `scripts\doctor.ps1` | user |
 | P0-02 | Run `scripts\setup.ps1`, report the summary lines | user |
 | P0-03 | Run `scripts\test.ps1`, report the suite table | user |
@@ -222,6 +223,23 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — shared account profile and settings
+
+- Did: Added a Clerk-backed web profile summary and Profile & security layout,
+  plus a mobile Account tab with identity summary, the public Clerk Profile
+  action, API connection details and sign-out. Recorded ADR-0033; no local
+  profile store, internal UUID change or offline solver was added.
+- Verified: `npm run typecheck`, `npm run build`, `npm run test:frontend`
+  (13/13), `python3 tools/check_frontend.py` (0 problems), and
+  `npm audit --omit=dev` (0 vulnerabilities). A temporary tree-sitter Dart
+  parser read `account_display.dart`, `workspace_page.dart`, and
+  `account_display_test.dart` with 0 syntax-error/missing nodes; this is not
+  Flutter API or widget validation.
+- Not verified: Flutter/Dart analysis and tests, Android rendering, live Clerk
+  profile editing, or native password/security parity. Flutter/Dart SDK and a
+  real browser are unavailable in the sandbox. Migration `0004` remains
+  unapplied until the user runs it.
 
 ### 2026-12-28 — agent — Android release build follow-up
 

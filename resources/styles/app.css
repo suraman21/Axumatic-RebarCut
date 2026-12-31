@@ -3137,3 +3137,115 @@ svg {
 .auth-card .clerk-card {
   width: 100%;
 }
+
+/* Shared account profile and settings ------------------------------------- */
+.account-shell {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 1100px);
+}
+
+.account-page .page-head .eyebrow {
+  margin-bottom: 8px;
+}
+
+.account-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.account-summary .panel__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px;
+}
+
+.account-summary .btn--block {
+  align-self: stretch;
+}
+
+.account-summary__avatar {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.account-summary__avatar--initials {
+  border: 1px solid var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 1.25rem;
+  font-weight: 680;
+  letter-spacing: 0.02em;
+}
+
+.account-summary__identity {
+  min-width: 0;
+}
+
+.account-summary__identity h2 {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.account-summary__identity p {
+  margin-top: 4px;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.account-summary__note {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.account-summary__note strong {
+  font-size: 0.86rem;
+}
+
+.account-summary__note p {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.account-profile__body .clerk-rootBox,
+.account-profile__body .clerk-card {
+  width: 100%;
+}
+
+.account-profile .panel__head p {
+  margin-top: 4px;
+  font-size: 0.82rem;
+}
+
+.account-footnote {
+  font-size: 0.82rem;
+}
+
+@media (max-width: 900px) {
+  .account-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-summary {
+    max-width: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .account-page {
+    padding-block: 32px;
+  }
+
+  .account-profile__body {
+    padding: 12px;
+  }
+}

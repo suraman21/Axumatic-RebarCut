@@ -13,7 +13,10 @@ This slice provides:
 - advanced column mapping through the existing preview endpoint;
 - stock, kerf, trim and reusable-offcut parameters;
 - server-side optimisation and validated plan history/detail;
-- explicit sign-out and per-user API error reporting.
+- explicit sign-out and per-user API error reporting;
+- a profile/settings Account tab with a Clerk-backed identity summary and the
+  SDK's public **Profile** action for name, photo, email and connected-account
+  editing.
 
 **Offline calculation, offline plan caches and an on-device Dart solver are not
 included.** The phone does not calculate a cutting plan in this slice. The PHP
@@ -39,7 +42,11 @@ is held in memory for the upload.
   template name and configure `CLERK_AUDIENCE` on PHP when required.
 
 `clerk_flutter` is pinned to `0.0.18-beta`; it is a community-maintained beta
-SDK. Live Clerk sign-in, OAuth/deep-link behavior, token refresh, MariaDB
+SDK. The full `ClerkUserProfile` widget is internal to that package, so the
+Account tab deliberately uses the public `ClerkUserButton` Profile action
+instead of importing SDK internals. Native password/security coverage can
+differ from the web `UserProfile` and depends on the Clerk instance. Live Clerk
+sign-in, profile editing, OAuth/deep-link behavior, token refresh, MariaDB
 identity writes and device memory use still need verification on the user's
 Android setup. No Clerk secret key is used or included.
 

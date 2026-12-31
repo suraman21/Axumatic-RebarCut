@@ -130,6 +130,14 @@ The online Flutter client's build-time settings and verification limits are in
 [`mobile/README.md`](../mobile/README.md); it uses the same routes and does not
 introduce a second identity or calculation service.
 
+Profile management stays in Clerk rather than in a second RebarCut profile
+store. The web `/account` page uses Clerk's `UserProfile`; the Flutter Account
+tab exposes the public `ClerkUserButton` Profile action. The pinned Flutter
+beta SDK does not publicly export its full profile widget, so native password
+and security coverage can differ from the web and needs device verification.
+Editing a Clerk profile does not change the permanent internal UUID or any
+owner-filtered API rule.
+
 ### 2.1 `POST /api/uploads`
 
 `multipart/form-data` with one field, `file` (`.xlsx`, `.xlsm`, `.csv`, or an
