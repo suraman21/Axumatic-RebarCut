@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { SignIn, SignOutButton, SignUp, UserProfile, useUser } from '@clerk/react';
-import { accountDisplayName, accountInitials } from '../lib/account';
+import { accountDisplayName, accountInitials, accountProfileAppearance } from '../lib/account';
 
 export function AuthLoading() {
   return (
@@ -140,7 +140,12 @@ export function AccountPage() {
               </div>
             </div>
             <div className="panel__body account-profile__body">
-              <UserProfile routing="path" path="/account" />
+              <UserProfile
+                routing="path"
+                path="/account"
+                apiKeysProps={{ hide: true }}
+                appearance={accountProfileAppearance}
+              />
             </div>
           </section>
         </div>

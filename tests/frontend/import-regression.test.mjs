@@ -20,7 +20,12 @@ after(async () => {
 const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
 const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
 const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
-const { accountDisplayName, accountInitials } = await server.ssrLoadModule('/lib/account.ts');
+const {
+  accountDisplayName,
+  accountInitials,
+  accountProfileAppearance,
+  normalizeAccountPath,
+} = await server.ssrLoadModule('/lib/account.ts');
 const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
 const upload = {
@@ -335,4 +340,22 @@ test('account avatar initials stay compact and never throw on empty input', () =
   assert.equal(accountInitials('Ada Lovelace'), 'AL');
   assert.equal(accountInitials('ada'), 'A');
   assert.equal(accountInitials('  '), 'RC');
+});
+
+test('the retired API keys deep link returns to the supported profile route', () => {
+  assert.equal(normalizeAccountPath('/account/api-keys'), '/account');
+  assert.equal(normalizeAccountPath('/account/api-keys/'), '/account');
+  assert.equal(normalizeAccountPath('/account'), '/account');
+  assert.equal(normalizeAccountPath('/account/security'), '/account/security');
+  assert.equal(normalizeAccountPath('/app'), '/app');
+});
+
+test('the Clerk profile appearance constrains every wide container', () => {
+  const elements = accountProfileAppearance.elements;
+  for (const name of ['rootBox', 'cardBox', 'card', 'scrollBox', 'pageScrollBox']) {
+    assert.equal(elements[name].width, '100%', name);
+    assert.equal(elements[name].maxWidth, '100%', name);
+    assert.equal(elements[name].minWidth, 0, name);
+  }
+  assert.equal(elements.formButtonPrimary.whiteSpace, 'normal');
 });

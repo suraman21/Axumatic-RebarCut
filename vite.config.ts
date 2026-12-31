@@ -30,6 +30,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Arena exposes the Vite server through an e2b preview hostname.
+    allowedHosts: ['.e2b.app'],
     proxy: {
       // Dev server: relative /api calls reach the PHP app on 8080, so the
       // browser never needs CORS or a hard-coded host.
