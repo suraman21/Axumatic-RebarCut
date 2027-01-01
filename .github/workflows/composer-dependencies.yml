@@ -11,6 +11,10 @@ on:
   push:
     paths:
       - composer.json
+      # Keep target-probe changes covered by the same locked PHP test run.
+      - config/laravel.php
+      - app/Support/Laravel13Requirements.php
+      - tests/php/**
       - .github/workflows/composer-dependencies.yml
 
 permissions:
