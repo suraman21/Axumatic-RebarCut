@@ -26,8 +26,10 @@ updates the hosting-target and dependency-delivery decisions.
    branch uses PHP 8.3 and Composer. Ordinary runs use `composer install` and
    the existing lockfile. A manually dispatched `update` input is required to
    resolve newer package versions. The workflow commits `composer.lock` and
-   `vendor/` back to the same branch; it does not commit credentials, `.env`,
-   runtime storage, `node_modules`, or generated frontend assets.
+   `vendor/` back to the same branch, while preserving Composer's root commit
+   metadata in `vendor/composer/installed.php` to avoid self-referential commits.
+   It does not commit credentials, `.env`, runtime storage, `node_modules`, or
+   generated frontend assets.
 3. **Use a small VPS as the current target.** Start validation at 2 vCPU / 2 GB
    RAM. Do not assume that profile is sufficient until the hosting probes and
    benchmarks pass. Scale toward 4 vCPU / 8 GB RAM only from measured need.

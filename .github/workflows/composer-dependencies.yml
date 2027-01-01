@@ -60,6 +60,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Composer records the current commit in this root metadata file.
+          # Keep that metadata stable so each run does not create a new commit
+          # solely because the commit hash changed.
+          if git cat-file -e HEAD:vendor/composer/installed.php 2>/dev/null; then
+            git restore --source=HEAD --worktree -- vendor/composer/installed.php
+          fi
           git add composer.lock vendor
           if git diff --cached --quiet; then
             echo "No dependency changes to commit."
