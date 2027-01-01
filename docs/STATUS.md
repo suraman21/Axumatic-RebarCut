@@ -90,7 +90,7 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
 | Migration SQL executed against MariaDB | **No** | No MariaDB server/driver in the available environment | Must run on a real target |
 | Database access (PDO) | **No** | No usable PDO MySQL driver in the available environment | Must run on a real target |
-| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389`, `53175771291`, `53176015078`, and `53176101245` passed PHP 8.3 Composer resolution and `composer validate --strict`; the latter two also passed the PHP application test step | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389`, `53175771291`, `53176015078`, `53176101245`, and `53176252259` passed PHP 8.3 Composer resolution and `composer validate --strict`; the last three also passed the PHP application test step | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
 | Native Laravel boot and route list | **No** | The vendor tree is committed, but a full PHP runtime is unavailable locally | Must run on the VPS after P7-03/P7-04 target verification |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | Starting profile is recorded; probe/runbook written; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
@@ -181,6 +181,11 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — branch-portable Composer workflow verified
+- Did: made the Composer workflow portable to `main` and other branches after the session branch is merged; it still runs only for Composer/workflow changes.
+- Verified: Actions run `53176252259` passed PHP 8.3 Composer resolution, the PHP application test step, and `composer validate --strict`, without creating another commit.
+- Next: continue small-VPS runtime and MariaDB validation; provider and server access remain unconfirmed.
 
 ### 2026-12-28 — agent — Actions PHP tests and metadata stabilization
 - Did: added the PHP application test step to the Composer workflow and preserved `vendor/composer/installed.php` root metadata so runs do not create self-referential commits.

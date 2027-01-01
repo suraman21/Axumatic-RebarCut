@@ -52,8 +52,9 @@ versions. Never hand-write a lockfile or edit vendor files to make dependency
 resolution appear successful.
 
 The workflow has completed successfully and committed the files (initial run
-`53175652389`; corrected setup `53175771291`; PHP-test and metadata-stability
-runs `53176015078` and `53176101245`). Verify the committed files in an actual
+`53175652389`; corrected setup `53175771291`; PHP-test, metadata-stability, and
+branch-portability runs `53176015078`, `53176101245`, and `53176252259`). Verify
+the committed files in an actual
 PHP 8.3+ environment with Composer when one is available:
 
 ```bash
