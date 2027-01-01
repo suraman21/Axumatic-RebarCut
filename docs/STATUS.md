@@ -74,7 +74,7 @@ prove the selected VPS.
 | Frontend consistency | `tools/check_frontend.py`: 0 problems |
 | Documentation checks | `tools/check_docs.py`: 0 problems |
 | Laravel foundation scaffold | Bootstrap/configuration/headless routes/storage placeholders and auth model/provider scaffold; not yet a runtime pass |
-| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID provider/Passport adapters and pure regression tests |
+| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; MariaDB execution remains pending |
 
 ---
 
@@ -96,7 +96,7 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
 | Migration SQL executed against MariaDB | **No** | No MariaDB server/driver in the available environment | Must run on a real target |
 | Database access (PDO) | **No** | No usable PDO MySQL driver in the available environment | Must run on a real target |
-| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389`, `53175771291`, `53176015078`, `53176101245`, `53176252259`, and `53177508900` passed PHP 8.3 Composer resolution and `composer validate --strict`; the last four also passed the PHP application test step | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53177912286` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, and `53177912286` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
 | Native Laravel boot and route list | **No** | The vendor tree is committed, but a full PHP runtime is unavailable locally | Must run on the VPS after P7-03/P7-04 target verification |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | Starting profile is recorded; probe/runbook written; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
@@ -187,6 +187,12 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — binary ownership compatibility and final locked checks
+- Did: added Passport client-owner and device-code binary adapters, restricted multi-key conversion to actual binary primary keys, and added regression coverage while keeping Fortify/Passport routes disabled.
+- Verified: Actions runs `53177775340` and `53177912286` passed PHP 8.3 Composer installation, the PHP application test step, and `composer validate --strict`. Run `53177775340` generated only Composer classmap entries for the new classes (`ca560be`); the final run created no further commit.
+- Not verified: full Laravel boot, MariaDB migration, actual PHP 8.4/8.5 runtime behavior, or hosted integration. The user will provision the test environment and provide those results.
+- Next: review the user's environment evidence and continue P7-03–P7-06; P7-07 onward remains unstarted.
 
 ### 2026-12-28 — agent — user-provisioned test runtime and PHP version coverage
 - Did: documented that the user will provision the testing environment and may select PHP 8.3, 8.4, or 8.5; added explicit requirements tests for PHP 8.4/8.5 and included the probe files in the locked workflow's push triggers.

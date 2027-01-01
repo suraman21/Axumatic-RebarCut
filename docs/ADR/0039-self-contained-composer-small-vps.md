@@ -68,9 +68,9 @@ VPS. No hosted result is inferred from CI or sandbox output.
 - `.github/workflows/composer-dependencies.yml` is the reproducible dependency
   preparation path. Its output must be inspected and recorded in
   [`STATUS.md`](../STATUS.md).
-- Actions runs `53175652389`, `53175771291`, `53176015078`, `53176101245`,
-  `53176252259`, and `53177508900` passed Composer resolution and
-  `composer validate --strict`; the last four also passed the PHP application
-  test step. The resulting lockfile and vendor tree were committed. A fresh
-  shallow clone was checked for `composer.lock` and `vendor/autoload.php`. The
-  final metadata-stability run created no new dependency commit.
+- Recorded Actions runs through `53177912286` passed Composer resolution and
+  `composer validate --strict`; the PHP application test step also passed in
+  runs `53176015078`, `53176101245`, `53176252259`, `53177508900`,
+  `53177775340`, and `53177912286`. The resulting lockfile and vendor tree were
+  committed. A fresh shallow clone was checked for `composer.lock` and
+  `vendor/autoload.php`. The final run created no new dependency commit.
