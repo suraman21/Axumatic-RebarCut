@@ -5,7 +5,7 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 
 ```
 rebar/
-├── app/                          PHP 8.2 application (PSR-4: App\)
+├── app/                          legacy PHP application; Laravel 13 target requires PHP 8.3+ (PSR-4: App\)
 │   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
@@ -17,6 +17,14 @@ rebar/
 │   │   ├── PlanText.php          the words for a value the schedule did not give (ADR-0017)
 │   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
+│   ├── Auth/                     provider-neutral identity + binary-UUID user provider
+│   │   └── LegacyUserProvider.php  canonical UUID ↔ existing BINARY(16) lookup adapter
+│   ├── Models/User.php           Laravel auth model; password_hash, binary UUID and canonical lookup compatibility
+│   ├── Passport/                 Passport token/auth-code adapters + shared binary-UUID query builder
+│   │   ├── BinaryUuidConverter.php  dependency-free UUID boundary conversion + tests
+│   │   ├── BinaryUuidBuilder.php    Eloquent where/insert/update binding adapter
+│   │   └── Concerns/                model mutator and canonical JSON serialization
+│   ├── Providers/                application and authentication service registration
 │   ├── Spreadsheet/              .xlsx writer (no extensions) + cutting-plan report workbook (exists, tested)
 │   │   ├── Zip.php  Xlsx.php  Sheet.php  StyleBook.php  Palette.php
 │   │   └── CuttingPlanWorkbook.php   Summary / Cutting plan / Patterns / Offcuts
@@ -24,10 +32,17 @@ rebar/
 │   ├── Pdf/                      PDF writer + the printed cutting plan (exists, tested)
 │   │   ├── PdfDocument.php  PdfPage.php    PDF 1.4, A4, Helvetica, WinAnsi, xref
 │   │   └── CuttingPlanPdf.php    the report: answer, every bar drawn, offcuts
-│   └── Support/                  DB, config, logging, locks, helpers         (Phase 1)
-├── bootstrap/autoload.php        PSR-4 autoloader (works without Composer)
-├── config/app.php                configuration read from .env
-├── scripts/                      Windows tooling (PowerShell)
+│   └── Support/                  DB, config, logging, locks, helpers + target requirements
+├── bootstrap/autoload.php        legacy PSR-4 autoloader (works without Composer)
+│   ├── app.php  providers.php    Laravel 13 bootstrap scaffold; not the active legacy entry point
+│   └── cache/                    framework cache placeholder
+├── artisan                       Laravel 13 console entry point (requires Composer/vendor)
+├── routes/                       Laravel web/api/console scaffold; legacy routes remain active for now
+├── config/app.php                dual-mode legacy/Laravel configuration read from .env
+├── config/laravel.php            versioned target framework requirements (ADR-0034)
+├── config/{auth,cache,database,filesystems,fortify,logging,mail,passport,queue,services,session}.php
+│                                 Laravel runtime and disabled-by-default auth feature configuration
+├── scripts/                      optional legacy Windows tooling (PowerShell; not a Step 1 prerequisite)
 │   ├── _common.ps1  doctor.ps1  setup.ps1  serve.ps1  test.ps1
 ├── public/                       the ONLY web-served directory
 │   ├── index.php                 front controller (HTML for /, /app/*; JSON for /api/*)
@@ -58,6 +73,7 @@ rebar/
 │   ├── gen_schedule.py           a 500–10 000-row BBS in the customer's layout, fixed seed
 │   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
+│   ├── laravel13_check.php       read-only target runtime probe
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
@@ -73,22 +89,24 @@ rebar/
 │   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
 │   └── fixtures/bbs/             footing-schedule.xlsx + parsed/job/engine golden JSON
 ├── database/
-│   ├── migrations/               NNNN_name.sql, forward-only
+│   ├── migrations/               NNNN_name.sql, forward-only; 0005 adds auth compatibility tables
 │   └── seed/                     allowlists, default settings
 ├── docs/                         see docs/README.md for the index
 │   ├── TECHNICAL-PROPOSAL.md  SYSTEM-DESIGN.md  STRUCTURE.md
+│   ├── LARAVEL-UPGRADE.md     PC-independent upgrade and hosted-target runbook
 │   ├── DATA-MODEL.md  API.md  TESTING.md  BENCHMARKS.md  RESEARCH.md
 │   ├── AGENTS.md  STATUS.md  TASKS.md
 │   ├── ADR/                      decision records, append-only
 │   ├── benchmarks/               raw benchmark JSON
 │   └── hosting-evidence/         raw Phase 0 probe output, dated
 ├── examples/job-example.json     sample job payload
-├── storage/                      runtime files, NEVER committed
+├── storage/                      runtime contents NEVER committed; framework placeholders are tracked
 │   ├── uploads/  jobs/  results/  logs/
+│   ├── app/  framework/          Laravel file disk, sessions, cache and compiled views
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
 ├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
-├── composer.json                 optional dev tooling only — the app itself needs no packages
+├── composer.json                 Laravel 13/Fortify/Passport/Socialite requirements; lockfile pending actual Composer resolution
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig
 └── README.md

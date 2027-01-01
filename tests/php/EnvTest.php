@@ -61,6 +61,22 @@ return [
         Assert::true(Env::getBool('RC_TEST_ABSENT', true));
     },
 
+    'reads values populated by Laravel without requiring putenv' => static function (): void {
+        $key = 'RC_TEST_LARAVEL_ENV';
+        putenv($key);
+        unset($_ENV[$key], $_SERVER[$key]);
+        try {
+            $_ENV[$key] = 'from-laravel-env';
+            Assert::same('from-laravel-env', Env::get($key));
+            unset($_ENV[$key]);
+            $_SERVER[$key] = 'from-laravel-server';
+            Assert::same('from-laravel-server', Env::get($key));
+        } finally {
+            putenv($key);
+            unset($_ENV[$key], $_SERVER[$key]);
+        }
+    },
+
     'load returns empty array for a missing file' => static function (): void {
         Assert::same([], Env::load('/nonexistent/path/to/.env'));
     },

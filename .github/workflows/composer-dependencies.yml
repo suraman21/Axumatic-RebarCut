@@ -1,0 +1,66 @@
+name: Lock Composer dependencies
+
+on:
+  workflow_dispatch:
+    inputs:
+      update:
+        description: Resolve new package versions instead of using composer.lock
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - arena/4695903f-axumatic-rebarcut
+    paths:
+      - composer.json
+      - .github/workflows/composer-dependencies.yml
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP 8.3 and Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          composer: true
+          coverage: none
+          extensions: ctype, curl, dom, fileinfo, filter, gd, hash, json, mbstring, openssl, pdo, pdo_mysql, session, tokenizer, xml, zip
+
+      - name: Install locked dependencies or resolve a requested update
+        shell: bash
+        env:
+          UPDATE: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'true' }}
+        run: |
+          if [ "$UPDATE" = "true" ]; then
+            composer update --no-interaction --no-progress --prefer-dist --no-ansi
+          else
+            composer install --no-interaction --no-progress --prefer-dist --no-ansi
+          fi
+
+      - name: Validate Composer files
+        run: composer validate --strict --no-check-publish --no-ansi
+
+      - name: Commit the lockfile and vendor tree
+        shell: bash
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add composer.lock vendor
+          if git diff --cached --quiet; then
+            echo "No dependency changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: lock Composer dependencies"
+          git push origin "HEAD:${BRANCH}"

@@ -1,5 +1,9 @@
 # ADR-0013: One click, one solve — a per-schedule lock and a repeat-request window
 
+> **Validation note:** [ADR-0038](0038-pc-independent-hosted-targets.md)
+> removes the local-PC prerequisite. Run the remaining real concurrency check
+> on an available target; it is not a Windows-PC gate.
+
 **Status:** accepted
 **Date:** 2026-12-28
 **Affects:** `app/Storage/FileStore.php`, `app/Http/SchedulesApi.php`, `app/Http/Json.php`, `tests/php/SchedulesApiTest.php`, `tests/php/ApiRequestTest.php`
