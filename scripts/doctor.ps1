@@ -13,7 +13,7 @@ param()
 . "$PSScriptRoot\_common.ps1"
 
 $required = @(
-    @{ Name = 'php';      Args = @('-v');            Min = '8.2'; Env = 'PHP_BIN';      Winget = 'winget install --id PHP.PHP.8.3 -e' },
+    @{ Name = 'php';      Args = @('-v');            Min = '8.3'; Env = 'PHP_BIN';      Winget = 'winget install --id PHP.PHP.8.3 -e' },
     @{ Name = 'python';   Args = @('--version');     Min = '3.11'; Env = 'PYTHON_BIN';  Winget = 'winget install --id Python.Python.3.12 -e' },
     @{ Name = 'composer'; Args = @('-V');            Min = '2.7'; Env = 'COMPOSER_BIN'; Winget = 'winget install --id OpenComposer.Composer -e' },
     @{ Name = 'node';     Args = @('-v');            Min = '20.0'; Env = 'NODE_BIN';    Winget = 'winget install --id OpenJS.NodeJS.LTS -e' },

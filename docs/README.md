@@ -21,6 +21,7 @@ creating it.
 | File | Purpose | Owner / when updated |
 |---|---|---|
 | `docs/TECHNICAL-PROPOSAL.md` | Why the architecture is what it is: hosting analysis, solver evaluation, go/no-go plan. Revision 2, decision-level document. | Change only when a decision changes; record the change as an ADR first |
+| `docs/LARAVEL-UPGRADE.md` | PC-independent Laravel upgrade, small-VPS checks, staging validation and rollback runbook | With P7 runtime, dependency and deployment changes |
 | `docs/SYSTEM-DESIGN.md` | How the system works: components, flows, error taxonomy, security, NFRs, invariants | Whenever a component or flow changes |
 | `docs/STRUCTURE.md` | Canonical file/folder tree, naming rules, where new code goes | When a directory is added or moved |
 | `docs/DATA-MODEL.md` | MariaDB schema, ownership, immutability and provenance rules | With every migration |
@@ -77,6 +78,12 @@ creating it.
 
 | [0032](ADR/0032-online-flutter-client-before-offline-solving.md) | Online-first Flutter Android API client; no on-device solver or offline cache in the first slice |
 | [0033](ADR/0033-shared-account-profile-and-settings.md) | Clerk remains the profile source of truth; shared web/mobile account surfaces use public SDK entry points |
+| [0034](ADR/0034-laravel-13-session-and-passport-authentication.md) | Laravel 13, Fortify sessions for React, Passport PKCE/guard for Flutter, and schema-compatible authentication; supersedes ADR-0033 for authentication architecture |
+| [0035](ADR/0035-email-google-and-recovery-policy.md) | Email/password and Google social login, verified-email migration, and email/OTP recovery; supersedes the open account-policy decision in ADR-0034 |
+| [0036](ADR/0036-email-signup-and-reset-otp.md) | OTP for email sign-up verification and password reset; resolves the open OTP-flow detail in ADR-0035 |
+| [0037](ADR/0037-local-first-deployment-neutral-laravel.md) | ~~Local PC development/testing now~~ — superseded by ADR-0038; retained as history |
+| [0038](ADR/0038-pc-independent-hosted-targets.md) | No local-PC prerequisite; hosted-target readiness; Step 1 is P7-01–P7-06 |
+| [0039](ADR/0039-self-contained-composer-small-vps.md) | Commit the real Composer lockfile/vendor tree; Actions prepares dependencies; small VPS starts at 2 vCPU / 2 GB RAM with measured scaling headroom |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

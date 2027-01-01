@@ -1,5 +1,6 @@
 # PHP
-/vendor/
+# composer.lock and vendor/ are intentionally committed so a clone or pull
+# contains the exact PHP dependencies without requiring a Composer install.
 .env
 .env.local
 /public/assets/
@@ -16,9 +17,13 @@ __pycache__/
 venv/
 var/venv/
 
-# Runtime storage (uploads, job files, result files) — never committed
-storage/
+# Runtime storage (uploads, job files, result files) — never committed.
+# Keep only the framework directory placeholders; each directory ignores its contents.
+storage/*
 !storage/.gitkeep
+!storage/app/
+!storage/framework/
+!storage/logs/
 
 # Local scratch
 .linttmp/

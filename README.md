@@ -4,9 +4,13 @@ Free, web-based reinforcement bar cutting optimisation for contractors and
 fabricators. Upload a Bar Bending Schedule (Excel or CSV), get a practical
 cutting plan that minimises waste, and export it as Excel or PDF.
 
-**Status: pre-development.** The architecture is confirmed and the optimisation
-engine is implemented, tested and benchmarked. Application development starts
-after the hosting go/no-go test passes (see below).
+**Status: Step 1 in progress.** The optimisation engine is implemented, tested
+and benchmarked. The current work is the PC-independent Laravel 13 foundation
+and additive schema compatibility. The current deployment target is a **small
+VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling headroom; no provider
+is selected. Composer lockfile/vendor delivery was generated and committed
+through GitHub Actions. No local PC is required. See [ADR-0038](docs/ADR/0038-pc-independent-hosted-targets.md)
+and [ADR-0039](docs/ADR/0039-self-contained-composer-small-vps.md).
 
 ## Why this approach
 
@@ -49,30 +53,44 @@ after the hosting go/no-go test passes (see below).
 * [docs/RESEARCH.md](docs/RESEARCH.md) — background research (market, theory,
   earlier hosting assessment). Superseded for decisions by the proposal.
 
-## Quick start — Windows PC
+## Quick start — available runtime or hosted target
 
-Development is local; hosting comes later. Full guide with expected outputs:
+No local PC is required. Use an available PHP/Python/Node environment for the
+repository checks, or the selected small-VPS target for runtime and deployment
+validation. The target-neutral guide is
 **[docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md)**.
 
-```powershell
+```bash
 git clone <repository-url> Axumatic-RebarCut
 cd Axumatic-RebarCut
-Copy-Item .env.example .env
-notepad .env                              # DB credentials
+cp .env.example .env                     # fill in target credentials
 
-powershell -ExecutionPolicy Bypass -File scripts\doctor.ps1   # tools + PHP extensions
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1    # venv, composer, npm build, database, migrations
-powershell -ExecutionPolicy Bypass -File scripts\test.ps1     # all suites
-powershell -ExecutionPolicy Bypass -File scripts\serve.ps1    # http://127.0.0.1:8080
+python3 -m venv .venv
+.venv/bin/pip install --only-binary=:all: -r requirements.txt
+npm ci --no-audit --no-fund
+npm run build
+
+# PHP 8.3+ runtime check; vendor/ is already committed:
+php tools/laravel13_check.php
+
+# Optional verification or reinstall with Composer:
+composer install --no-interaction --no-progress
+composer validate --strict
 ```
+
+`composer.lock` and `vendor/` are committed, so a clone or pull does not need a
+separate Composer installation for PHP dependencies. Normal installs use the
+lockfile; dependency updates require the explicitly dispatched Actions update.
+The PowerShell scripts under `scripts/` are optional legacy tooling, not a
+prerequisite for Step 1.
 
 The whole product question — *how many 12 m bars does this schedule need?* — can
 be answered from the command line before any UI is touched:
 
-```powershell
-php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx
+```bash
+php tools/pipeline.php --file tests/fixtures/bbs/footing-schedule.xlsx
 # 104 pieces → 23 bars of 12 000 mm (Ø12: 16, Ø16: 7) · 94.6 % used
-php tools\pipeline.php --file mysite-schedule.xlsx --stock 6000 --json
+php tools/pipeline.php --file mysite-schedule.xlsx --stock 6000 --json
 ```
 
 It reads the workbook with the same reader and optimiser the web endpoints use,
@@ -80,33 +98,50 @@ verifies the plan bar by bar, and exits non-zero with an `E`-code if anything is
 wrong. Excel Bar Bending Schedules (`.xlsx`/`.xlsm`/`.csv`) are read as they come
 from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/m.
 
-Then open `http://127.0.0.1:8080/` for the product page and
-`http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`
-reports exactly what is missing instead of failing silently. Web sign-up,
-sign-in, account management and the shared Flutter configuration use one Clerk
-application; set the public keys/issuer in `.env` and apply migration `0004` as
-described in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
+On a temporary available runtime, open `/` for the product page and `/app` for
+the workspace; `/api/health` reports missing database or engine capabilities.
+The current legacy interface still uses Clerk while the Laravel 13 migration is
+in progress. The approved target is Laravel 13 with Fortify sessions for React
+and Passport 13 PKCE for Flutter; the scaffold and additive compatibility layer
+are present, but the authentication cutover is not complete.
 
 The interface is React 18 + TypeScript, built by Vite into `public/assets/`
 (generated, never committed). PHP serves the same bundle for `/` and `/app/*`, so
 a deep link or a refresh works on shared hosting without a Node runtime:
 
-```powershell
-npm install            # once
+```bash
+npm ci                 # once
 npm run build          # public/assets/, hashed filenames
 npm run dev            # Vite on :5173, proxies /api to PHP on :8080
 ```
 
-Requirements: PHP 8.2+ with mbstring, zip, dom, gd, fileinfo, pdo_mysql, openssl, curl ·
-Python 3.12 (3.11–3.13) · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
-MySQL 8 · Composer 2.7+. No Docker.
+Requirements for the Laravel 13 target: PHP 8.3+ with ctype, curl, dom, fileinfo,
+filter, gd, hash, mbstring, openssl, pdo, pdo_mysql, session, tokenizer, xml and
+zip · Python 3.11–3.13 · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
+MySQL 8. No Docker. The Actions workflow has produced and committed
+`composer.lock` and `vendor/`; locked direct versions include Laravel `13.50.0`,
+Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`,
+and Dompdf `3.1.6`. First run `php tools/laravel13_check.php` in the target
+environment and require its JSON `PASS` verdict; the full sequence is in
+[docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
+
+## Hosted-target development and deployment
+
+The current target is a **small VPS**, starting at 2 vCPU / 2 GB RAM and scaling
+only from measured need (up to 4 vCPU / 8 GB RAM). Shared hosting remains an
+optional later target. Do not wait for a local PC, and do not claim the VPS is
+compatible without running the probes there. The hosting probe is part of
+current Step 1 readiness, not a later local-PC gate. File sessions, file cache
+and synchronous queues keep the target free of Redis, daemons and a resident
+queue worker. The upgrade and rollback procedure is in
+[docs/LARAVEL-UPGRADE.md](docs/LARAVEL-UPGRADE.md).
 
 ## Quick start — engine only (any OS)
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --only-binary=:all: -r requirements.txt
-.venv/bin/python -m unittest discover -s tests -v          # 31 tests
+.venv/bin/python -m unittest discover -s tests -v          # 118 tests
 .venv/bin/python -m optimizer.bbs parse --file tests/fixtures/bbs/footing-schedule.xlsx
 .venv/bin/python tools/validate.py --trials 200 --seed 11  # vs exact MIPs
 .venv/bin/python tools/benchmark.py --instances M,L --repeat 1
@@ -123,10 +158,11 @@ A job is grouped by diameter and steel grade, with integer millimetres:
              "quantities": [40, 30, 20, 15]}]}
 ```
 
-## Hosting go/no-go test (before development)
+## Hosting go/no-go test for the selected target
 
-Upload `tools/hosting_check.php` and `tools/hosting_check.py` to the cPanel
-account, set the token, and open:
+When a shared-hosting or VPS target is available, upload
+`tools/hosting_check.php` and `tools/hosting_check.py` to that account, set the
+token if using the web form, and open:
 
 ```
 https://yourdomain/_diag/hosting_check.php?token=…&bench=1&long=1

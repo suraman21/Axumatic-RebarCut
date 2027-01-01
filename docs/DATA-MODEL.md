@@ -1,6 +1,6 @@
 # Data model — Axumatic RebarCut
 
-MariaDB 11.4, InnoDB, `utf8mb4_unicode_ci`. All lengths are **integer
+MariaDB 10.4+ (11.4 is a supported target), InnoDB, `utf8mb4_unicode_ci`. All lengths are **integer
 millimetres** (`INT UNSIGNED`); percentages are `DECIMAL(6,2)`; money, if added
 later, is `DECIMAL(18,2)` and never `FLOAT`.
 
@@ -61,13 +61,24 @@ erDiagram
 |---|---|---|
 | `id` | `BINARY(16)` PK | UUIDv4 |
 | `email` | `VARCHAR(190)` UNIQUE NULL | optional profile email; never used for automatic account linking |
-| `password_hash` | `VARCHAR(255)` NULL | local password accounts only; Clerk-managed users have NULL |
+| `password_hash` | `VARCHAR(255)` NULL | local password accounts only; externally managed users have NULL |
+| `email_verified_at` | `DATETIME` NULL | additive Laravel verification metadata from migration `0005`; null until verified |
 | `role` | `ENUM('admin','member')` | backend role; defaults to `member` |
 | `created_at`, `updated_at` | `DATETIME` | UTC |
 
 The internal `users.id` UUID is the permanent application identity. Clerk (or a
 future PHP provider) is represented by `auth_identities`, not by this primary
-key. Ownership and permission checks always compare internal UUIDs.
+key. Ownership and permission checks always compare internal UUIDs. Laravel
+session and Passport token subjects use the canonical UUID string; the user
+provider converts it back to the same 16 bytes for database lookups. Passport's
+token/auth-code query adapter also converts canonical `user_id` bindings, while
+JSON serialization exposes canonical UUIDs rather than binary values. The
+Laravel user model opts into the same query adapter for `id` and `user_id`, so
+canonical user lookups do not bypass the binary representation; token and
+client primary keys remain unchanged.
+
+Migration `0005` adds only `email_verified_at` to `users`; it does not change
+existing IDs, nullable email/password storage, roles, or ownership keys.
 
 ### 3.2 `uploads`
 
@@ -259,6 +270,16 @@ an existing local account. The current file-backed schedules store the same
 internal UUID in their record metadata; the MariaDB relationships remain
 `uploads.user_id` and `mapping_versions.created_by`.
 
+### 3.13 Laravel authentication support tables
+
+Migration `0005_laravel_auth_compatibility.sql` adds `password_reset_tokens`
+and Passport's `oauth_clients`, `oauth_auth_codes`, `oauth_access_tokens`,
+`oauth_refresh_tokens`, and `oauth_device_codes` tables. OAuth `user_id`
+columns are `BINARY(16)` and use the existing `users.id` bytes; OAuth `client_id`
+and `oauth_clients.id` are separate `CHAR(36)` Passport UUIDs. These tables do
+not replace or redesign `users`, and no default Laravel users/cache/jobs
+migration is part of the existing database workflow.
+
 ---
 
 ## 4. Retention and housekeeping
@@ -290,9 +311,11 @@ under 200 MB free rather than failing mid-write.
   mapping_versions, bbs_rows), `0002_optimisations.sql` (optimisations,
   optimisation_groups, cutting_patterns, bars, bar_pieces),
   `0003_operations.sql` (account_locks, settings),
-  `0004_authentication.sql` (nullable local credentials and auth_identities).
-* The DDL is written for **MariaDB 10.4** (your PC) and therefore also runs on
-  11.4 (production): no `utf8mb4_0900_*` collations, no 10.6+ functions, no
+  `0004_authentication.sql` (nullable local credentials and auth_identities),
+  `0005_laravel_auth_compatibility.sql` (nullable verification metadata,
+  password-reset storage, and Passport support tables).
+* The DDL is written for **MariaDB 10.4** as the minimum target and therefore
+  also runs on 11.4: no `utf8mb4_0900_*` collations, no 10.6+ functions, no
   `DEFAULT (expr)` tricks, integers only for every mm value.
 * Every migration ships with: the DDL, a one-line purpose in its header comment,
   and a note in `STATUS.md`.

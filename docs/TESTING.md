@@ -8,31 +8,33 @@ provenance**, not towards code coverage percentages.
 
 ## 0. What runs where
 
-Local-first: the user runs everything on their Windows PC via
-`scripts\test.ps1`. The agent executes only Python and pure-PHP logic (wasm
-PHP with json/ctype). The authoritative table of what is verified by whom is
-`docs/LOCAL-SETUP.md` §8; the current state is `docs/STATUS.md` §4. Hosting
-gates (G1–G10) are deferred until a server exists and are **not** part of the
-test plan until then.
+ADR-0038 makes this **PC-independent**. The agent executes the checks available
+in the repository sandbox and labels PHP-WASM separately from native PHP. A
+selected shared-hosting or VPS target is used for real runtime, database, web
+SAPI, and deployment checks when access is available; no local PC is required.
+The authoritative table is `docs/LOCAL-SETUP.md` and the current state is
+`docs/STATUS.md` §4. Hosting gates (G1–G10) are part of target readiness, not
+something to infer from a sandbox run.
 
 ### 0.1 Suites as they exist today
 
-`scripts\test.ps1` runs these in order; each prints its own output and the
-script ends with a PASS/FAIL table.
+The same suites can be run individually in an available environment; the
+optional legacy `scripts\test.ps1` wrapper is not a prerequisite. Each command
+prints its own output and exit status.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 298 tests / 2 345 assertions | a logic regression in `app/` — no DB, no Python involved |
-| PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
-| Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
-| Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 87 tests | solver invariants, the health-probe contract, or the schedule reader broke |
-| Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
-| Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
+| PHP unit | `php tests/php/run.php` | 317 tests / 2 432 assertions in PHP-WASM 8.3.38 | a logic regression in `app/` — no DB, no Python involved |
+| PHP smoke | `php tests/php/smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
+| Front end | `npm run typecheck`, `npm run test:frontend`, `npm run build` | typecheck + 16 frontend tests + 1 bundle | a TypeScript error, frontend regression, or broken import in `resources/` |
+| Front-end consistency | `python3 tools/check_frontend.py` | 268 selectors / 38 tokens / 235 classes used | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
+| Python unit | `python3 -m unittest discover -s tests` (or the target venv) | 118 tests passed with pinned wheels | solver invariants, the health-probe contract, or the schedule reader broke |
+| Engine probe | `python3 optimizer/health_probe.py` (or the target venv) | 1 JSON line | OR-Tools or a solver is missing from the environment |
+| Migrations | `php tools/migrate.php --status` | 5 migration files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
-| Docs | `tools\check_docs.py` | 37 files | a broken link/heading/claim-tag slipped in |
+| Docs | `python3 tools/check_docs.py` | 62 files | a broken link/heading/claim-tag slipped in |
 | Schedule at scale | `python3 tools/benchmark_parse.py --sizes 500,2000,5000,10000` | 8 runs (csv + xlsx) | the reader slowed down unexpectedly, or the generated schedule no longer matches the customer layout |
-| Import pipeline (real) | `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on **your** machine — the one check the agent cannot run |
+| Import pipeline (real) | `php tools/pipeline.php --file tests/fixtures/bbs/footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on the available target — run it there and record the output |
 | Workbook, independent reader | `python3 tools\export_check.py --stock 12m` (also `6m`) | 4 sheets / 23 bars / 127 drawn shapes | Excel's own format is no longer what openpyxl reads: a broken part, a lost banner, an autofilter creeping back in, gridlines switched off, or a bar whose drawing went empty (the shape count is read out of `xl/drawings/drawing1.xml` because openpyxl cannot see shapes) |
 | PDF, independent reader | `python3 tools\pdf_check.py --stock 12m` (also `6m`, `--bars 2000`) | 3 pages / A4 / 248 filled rectangles / `Page 1 of 3` | a real PDF reader (pypdf) can no longer read the file, the text stopped being extractable, `Ø` was lost in transcoding, or the bars are no longer drawn |
 | Plan alternatives | `python3 tools/plan_alternatives.py --stock 12m` | Ø16: 13 patterns / 10 plans / 3 two-pattern | the enumeration disagrees with the engine's bar count, or a plan no longer reconciles the demand — it is the OR-Tools-free second opinion |
@@ -42,7 +44,7 @@ The authentication tests use public, precomputed JWT vectors
 tamper rejection, audience/expiry checks and cross-user ownership. The fixture
 contains only a public JWK and signed tokens, never private key material or a
 deployment credential. Frontend tests additionally run with
-`npm run test:frontend` (11 tests), including fresh Bearer-token attachment.
+`npm run test:frontend` (16 tests), including fresh Bearer-token attachment.
 
 Notes that matter when reading a failure:
 
