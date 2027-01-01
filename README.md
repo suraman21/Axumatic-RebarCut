@@ -8,8 +8,8 @@ cutting plan that minimises waste, and export it as Excel or PDF.
 and benchmarked. The current work is the PC-independent Laravel 13 foundation
 and additive schema compatibility. The current deployment target is a **small
 VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling headroom; no provider
-is selected. Composer lockfile/vendor delivery is prepared through GitHub
-Actions. No local PC is required. See [ADR-0038](docs/ADR/0038-pc-independent-hosted-targets.md)
+is selected. Composer lockfile/vendor delivery was generated and committed
+through GitHub Actions. No local PC is required. See [ADR-0038](docs/ADR/0038-pc-independent-hosted-targets.md)
 and [ADR-0039](docs/ADR/0039-self-contained-composer-small-vps.md).
 
 ## Why this approach

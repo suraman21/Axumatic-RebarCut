@@ -51,10 +51,10 @@ workflow uses PHP 8.3 and Composer to produce them; ordinary runs use
 versions. Never hand-write a lockfile or edit vendor files to make dependency
 resolution appear successful.
 
-The workflow has completed successfully and committed the files (run
-`53175652389`, with the corrected setup revalidated by `53175771291`). Verify
-the committed files in an actual PHP 8.3+ environment with Composer when one is
-available:
+The workflow has completed successfully and committed the files (initial run
+`53175652389`; corrected setup `53175771291`; PHP-test and metadata-stability
+runs `53176015078` and `53176101245`). Verify the committed files in an actual
+PHP 8.3+ environment with Composer when one is available:
 
 ```bash
 composer install --no-interaction --no-progress
