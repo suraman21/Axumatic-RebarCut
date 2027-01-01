@@ -18,6 +18,7 @@ on:
       - app/Providers/AppServiceProvider.php
       - app/Models/User.php
       - app/Auth/LegacyUserProvider.php
+      - app/Auth/Uuid.php
       - tests/php/**
       - .github/workflows/composer-dependencies.yml
 
