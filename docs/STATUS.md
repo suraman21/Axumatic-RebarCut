@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** run the Composer Actions workflow, inspect the real lockfile/vendor output, then continue Step 1 (P7-01–P7-06); do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), verify the committed Composer output on the VPS, and obtain actual MariaDB/target evidence; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -17,7 +17,7 @@ hosting is an optional later target (ADR-0039).
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: sandbox checks pass; the Actions workflow is added, but real Composer lock/vendor output and a complete native VPS/MariaDB result are pending | Actions lock/vendor result, actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: sandbox checks and Actions Composer resolution pass; real lock/vendor output is committed, while a complete native VPS/MariaDB result is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -58,7 +58,7 @@ prove the selected VPS.
 |---|---|
 | Architecture and current direction | ADR-0034–0039: Laravel 13, Fortify sessions, Passport PKCE/guard, account policy, PC-independent delivery, and small-VPS target |
 | Laravel upgrade and target runbook | `docs/LARAVEL-UPGRADE.md`: backups, dependency audit, staging checks, small-VPS differences and rollback |
-| Composer delivery workflow | `.github/workflows/composer-dependencies.yml` and ADR-0039 added; real lock/vendor output is tracked below |
+| Composer delivery workflow | `.github/workflows/composer-dependencies.yml` and ADR-0039 added; Actions committed the real lockfile and 89 MB vendor tree |
 | Pattern-based solver and Python CLI | `optimizer/`; correctness, accounting and optimality tests |
 | PHP application core | `app/`, `public/index.php`, `bootstrap/autoload.php`; legacy dispatch remains active |
 | **PHP logic suite** | **317 tests / 2,432 assertions / 0 failures**, PHP-WASM 8.3.38 |
@@ -90,8 +90,8 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
 | Migration SQL executed against MariaDB | **No** | No MariaDB server/driver in the available environment | Must run on a real target |
 | Database access (PDO) | **No** | No usable PDO MySQL driver in the available environment | Must run on a real target |
-| Composer / lockfile and vendor | **Pending Actions** | `.github/workflows/composer-dependencies.yml` uses PHP 8.3 and Composer | Real lockfile/vendor output has not been inspected yet; no local lockfile was fabricated |
-| Native Laravel boot and route list | **No** | Dependencies and full runtime are unavailable locally | Must run after the Actions output and P7-04 are verified |
+| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389` and `53175771291` passed PHP 8.3 Composer resolution and `composer validate --strict` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Native Laravel boot and route list | **No** | The vendor tree is committed, but a full PHP runtime is unavailable locally | Must run on the VPS after P7-03/P7-04 target verification |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | Starting profile is recorded; probe/runbook written; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
 
@@ -106,7 +106,7 @@ has actually run and its output is recorded here.
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
 | P7-03 | Prove an available PHP 8.3+ runtime and Composer | agent / any available full runtime; no PC required |
-| P7-04 | Install and lock Laravel dependencies | **doing** — Actions workflow added; inspect and commit its real lockfile/vendor output, then retain rollback |
+| P7-04 | Install and lock Laravel dependencies | **doing** — Actions resolution and lock/vendor commit succeeded; verify the committed tree on the VPS and retain rollback |
 | P7-05 | Validate the Laravel foundation in staging | agent + available VPS target; legacy front controller stays active |
 | P7-06 | Validate additive schema and binary-UUID integration | agent + MariaDB VPS target; no auth endpoint enablement |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
@@ -121,7 +121,6 @@ has actually run and its output is recorded here.
 | Item | Blocked by | Owner |
 |---|---|---|
 | Full native PHP 8.3+ runtime, MariaDB execution and Laravel boot | Required runtime/extensions and database facilities are not available in the current environment | available VPS target; **not the user's PC** |
-| Real Composer lockfile/vendor output | GitHub Actions has not produced and committed the files yet | GitHub Actions; inspect the run before marking P7-04 done |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
 
@@ -182,6 +181,13 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — Composer lock/vendor committed and fresh-clone verified
+- Did: pushed the current branch; Actions run `53175652389` generated and committed the real `composer.lock` and `vendor/` tree. Corrected the setup-php input and revalidated with run `53175771291`.
+- Verified: both Actions runs passed `composer validate --strict`; the lockfile contains 122 runtime and 27 development packages. Key locked versions are Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, and Dompdf `3.1.6`.
+- Verified: a fresh shallow clone of the branch contains `composer.lock`, `vendor/autoload.php`, and the complete 89 MB / 11,387-file vendor tree.
+- Not verified: native Laravel boot, MariaDB migration, web-SAPI Python execution, or compatibility on the selected VPS; provider and server access remain unconfirmed.
+- Next: continue P7-03–P7-06 with the committed dependencies and obtain actual small-VPS evidence.
 
 ### 2026-12-28 — agent — self-contained Composer delivery and small-VPS target
 - Did: user selected committed `composer.lock` plus `vendor/`; removed the vendor ignore rule and added `.github/workflows/composer-dependencies.yml` to generate them with PHP 8.3 and Composer.

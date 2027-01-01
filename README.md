@@ -70,11 +70,17 @@ python3 -m venv .venv
 npm ci --no-audit --no-fund
 npm run build
 
-# In an actual PHP 8.3+ environment with Composer:
+# PHP 8.3+ runtime check; vendor/ is already committed:
 php tools/laravel13_check.php
+
+# Optional verification or reinstall with Composer:
 composer install --no-interaction --no-progress
+composer validate --strict
 ```
 
+`composer.lock` and `vendor/` are committed, so a clone or pull does not need a
+separate Composer installation for PHP dependencies. Normal installs use the
+lockfile; dependency updates require the explicitly dispatched Actions update.
 The PowerShell scripts under `scripts/` are optional legacy tooling, not a
 prerequisite for Step 1.
 
@@ -112,11 +118,12 @@ npm run dev            # Vite on :5173, proxies /api to PHP on :8080
 Requirements for the Laravel 13 target: PHP 8.3+ with ctype, curl, dom, fileinfo,
 filter, gd, hash, mbstring, openssl, pdo, pdo_mysql, session, tokenizer, xml and
 zip · Python 3.11–3.13 · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
-MySQL 8 · Composer 2.7+. No Docker. Laravel/Fortify/Passport/Socialite packages
-are declared in `composer.json`; an actual Composer installation must produce
-`composer.lock` before P7-04 can be marked done. First run
-`php tools/laravel13_check.php` in the target environment and require its JSON
-`PASS` verdict; the full sequence is in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
+MySQL 8. No Docker. The Actions workflow has produced and committed
+`composer.lock` and `vendor/`; locked direct versions include Laravel `13.50.0`,
+Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`,
+and Dompdf `3.1.6`. First run `php tools/laravel13_check.php` in the target
+environment and require its JSON `PASS` verdict; the full sequence is in
+[docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
 
 ## Hosted-target development and deployment
 

@@ -120,17 +120,19 @@ uses PHP 8.3 and Composer to generate them. Normal runs use `composer install`;
 only a manually dispatched `update` input resolves newer versions. Do not
 hand-edit the lockfile or vendor tree.
 
-Once the Actions job has completed, a clone/pull needs no separate Composer
-installation for PHP dependencies. To verify or reinstall them in an actual
-PHP 8.3+ environment with Composer, run:
+The Actions job completed successfully and committed the real lockfile and
+vendor tree (run `53175652389`; the corrected setup was revalidated by run
+`53175771291`). A clone or pull therefore needs no separate Composer installation
+for PHP dependencies. To verify or reinstall them in an actual PHP 8.3+
+environment with Composer, run:
 
 ```bash
 composer install --no-interaction --no-progress
 composer validate --strict
 ```
 
-If the Actions job has not completed, leave P7-04 pending and retain the
-previous application as the rollback path. Never commit `.env` or credentials.
+If a future dependency update fails, retain the previous application as the
+rollback path. Never commit `.env` or credentials.
 
 The Laravel scaffold is not the active front controller yet. Do not run
 `artisan migrate` or `passport:install` against the existing database.
@@ -200,7 +202,7 @@ ignores those package routes.
 | Frontend | Typecheck, **16/16** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
 | Python | **118 tests passed** with the pinned wheels in a temporary CPython environment; OR-Tools 9.15.6755 and all three solvers reported available | Full target Python/OR-Tools and real hosted child-process execution |
 | Native runtime probe | A minimal native PHP 8.4.5 binary was executed and correctly reported missing required extensions | A complete PHP 8.3+ target runtime and Composer |
-| Composer / lockfile | ADR-0039 and the Actions workflow are present; real lock/vendor output is pending the Actions run | Inspect the workflow result, committed lockfile, vendor tree, and `composer validate --strict` |
+| Composer / lockfile | **Actions run `53175652389` passed; corrected setup revalidated by `53175771291`**; real lockfile and 89 MB vendor tree committed | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` passed in Actions |
 | MariaDB / Laravel boot | Migration planning and compatibility tests only | Real migration execution, PDO access, `artisan` boot and route list |
 | Small VPS | 2 vCPU / 2 GB RAM starting profile selected; provider and access are not confirmed | Actual target access, web SAPI, Python spawn, limits, email, backup and rollback |
 

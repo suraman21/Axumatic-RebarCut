@@ -36,7 +36,10 @@ rebar/
 ├── bootstrap/autoload.php        legacy PSR-4 autoloader (works without Composer)
 │   ├── app.php  providers.php    Laravel 13 bootstrap scaffold; not the active legacy entry point
 │   └── cache/                    framework cache placeholder
-├── artisan                       Laravel 13 console entry point (requires Composer/vendor)
+├── artisan                       Laravel 13 console entry point (uses the committed Composer/vendor tree)
+├── composer.lock                 Composer-generated exact dependency lockfile (ADR-0039)
+├── vendor/                       Composer-generated locked PHP dependencies; intentionally committed
+├── .github/workflows/            Actions workflow for reproducible Composer lock/vendor updates
 ├── routes/                       Laravel web/api/console scaffold; legacy routes remain active for now
 ├── config/app.php                dual-mode legacy/Laravel configuration read from .env
 ├── config/laravel.php            versioned target framework requirements (ADR-0034)
@@ -106,7 +109,7 @@ rebar/
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
 ├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
-├── composer.json                 Laravel 13/Fortify/Passport/Socialite requirements; lockfile pending actual Composer resolution
+├── composer.json                 Laravel 13/Fortify/Passport/Socialite requirements
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig
 └── README.md
@@ -146,7 +149,8 @@ rebar/
 ### Forbidden in this repository
 
 * `.env`, credentials, DB passwords, probe tokens with real values.
-* `storage/` contents, `node_modules/`, `vendor/`, `.venv/`, `__pycache__/`.
+* `storage/` contents, `node_modules/`, `.venv/`, `__pycache__/`. The explicit
+  ADR-0039 exception is the Composer-generated `composer.lock` and `vendor/` tree.
 * Generated assets in `public/assets/` (build output, git-ignored).
 * Large binary fixtures over 1 MB — use a generator script instead.
 * Any second source of truth for progress (`TODO.md`, `PROGRESS.md`, issues).
@@ -155,8 +159,8 @@ rebar/
 
 Only these files belong at the repository root: `README.md`, `requirements.txt`,
 `pyproject.toml`, `.editorconfig`, `.gitignore`, `package.json`,
-`composer.json`, and the directories listed above. If a new root file appears,
-justify it in `STATUS.md` or move it.
+`composer.json`, `composer.lock`, and the directories listed above. If a new root
+file appears, justify it in `STATUS.md` or move it.
 
 ### Generated vs committed
 
@@ -166,6 +170,7 @@ justify it in `STATUS.md` or move it.
 | `storage/**` | `database/migrations/*.sql` |
 | `docs/benchmarks/*.json` (committed — they are evidence) | — |
 | `__pycache__`, `.venv` | `requirements.txt` |
+| `vendor/` is Composer-generated | `composer.lock` and `vendor/` are intentionally committed under ADR-0039 |
 
 Benchmark JSON is deliberately committed: it is the evidence behind performance
 claims and must be reviewable in a diff.
