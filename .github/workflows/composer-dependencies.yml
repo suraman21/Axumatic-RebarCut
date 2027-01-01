@@ -47,6 +47,9 @@ jobs:
             composer install --no-interaction --no-progress --prefer-dist --no-ansi
           fi
 
+      - name: Run PHP application tests with locked dependencies
+        run: php tests/php/run.php
+
       - name: Validate Composer files
         run: composer validate --strict --no-check-publish --no-ansi
 
