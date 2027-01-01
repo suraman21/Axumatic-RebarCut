@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { ClerkProvider, useAuth } from '@clerk/react';
-import { useRoute } from './lib/router';
+import { useLayoutEffect } from 'react';
+import { ClerkProvider, useAuth, useClerk } from '@clerk/react';
+import { navigate, useRoute } from './lib/router';
 import { registerApiTokenProvider } from './lib/apiAuth';
 import { normalizeAccountPath } from './lib/account';
 import { Landing } from './pages/Landing';
@@ -11,42 +11,55 @@ import {
   AuthLoading,
   AuthRedirect,
   AuthRequired,
+  AuthUnavailable,
   SignInPage,
   SignUpPage,
 } from './pages/Auth';
 
 const publishableKey = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim();
 
+function clerkRouterPush(to: string): void {
+  navigate(to);
+  window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+}
+
+function clerkRouterReplace(to: string): void {
+  navigate(to, { replace: true });
+  window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+}
+
 function AuthRouter({ path }: { path: string }) {
   const { isLoaded, isSignedIn, getToken } = useAuth();
-  const [tokenReady, setTokenReady] = useState(false);
+  const clerk = useClerk();
 
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) {
-      setTokenReady(false);
-      return;
-    }
-    const unregister = registerApiTokenProvider((template) =>
+  // Register before Workspace's passive effects fetch history. This avoids a
+  // second loading render while still fail-closing API requests when signed out.
+  useLayoutEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    return registerApiTokenProvider((template) =>
       getToken(template ? { template } : undefined),
     );
-    // Do not let Workspace's history effect call the API before the token
-    // reader has been registered.
-    setTokenReady(true);
-    return unregister;
   }, [isLoaded, isSignedIn, getToken]);
-
-  if (!isLoaded) return <AuthLoading />;
 
   const accountPath = path === '/account' || path.startsWith('/account/');
   const workspacePath = path === '/app' || path.startsWith('/app/');
   const signInPath = path === '/sign-in' || path.startsWith('/sign-in/');
   const signUpPath = path === '/sign-up' || path.startsWith('/sign-up/');
   const requiresAccount = workspacePath || accountPath;
-  const accountPathChanged = normalizeAccountPath(path) !== path;
+  const isPublicPath = !requiresAccount && !signInPath && !signUpPath;
 
-  if (accountPathChanged && isSignedIn) return <AuthRedirect to="/account" />;
+  // A Clerk outage must not look like an endless loading spinner. Never render
+  // protected content from a stale signed-in state when the provider failed.
+  if (clerk.status === 'error' && !isPublicPath) return <AuthUnavailable />;
+
+  // Clerk loading must not take the public product page down with it. Protected
+  // and Clerk-owned surfaces still wait for a trustworthy auth state.
+  if (!isLoaded) {
+    if (isPublicPath) return <Landing />;
+    return <AuthLoading />;
+  }
+
   if (requiresAccount && !isSignedIn) return <AuthRequired />;
-  if (requiresAccount && !tokenReady) return <AuthLoading />;
   if (isSignedIn && (signInPath || signUpPath)) {
     return <AuthRedirect to="/app" />;
   }
@@ -66,6 +79,10 @@ function AuthRouter({ path }: { path: string }) {
 export function App() {
   const [path] = useRoute();
 
+  // Old bookmarks are URL normalization, not an auth operation. Do this even
+  // when Clerk is missing or unable to load so the URL cannot remain stuck.
+  if (normalizeAccountPath(path) !== path) return <AuthRedirect to="/account" />;
+
   if (!publishableKey) {
     // Keep the public product page useful during local setup, but never pretend
     // that a protected workspace is authenticated without a Clerk key.
@@ -73,7 +90,12 @@ export function App() {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
+    <ClerkProvider
+      publishableKey={publishableKey}
+      afterSignOutUrl="/"
+      routerPush={clerkRouterPush}
+      routerReplace={clerkRouterReplace}
+    >
       <AuthRouter path={path} />
     </ClerkProvider>
   );

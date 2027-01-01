@@ -1,13 +1,51 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SignIn, SignOutButton, SignUp, UserProfile, useUser } from '@clerk/react';
 import { accountDisplayName, accountInitials, accountProfileAppearance } from '../lib/account';
+import { navigate } from '../lib/router';
+import { AppLink } from '../components/AppLink';
 
 export function AuthLoading() {
+  const [timedOut, setTimedOut] = useState(false);
+
+  useEffect(() => {
+    // Clerk normally reports either ready or error. Keep a bounded fallback for
+    // a stalled script/request so a network failure cannot trap the UI here.
+    const timeout = window.setTimeout(() => setTimedOut(true), 8_000);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  if (timedOut) return <AuthUnavailable />;
   return (
     <main className="page section">
       <div className="panel">
         <div className="panel__body">
           <p role="status">Loading your account…</p>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export function AuthUnavailable() {
+  return (
+    <main className="page section auth-page">
+      <div className="panel auth-card">
+        <div className="panel__head">
+          <h1>We couldn’t load your account</h1>
+        </div>
+        <div className="panel__body stack">
+          <p role="alert">
+            Sign-in is temporarily unavailable. We could not verify your account, and no workspace data was changed.
+          </p>
+          <p className="muted">
+            Check your connection and try again. You can return to the public site in the meantime.
+          </p>
+          <div className="row">
+            <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+            <AppLink to="/" className="btn btn--ghost">Back to home</AppLink>
+          </div>
         </div>
       </div>
     </main>
@@ -46,8 +84,8 @@ export function AuthRequired() {
         <div className="panel__body stack">
           <p className="muted">Your schedules and cutting plans are private to your RebarCut account.</p>
           <div className="row">
-            <a className="btn btn--primary" href="/sign-in">Sign in</a>
-            <a className="btn btn--ghost" href="/sign-up">Create an account</a>
+            <AppLink to="/sign-in" className="btn btn--primary">Sign in</AppLink>
+            <AppLink to="/sign-up" className="btn btn--ghost">Create an account</AppLink>
           </div>
         </div>
       </div>
@@ -110,7 +148,7 @@ export function AccountPage() {
             <h1>Profile &amp; settings</h1>
             <p>Manage your personal details, sign-in methods and security.</p>
           </div>
-          <a className="btn btn--ghost" href="/app">Back to workspace</a>
+          <AppLink to="/app" className="btn btn--ghost">Back to workspace</AppLink>
         </div>
 
         <div className="account-layout">
@@ -160,8 +198,7 @@ export function AccountPage() {
 
 export function AuthRedirect({ to }: { to: string }) {
   useEffect(() => {
-    window.history.replaceState({}, '', to);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    navigate(to, { replace: true });
   }, [to]);
   return <AuthLoading />;
 }

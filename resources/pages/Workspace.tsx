@@ -12,6 +12,8 @@ import {
   type UploadRecord,
 } from '../api/client';
 import { engineVerdict, useHealth } from '../lib/useHealth';
+import { navigate } from '../lib/router';
+import { AppLink } from '../components/AppLink';
 import { isProven, metres, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
@@ -56,8 +58,7 @@ type Stage = 'check' | 'run';
 /** Client-side navigation inside the workspace (no full page reloads). */
 function go(path: string): void {
   if (path === window.location.pathname) return;
-  window.history.pushState({}, '', path);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  navigate(path);
   window.scrollTo({ top: 0 });
 }
 
@@ -206,9 +207,9 @@ function Settings({ state }: { state: HealthState }) {
           <p>Read-only view of what the API reports. Nothing here changes a plan.</p>
         </div>
         <div className="page-head__actions">
-          <a className="btn btn--ghost btn--sm" href="/app">
+          <AppLink to="/app" className="btn btn--ghost btn--sm">
             Back to the cutting plan
-          </a>
+          </AppLink>
         </div>
       </div>
 
@@ -406,7 +407,7 @@ export function Workspace({ path }: { path: string }) {
   return (
     <div className="app">
       <aside className="sidebar">
-        <a className="sidebar__brand" href="/" aria-label="Back to the Axumatic RebarCut website">
+        <AppLink to="/" className="sidebar__brand" ariaLabel="Back to the Axumatic RebarCut website">
           <BrandMark size={28} />
           <span style={{ fontWeight: 660, letterSpacing: '-0.02em', fontSize: '0.95rem' }}>
             Axumatic
@@ -415,7 +416,7 @@ export function Workspace({ path }: { path: string }) {
               RebarCut
             </span>
           </span>
-        </a>
+        </AppLink>
 
         <nav className="sidebar__nav" aria-label="Job tools">
           <div className="sidebar__group">Job tools</div>
@@ -443,16 +444,9 @@ export function Workspace({ path }: { path: string }) {
 
         <div className="sidebar__foot">
           <StatusChip state={state} onClick={refresh} />
-          <a
-            className="link"
-            href="/app/settings"
-            onClick={(event) => {
-              event.preventDefault();
-              go('/app/settings');
-            }}
-          >
+          <AppLink to="/app/settings" className="link">
             <IconSettings width={13} height={13} /> System status
-          </a>
+          </AppLink>
         </div>
       </aside>
 

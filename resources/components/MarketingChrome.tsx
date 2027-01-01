@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Brand } from './Brand';
+import { AppLink } from './AppLink';
+
+export { AppLink };
 
 const NAV = [
   { href: '#how', label: 'How it works' },
@@ -8,35 +11,6 @@ const NAV = [
   { href: '#pricing', label: 'Plans' },
   { href: '#faq', label: 'FAQ' },
 ];
-
-/** Client-side link that keeps the marketing page fast but updates the URL. */
-export function AppLink({
-  to,
-  className,
-  children,
-  onClick,
-}: {
-  to: string;
-  className?: string;
-  children: React.ReactNode;
-  onClick?: () => void;
-}) {
-  return (
-    <a
-      href={to}
-      className={className}
-      onClick={(event) => {
-        event.preventDefault();
-        onClick?.();
-        window.history.pushState({}, '', to);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-        window.scrollTo({ top: 0 });
-      }}
-    >
-      {children}
-    </a>
-  );
-}
 
 export function SiteHeader() {
   const [elevated, setElevated] = useState(false);

@@ -1,3 +1,5 @@
+import { AppLink } from './AppLink';
+
 export function BrandMark({ size = 30 }: { size?: number }) {
   return (
     <span className="brand__mark" style={{ width: size, height: size }} aria-hidden="true">
@@ -10,10 +12,10 @@ export function BrandMark({ size = 30 }: { size?: number }) {
 
 export function Brand({ subtitle, compact = false }: { subtitle?: string; compact?: boolean }) {
   return (
-    <a className="brand" href="/" aria-label="Axumatic RebarCut — home">
+    <AppLink to="/" className="brand" ariaLabel="Axumatic RebarCut — home">
       <BrandMark />
       <span>Axumatic RebarCut</span>
       {!compact && subtitle ? <span className="brand__sub">{subtitle}</span> : null}
-    </a>
+    </AppLink>
   );
 }
