@@ -61,6 +61,10 @@ VPS. No hosted result is inferred from CI or sandbox output.
 - User direction on 2026-12-28: commit `composer.lock` and `vendor/`; use
   GitHub Actions for dependency installation; start at 2 vCPU / 2 GB RAM and
   consider scaling to 4 vCPU / 8 GB RAM; lock the current target to a small VPS.
+- User direction on 2026-12-28: the user will provision the testing environment
+  and may select PHP 8.3, 8.4, or 8.5. This is a runtime choice, not a request
+  to rewrite the Composer lock; stable package versions remain generated and
+  committed by Actions, and low-end targets keep on-demand execution.
 - `.github/workflows/composer-dependencies.yml` is the reproducible dependency
   preparation path. Its output must be inspected and recorded in
   [`STATUS.md`](../STATUS.md).

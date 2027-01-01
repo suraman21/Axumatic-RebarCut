@@ -15,6 +15,12 @@ available repository environment without a local PC. The current target is a
 to 4 vCPU / 8 GB RAM. The provider and final size are not confirmed; shared
 hosting is an optional later target (ADR-0039).
 
+User direction on 2026-12-28: the user will provision the testing environment
+and may select PHP 8.3, 8.4, or 8.5. The agent retains the repository code,
+Composer-generated stable package lock, and checks available in the sandbox.
+The selected runtime still needs actual probe and application evidence; this
+direction does not change the VPS target or enable later authentication flows.
+
 | Phase | State | Gate to leave it |
 |---|---|---|
 | 0 — runtime and dependency readiness | **doing**: sandbox checks and Actions Composer resolution pass; real lock/vendor output is committed, while a complete native VPS/MariaDB result is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
@@ -105,7 +111,7 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | agent / any available full runtime; no PC required |
+| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user-provisioned test/target environment; agent records results; no PC required |
 | P7-04 | Install and lock Laravel dependencies | **doing** — Actions resolution and lock/vendor commit succeeded; verify the committed tree on the VPS and retain rollback |
 | P7-05 | Validate the Laravel foundation in staging | agent + available VPS target; legacy front controller stays active |
 | P7-06 | Validate additive schema and binary-UUID integration | agent + MariaDB VPS target; no auth endpoint enablement |

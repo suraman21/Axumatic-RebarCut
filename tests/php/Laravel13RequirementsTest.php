@@ -18,6 +18,14 @@ return [
         Assert::true(Laravel13Requirements::evaluate($minimum + 100, $allExtensions, true, $target)['ok']);
     },
 
+    'PHP 8.4 and 8.5 satisfy the configured minimum' => static function () use ($target, $allExtensions): void {
+        foreach ([80400, 80500] as $versionId) {
+            $result = Laravel13Requirements::evaluate($versionId, $allExtensions, true, $target);
+            Assert::true($result['ok']);
+            Assert::same('PASS', $result['checks'][0]['status']);
+        }
+    },
+
     'missing extensions are reported in the configured order' => static function () use ($target, $allExtensions): void {
         $loaded = array_values(array_diff($allExtensions, ['openssl', 'pdo_mysql']));
         Assert::same(

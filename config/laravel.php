@@ -8,6 +8,11 @@ declare(strict_types=1);
  * Change the target version and its runtime requirements here when planning a
  * future upgrade. Package version constraints belong in composer.json and the
  * committed composer.lock file, not in this runtime probe.
+ *
+ * The PHP value is a minimum, not an exact version pin. The selected test
+ * environment may use PHP 8.3, 8.4, or 8.5 when its full target probe passes;
+ * the probe records the actual runtime. Composer remains responsible for the
+ * stable package versions in composer.lock.
  */
 return [
     'framework' => 'Laravel',

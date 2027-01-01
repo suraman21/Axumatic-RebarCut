@@ -64,6 +64,13 @@ Start with the agreed 2 vCPU / 2 GB RAM profile. The commands are deliberately
 provider-neutral; adapt paths to the actual VPS rather than assuming a provider.
 Scale toward 4 vCPU / 8 GB RAM only after measurements show the need.
 
+The user will provision the test environment and may select PHP 8.3, 8.4, or
+8.5. The requirements probe accepts PHP versions at or above the configured
+floor and records the actual runtime; it does not turn a later minor version
+into a package-lock update. Stable package versions remain pinned by the real
+Composer-generated `composer.lock`. A target probe pass is still required before
+claiming that a particular runtime works.
+
 ```bash
 php -v
 php -m
@@ -116,7 +123,9 @@ Fortify, or Passport endpoint is enabled by this setup guide.
 
 ADR-0039 intentionally commits `composer.lock` and `vendor/` so a clone or pull
 contains the exact PHP dependency tree. `.github/workflows/composer-dependencies.yml`
-uses PHP 8.3 and Composer to generate them. Normal runs use `composer install`;
+uses PHP 8.3 as its dependency-generation runtime and Composer to generate them.
+That CI runtime choice does not restrict the application to PHP 8.3; the target
+may use PHP 8.3+ after its own probe passes. Normal runs use `composer install`;
 only a manually dispatched `update` input resolves newer versions. Do not
 hand-edit the lockfile or vendor tree.
 
