@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), verify the committed Composer output on the VPS, and obtain actual MariaDB/target evidence; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provisioned runtime results, and obtain actual MariaDB/target evidence; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -96,7 +96,7 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
 | Migration SQL executed against MariaDB | **No** | No MariaDB server/driver in the available environment | Must run on a real target |
 | Database access (PDO) | **No** | No usable PDO MySQL driver in the available environment | Must run on a real target |
-| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389`, `53175771291`, `53176015078`, `53176101245`, and `53176252259` passed PHP 8.3 Composer resolution and `composer validate --strict`; the last three also passed the PHP application test step | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Composer / lockfile and vendor | **Yes, Actions** | Runs `53175652389`, `53175771291`, `53176015078`, `53176101245`, `53176252259`, and `53177508900` passed PHP 8.3 Composer resolution and `composer validate --strict`; the last four also passed the PHP application test step | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
 | Native Laravel boot and route list | **No** | The vendor tree is committed, but a full PHP runtime is unavailable locally | Must run on the VPS after P7-03/P7-04 target verification |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | Starting profile is recorded; probe/runbook written; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
@@ -188,8 +188,14 @@ Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
 
+### 2026-12-28 — agent — user-provisioned test runtime and PHP version coverage
+- Did: documented that the user will provision the testing environment and may select PHP 8.3, 8.4, or 8.5; added explicit requirements tests for PHP 8.4/8.5 and included the probe files in the locked workflow's push triggers.
+- Verified: Actions run `53177508900` passed PHP 8.3 Composer installation, the PHP application test step, and `composer validate --strict`; it created no dependency commit.
+- Not verified: an actual PHP 8.4/8.5 runtime, Laravel boot, MariaDB execution, or hosted behavior. Those results remain for the user-provisioned environment.
+- Next: review the user's target results and continue P7-03–P7-06 without enabling later authentication flows.
+
 ### 2026-12-28 — agent — branch-portable Composer workflow verified
-- Did: made the Composer workflow portable to `main` and other branches after the session branch is merged; it still runs only for Composer/workflow changes.
+- Did: made the Composer workflow portable to `main` and other branches after the session branch is merged; later requirements-probe test triggers are recorded above.
 - Verified: Actions run `53176252259` passed PHP 8.3 Composer resolution, the PHP application test step, and `composer validate --strict`, without creating another commit.
 - Next: continue small-VPS runtime and MariaDB validation; provider and server access remain unconfirmed.
 
