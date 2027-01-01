@@ -3,7 +3,7 @@
         'name' => 'axumatic/rebarcut',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '92f5776c23571c96aed08ffacd0fc09dedc6df96',
+        'reference' => '67d4952f07d4966bbd0744567ce18dfd91daefa1',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'axumatic/rebarcut' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '92f5776c23571c96aed08ffacd0fc09dedc6df96',
+            'reference' => '67d4952f07d4966bbd0744567ce18dfd91daefa1',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
