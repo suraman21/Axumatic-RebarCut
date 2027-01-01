@@ -74,6 +74,30 @@ return [
         Assert::same($bytes, BinaryUuidConverter::value($uuid));
     },
 
+    'client owner IDs convert without changing client primary keys' => static function () use ($bytes, $uuid): void {
+        $arguments = BinaryUuidConverter::whereArguments(
+            ['oauth_clients.owner_id', '=', $uuid],
+            ['owner_id'],
+        );
+        $row = BinaryUuidConverter::row([
+            'owner_id' => $uuid,
+            'id' => $uuid,
+            'client_id' => 'client-uuid',
+        ], ['owner_id']);
+
+        Assert::same($bytes, $arguments[2]);
+        Assert::same($bytes, $row['owner_id']);
+        Assert::same($uuid, $row['id']);
+        Assert::same('client-uuid', $row['client_id']);
+    },
+
+    'primary-key conversion is limited to actual binary UUID columns' => static function (): void {
+        Assert::true(BinaryUuidConverter::isColumn('users.id', ['id', 'user_id']));
+        Assert::true(BinaryUuidConverter::isColumn('oauth_clients.owner_id', ['owner_id']));
+        Assert::false(BinaryUuidConverter::isColumn('oauth_clients.id', ['owner_id']));
+        Assert::false(BinaryUuidConverter::isColumn('oauth_access_tokens.id', ['user_id']));
+    },
+
     'similarly named non-user columns are not rewritten' => static function () use ($uuid): void {
         $arguments = BinaryUuidConverter::whereArguments(['other_user_id', '=', $uuid]);
 

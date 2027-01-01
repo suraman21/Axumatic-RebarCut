@@ -136,9 +136,9 @@ final class BinaryUuidConverter
     /**
      * Match a binary UUID column without rewriting similarly named columns.
      *
-     * user_id retains Passport's qualified-column support. For the user
-     * model's primary key, only id and users.id are accepted so tokens.id and
-     * other unrelated id columns are never changed.
+     * user_id and owner_id retain Passport's qualified-column support. For the
+     * user model's primary key, only id and users.id are accepted so tokens.id,
+     * clients.id, and other unrelated id columns are never changed.
      *
      * @param list<string> $columns
      */
@@ -148,7 +148,8 @@ final class BinaryUuidConverter
             if ($column === $candidate) {
                 return true;
             }
-            if ($candidate === 'user_id' && str_ends_with($column, '.user_id')) {
+            if (in_array($candidate, ['user_id', 'owner_id'], true)
+                && str_ends_with($column, '.' . $candidate)) {
                 return true;
             }
             if ($candidate === 'id' && $column === 'users.id') {

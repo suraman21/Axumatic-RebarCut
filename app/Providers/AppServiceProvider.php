@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Auth\LegacyUserProvider;
 use App\Passport\AuthCode;
+use App\Passport\Client;
+use App\Passport\DeviceCode;
 use App\Passport\Token;
 use DateInterval;
 use Illuminate\Support\Facades\Auth;
@@ -27,10 +29,12 @@ class AppServiceProvider extends ServiceProvider
         Passport::ignoreRoutes();
         Passport::$registersJsonApiRoutes = false;
 
-        // Keep Passport's database user IDs compatible with users.id while its
-        // JWT subjects remain canonical UUID strings.
+        // Keep Passport's user and ownership IDs compatible with users.id while
+        // its JWT subjects and client primary keys remain canonical strings.
         Passport::useTokenModel(Token::class);
         Passport::useAuthCodeModel(AuthCode::class);
+        Passport::useClientModel(Client::class);
+        Passport::useDeviceCodeModel(DeviceCode::class);
 
         // V1 uses authorization code + PKCE for Flutter and Fortify sessions
         // for React. Device-code, password and implicit grants stay disabled;

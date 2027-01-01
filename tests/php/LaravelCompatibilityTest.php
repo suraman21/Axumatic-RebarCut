@@ -59,7 +59,21 @@ return [
         Assert::contains('return parent::whereKey($this->convertKey($id));', $builder);
         Assert::contains('public function whereKeyNot($id)', $builder);
         Assert::contains('BinaryUuidConverter::list($id)', $builder);
+        Assert::contains('isBinaryUuidPrimaryKey()', $builder);
+        Assert::contains('getQualifiedKeyName()', $builder);
         Assert::contains('return new BinaryUuidBuilder($query);', $passport);
+    },
+
+    'Passport ownership and device user IDs have binary model adapters' => static function () use ($root): void {
+        $provider = (string) file_get_contents($root . '/app/Providers/AppServiceProvider.php');
+        $ownerAdapter = (string) file_get_contents($root . '/app/Passport/Concerns/ConvertsOwnerIdToBinary.php');
+        $deviceModel = (string) file_get_contents($root . '/app/Passport/DeviceCode.php');
+
+        Assert::contains('Passport::useClientModel(Client::class);', $provider);
+        Assert::contains('Passport::useDeviceCodeModel(DeviceCode::class);', $provider);
+        Assert::contains("new BinaryUuidBuilder(\$query, ['owner_id'])", $ownerAdapter);
+        Assert::contains('setOwnerIdAttribute', $ownerAdapter);
+        Assert::contains('ConvertsUserIdToBinary', $deviceModel);
     },
 
     'the compatibility migration only adds its intended tables and verification metadata' => static function () use ($sql, $statements): void {

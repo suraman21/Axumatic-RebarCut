@@ -36,8 +36,9 @@ final class BinaryUuidBuilder extends Builder
 
     /**
      * Laravel's multi-key whereKey() calls the base query builder directly.
-     * Convert before delegating so findMany()/findOrFail() use BINARY(16)
-     * bindings too; scalar keys still flow through the overridden where().
+     * Convert only when the model's actual primary key is one of the configured
+     * binary UUID columns. Token and client primary keys remain strings;
+     * scalar keys still flow through the overridden where().
      */
     public function whereKey($id)
     {
@@ -53,11 +54,21 @@ final class BinaryUuidBuilder extends Builder
     {
         if ($id instanceof Model) {
             $id = $id->getKey();
-        } elseif (is_array($id) || $id instanceof Arrayable) {
+        } elseif ((is_array($id) || $id instanceof Arrayable) && $this->isBinaryUuidPrimaryKey()) {
             $id = BinaryUuidConverter::list($id);
         }
 
         return $id;
+    }
+
+    private function isBinaryUuidPrimaryKey(): bool
+    {
+        if (!isset($this->model)) {
+            return false;
+        }
+
+        return BinaryUuidConverter::isColumn($this->model->getKeyName(), $this->uuidColumns)
+            || BinaryUuidConverter::isColumn($this->model->getQualifiedKeyName(), $this->uuidColumns);
     }
 
     public function update(array $values)

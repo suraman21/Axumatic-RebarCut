@@ -14,6 +14,10 @@ on:
       # Keep target-probe changes covered by the same locked PHP test run.
       - config/laravel.php
       - app/Support/Laravel13Requirements.php
+      - app/Passport/**
+      - app/Providers/AppServiceProvider.php
+      - app/Models/User.php
+      - app/Auth/LegacyUserProvider.php
       - tests/php/**
       - .github/workflows/composer-dependencies.yml
 
