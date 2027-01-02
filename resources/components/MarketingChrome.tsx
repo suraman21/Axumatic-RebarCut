@@ -6,9 +6,8 @@ export { AppLink };
 
 const NAV = [
   { href: '#how', label: 'How it works' },
-  { href: '#features', label: 'Capabilities' },
-  { href: '#benchmarks', label: 'Benchmarks' },
-  { href: '#pricing', label: 'Plans' },
+  { href: '#features', label: 'Features' },
+  { href: '#benchmarks', label: 'Results' },
   { href: '#faq', label: 'FAQ' },
 ];
 
@@ -25,7 +24,7 @@ export function SiteHeader() {
   return (
     <header className={`site-header${elevated ? ' site-header--elevated' : ''}`}>
       <div className="page site-header__inner">
-        <Brand subtitle="Cutting optimisation" />
+        <Brand />
         <nav className="site-nav" aria-label="Sections">
           {NAV.map((item) => (
             <a key={item.href} href={item.href}>
@@ -34,11 +33,8 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="site-header__actions">
-          <a className="btn btn--quiet" href="/api/health">
-            API status
-          </a>
-          <AppLink to="/app" className="btn btn--primary btn--sm">
-            Open the workspace
+          <AppLink to="/app" className="btn btn--primary btn--sm site-header__cta">
+            Open workspace
           </AppLink>
         </div>
       </div>
@@ -52,23 +48,23 @@ export function SiteFooter() {
       <div className="page">
         <div className="site-footer__grid">
           <div>
-            <Brand subtitle={undefined} />
+            <Brand />
             <p className="muted" style={{ marginTop: 12, fontSize: '0.88rem', maxWidth: '34ch' }}>
-              Cutting plans for reinforcement bar, generated from the Bar Bending Schedule your site
-              already issues. Built in Addis Ababa for fabricators working to CES 101 and Grade 60.
+              Clearer cutting plans for reinforcement bar, built from the Bar Bending Schedule your
+              site already issues.
             </p>
           </div>
           <div>
-            <h4>Product</h4>
+            <h4>Explore</h4>
             <ul>
               <li>
-                <a href="#features">Capabilities</a>
+                <a href="#how">How it works</a>
               </li>
               <li>
-                <a href="#benchmarks">Benchmarks</a>
+                <a href="#features">Features</a>
               </li>
               <li>
-                <a href="#pricing">Plans</a>
+                <a href="#benchmarks">Results</a>
               </li>
               <li>
                 <AppLink to="/app">Workspace</AppLink>
@@ -76,13 +72,13 @@ export function SiteFooter() {
             </ul>
           </div>
           <div>
-            <h4>Developers</h4>
+            <h4>Resources</h4>
             <ul>
               <li>
-                <a href="/api/health">/api/health</a>
+                <a href="/api/health">API status</a>
               </li>
               <li>
-                <a href="/api/error-catalog">/api/error-catalog</a>
+                <a href="/api/error-catalog">Error catalog</a>
               </li>
               <li>
                 <a href="https://github.com/suraman21/Axumatic-RebarCut">Source repository</a>
@@ -90,11 +86,11 @@ export function SiteFooter() {
             </ul>
           </div>
           <div>
-            <h4>Status</h4>
+            <h4>Good to know</h4>
             <ul>
-              <li>Early access build</li>
-              <li>Engine: OR-Tools 9.15</li>
-              <li>Engine probe runs on every health check</li>
+              <li>No account required</li>
+              <li>Private browser workspaces</li>
+              <li>Verify plans before cutting</li>
             </ul>
           </div>
         </div>
