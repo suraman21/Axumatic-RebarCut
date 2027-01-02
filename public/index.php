@@ -7,17 +7,11 @@
 
 declare(strict_types=1);
 
-use App\Auth\AuthException;
-use App\Auth\AuthenticatedUser;
-use App\Auth\Authentication;
-use App\Auth\ClerkJwtVerifier;
-use App\Auth\PdoUserRepository;
 use App\Http\ApiResponse;
 use App\Http\Health;
 use App\Http\Html;
 use App\Http\Json;
 use App\Http\Request;
-use App\Http\RouteMatch;
 use App\Http\Router;
 use App\Http\SchedulesApi;
 use App\Import\PythonBbsReader;
@@ -73,52 +67,6 @@ set_exception_handler(static function (Throwable $e) use ($config, $debug): void
 
 $router = new Router();
 
-// Authentication is composed here, at the edge of the application. The rest
-// of the code depends on TokenVerifier/UserRepository abstractions, so a future
-// PHP identity provider can replace Clerk without changing ownership or data.
-$authenticate = static function () use ($config): AuthenticatedUser {
-    try {
-        $provider = $config->getString('auth.provider', 'clerk');
-        if ($provider !== 'clerk') {
-            throw new AuthException('E1102', 'No authentication provider is configured for this installation.');
-        }
-        $issuer = $config->getString('auth.clerk_issuer');
-        $jwksUrl = $config->getString('auth.clerk_jwks_url');
-        if ($issuer === '' || $jwksUrl === '') {
-            throw new AuthException('E1102', 'Set CLERK_ISSUER or CLERK_DOMAIN before using protected APIs.');
-        }
-        $verifier = new ClerkJwtVerifier(
-            $issuer,
-            $jwksUrl,
-            $config->getString('auth.clerk_audience') !== '' ? $config->getString('auth.clerk_audience') : null,
-            null,
-            $config->getInt('auth.clock_skew_s', 60),
-        );
-        // Lazy: a missing or invalid token must not require a DB connection.
-        $users = static fn () => new PdoUserRepository(Database::pdo($config));
-        $authorization = $_SERVER['HTTP_AUTHORIZATION']
-            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-            ?? null;
-        return (new Authentication($verifier, $users, $provider))->authenticate($authorization);
-    } catch (AuthException $error) {
-        throw $error;
-    } catch (Throwable) {
-        throw new AuthException('E1102', 'Authentication is temporarily unavailable.');
-    }
-};
-
-/** Run a handler only after PHP has verified the request and loaded its user. */
-$protect = static function (callable $handler) use ($authenticate): callable {
-    return static function (array $params) use ($handler, $authenticate): array {
-        try {
-            $user = $authenticate();
-        } catch (AuthException $error) {
-            return ApiResponse::refuse($error->errorCode, $error->detail);
-        }
-        return $handler($user, $params);
-    };
-};
-
 $router->get('/api/health', static function () use ($config): array {
     $snapshot = Health::snapshot(
         $config,
@@ -144,10 +92,6 @@ $router->get('/api/health', static function () use ($config): array {
     return Json::raw($snapshot, $snapshot['status'] === 'ok' ? 200 : 503);
 });
 
-$router->get('/api/auth/me', $protect(static function (AuthenticatedUser $user, array $params): array {
-    return ApiResponse::guard(static fn (): array => ['user' => $user->toArray()]);
-}));
-
 $router->get('/api/error-catalog', static function (): array {
     $catalog = [];
     foreach (\App\Support\ErrorCatalog::codes() as $code) {
@@ -169,7 +113,6 @@ $router->get('/api', static function (): array {
         'endpoints' => [
             '/api/health',
             '/api/error-catalog',
-            '/api/auth/me',
             '/api/uploads',
             '/api/uploads/{id}/preview',
             '/api/optimisations',
@@ -180,7 +123,7 @@ $router->get('/api', static function (): array {
 
 // The workspace API. One closure builds the request-scoped objects; every
 // handler is wrapped by ApiResponse so error codes are decided in one place.
-$schedulesApi = static function (AuthenticatedUser $user) use ($config): SchedulesApi {
+$schedulesApi = static function () use ($config): SchedulesApi {
     $runner = PythonRunner::fromConfig($config);
     $service = new OptimisationService(
         new PythonBbsReader($runner, (float) $config->getInt('python.wall_deadline_s', 60)),
@@ -203,53 +146,52 @@ $schedulesApi = static function (AuthenticatedUser $user) use ($config): Schedul
         RowValidator::fromConfig($config),
         $config->getInt('limits.max_upload_bytes', 10_485_760),
         null,
-        $user->id,
     );
 };
 
-$router->post('/api/uploads', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
+$router->post('/api/uploads', static function (array $params) use ($schedulesApi): array {
     if (!Request::sameOrigin($_SERVER['HTTP_ORIGIN'] ?? null, $_SERVER['HTTP_HOST'] ?? null)) {
         return ApiResponse::refuse('E2008', 'Cross-site upload refused.');
     }
     return ApiResponse::guard(
-        static fn (): array => $schedulesApi($user)->upload($_FILES['file'] ?? null),
+        static fn (): array => $schedulesApi()->upload($_FILES['file'] ?? null),
         201
     );
-}));
+});
 
-$router->get('/api/uploads', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guard(static fn (): array => $schedulesApi($user)->uploads());
-}));
+$router->get('/api/uploads', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static fn (): array => $schedulesApi()->uploads());
+});
 
-$router->post('/api/uploads/{id}/preview', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guard(static function () use ($schedulesApi, $user, $params): array {
+$router->post('/api/uploads/{id}/preview', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi, $params): array {
         $body = Request::jsonBody();
-        return $schedulesApi($user)->preview((string) $params['id'], $body);
+        return $schedulesApi()->preview((string) $params['id'], $body);
     });
-}));
+});
 
-$router->post('/api/optimisations', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guard(static function () use ($schedulesApi, $user): array {
+$router->post('/api/optimisations', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi): array {
         $body = Request::jsonBody();
-        return $schedulesApi($user)->optimise($body);
+        return $schedulesApi()->optimise($body);
     }, 201);
-}));
+});
 
-$router->get('/api/optimisations', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guard(static function () use ($schedulesApi, $user): array {
+$router->get('/api/optimisations', static function () use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi): array {
         $uploadId = $_GET['upload_id'] ?? null;
-        return $schedulesApi($user)->plans(is_string($uploadId) && $uploadId !== '' ? $uploadId : null);
+        return $schedulesApi()->plans(is_string($uploadId) && $uploadId !== '' ? $uploadId : null);
     });
-}));
+});
 
-$router->get('/api/optimisations/{id}', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guard(static fn (): array => $schedulesApi($user)->plan((string) $params['id']));
-}));
+$router->get('/api/optimisations/{id}', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guard(static fn (): array => $schedulesApi()->plan((string) $params['id']));
+});
 
 $publicDir = APP_BASE_PATH . '/public';
-$router->get('/api/optimisations/{id}/export.xlsx', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guardDownload(static function () use ($schedulesApi, $user, $params): array {
-        $plan = $schedulesApi($user)->plan((string) $params['id'])['plan'];
+$router->get('/api/optimisations/{id}/export.xlsx', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
+        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
         return [
             'status' => 200,
             'headers' => [
@@ -260,11 +202,11 @@ $router->get('/api/optimisations/{id}/export.xlsx', $protect(static function (Au
             'body' => CuttingPlanWorkbook::build($plan),
         ];
     });
-}));
+});
 
-$router->get('/api/optimisations/{id}/export.pdf', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guardDownload(static function () use ($schedulesApi, $user, $params): array {
-        $plan = $schedulesApi($user)->plan((string) $params['id'])['plan'];
+$router->get('/api/optimisations/{id}/export.pdf', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
+        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
         return [
             'status' => 200,
             'headers' => [
@@ -275,11 +217,11 @@ $router->get('/api/optimisations/{id}/export.pdf', $protect(static function (Aut
             'body' => CuttingPlanPdf::build($plan),
         ];
     });
-}));
+});
 
-$router->get('/api/optimisations/{id}/export.csv', $protect(static function (AuthenticatedUser $user, array $params) use ($schedulesApi): array {
-    return ApiResponse::guardDownload(static function () use ($schedulesApi, $user, $params): array {
-        $plan = $schedulesApi($user)->plan((string) $params['id'])['plan'];
+$router->get('/api/optimisations/{id}/export.csv', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
+        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
         return [
             'status' => 200,
             'headers' => [
@@ -290,27 +232,12 @@ $router->get('/api/optimisations/{id}/export.csv', $protect(static function (Aut
             'body' => PlanCsv::render($plan),
         ];
     });
-}));
+});
 
 $router->get('/', static fn (): array => Html::spa($publicDir));
 $router->get('/app', static fn (): array => Html::spa($publicDir));
 $router->get('/app/{section}', static fn (): array => Html::spa($publicDir));
-foreach (['/sign-in', '/sign-up', '/account'] as $authPath) {
-    $router->get($authPath, static fn (): array => Html::spa($publicDir));
-    $router->get($authPath . '/{section}', static fn (): array => Html::spa($publicDir));
-}
-
 $match = $router->resolve($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
-
-// Clerk's path-based components can use several nested segments (for example
-// /account/security/password). Serve only those auth namespaces as SPA deep
-// links; an unknown /api path must remain a JSON 404, not HTML.
-if ($match === null && strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
-    $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-    if (is_string($requestPath) && preg_match('#^/(?:sign-in|sign-up|account)(?:/|$)#', $requestPath) === 1) {
-        $match = new RouteMatch(static fn (): array => Html::spa($publicDir));
-    }
-}
 
 if ($match === null) {
     $response = Json::error('E9000', 'Not found.', ['path' => $_SERVER['REQUEST_URI'] ?? '/']);

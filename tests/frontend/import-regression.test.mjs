@@ -20,12 +20,6 @@ after(async () => {
 const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
 const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
 const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
-const {
-  accountDisplayName,
-  accountInitials,
-  accountProfileAppearance,
-  normalizeAccountPath,
-} = await server.ssrLoadModule('/lib/account.ts');
 const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
 const upload = {
@@ -307,8 +301,7 @@ test('manual mapping is a labelled modal rather than a hidden inline panel', () 
   assert.match(html, /Apply mapping/);
 });
 
-test('API calls attach the current Clerk Bearer token without storing it', async () => {
-  const { registerApiTokenProvider } = await server.ssrLoadModule('/lib/apiAuth.ts');
+test('API client sends schedule requests with JSON headers', async () => {
   const { listUploads } = await server.ssrLoadModule('/api/client.ts');
   const originalFetch = globalThis.fetch;
   let request;
@@ -319,43 +312,12 @@ test('API calls attach the current Clerk Bearer token without storing it', async
       headers: { 'content-type': 'application/json' },
     });
   };
-  const unregister = registerApiTokenProvider(async () => 'clerk-session-token');
   try {
     await listUploads();
     assert.equal(request.path, '/api/uploads');
-    assert.equal(request.init.headers.authorization, 'Bearer clerk-session-token');
+    assert.equal(request.init.headers.accept, 'application/json');
+    assert.equal(request.init.headers.authorization, undefined);
   } finally {
-    unregister();
     globalThis.fetch = originalFetch;
   }
-});
-
-test('account summary prefers the Clerk name and uses safe fallbacks', () => {
-  assert.equal(accountDisplayName('  Ada Lovelace  ', 'ada@example.com'), 'Ada Lovelace');
-  assert.equal(accountDisplayName(' ', 'ada@example.com'), 'ada');
-  assert.equal(accountDisplayName(null, null), 'RebarCut user');
-});
-
-test('account avatar initials stay compact and never throw on empty input', () => {
-  assert.equal(accountInitials('Ada Lovelace'), 'AL');
-  assert.equal(accountInitials('ada'), 'A');
-  assert.equal(accountInitials('  '), 'RC');
-});
-
-test('the retired API keys deep link returns to the supported profile route', () => {
-  assert.equal(normalizeAccountPath('/account/api-keys'), '/account');
-  assert.equal(normalizeAccountPath('/account/api-keys/'), '/account');
-  assert.equal(normalizeAccountPath('/account'), '/account');
-  assert.equal(normalizeAccountPath('/account/security'), '/account/security');
-  assert.equal(normalizeAccountPath('/app'), '/app');
-});
-
-test('the Clerk profile appearance constrains every wide container', () => {
-  const elements = accountProfileAppearance.elements;
-  for (const name of ['rootBox', 'cardBox', 'card', 'scrollBox', 'pageScrollBox']) {
-    assert.equal(elements[name].width, '100%', name);
-    assert.equal(elements[name].maxWidth, '100%', name);
-    assert.equal(elements[name].minWidth, 0, name);
-  }
-  assert.equal(elements.formButtonPrimary.whiteSpace, 'normal');
 });

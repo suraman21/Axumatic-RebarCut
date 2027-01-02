@@ -75,8 +75,9 @@ creating it.
 | [0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md) | The bars are drawn, and the grid stays on: the bar layout is a drawing part with one rectangle per cut (127 shapes, white 1.4 px outlines, 8 px left padding, 15 px bars), not a run of filled cells; gridlines on every sheet because a workbook is a spreadsheet before it is a report. Supersedes ADR-0030 in part |
 | [0030](ADR/0030-the-workbook-wears-the-operators-design.md) | The workbook wears the operator's design: one house style read cell by cell from their styled file — four-band header on every sheet, brand tiles and ink header bands, zebra rows inside hairlines, mint KPI tiles, a solid swatch per key line; two typefaces, one palette, no chart parts |
 
-| [0032](ADR/0032-online-flutter-client-before-offline-solving.md) | Online-first Flutter Android API client; no on-device solver or offline cache in the first slice |
-| [0033](ADR/0033-shared-account-profile-and-settings.md) | Clerk remains the profile source of truth; shared web/mobile account surfaces use public SDK entry points |
+| [0032](ADR/0032-online-flutter-client-before-offline-solving.md) | Online-first Flutter Android API client; no on-device solver or offline cache in the first slice. Identity/token portions superseded by 0034 |
+| [0033](ADR/0033-shared-account-profile-and-settings.md) | ~~Shared account profile surfaces~~ (superseded by 0034) |
+| [0034](ADR/0034-remove-account-authentication.md) | Remove account authentication from web, Flutter, PHP and the database; retain the cutting-plan workspace |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

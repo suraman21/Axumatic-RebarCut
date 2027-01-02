@@ -36,8 +36,6 @@ scheduled bar mark it satisfies.
 
 ```mermaid
 erDiagram
-  users ||--o{ uploads : owns
-  users ||--o{ auth_identities : authenticates_with
   uploads ||--o{ sheets : contains
   uploads ||--o{ mapping_versions : has
   mapping_versions ||--o{ bbs_rows : normalises
@@ -55,26 +53,11 @@ erDiagram
 
 ## 3. Tables
 
-### 3.1 `users`
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `BINARY(16)` PK | UUIDv4 |
-| `email` | `VARCHAR(190)` UNIQUE NULL | optional profile email; never used for automatic account linking |
-| `password_hash` | `VARCHAR(255)` NULL | local password accounts only; Clerk-managed users have NULL |
-| `role` | `ENUM('admin','member')` | backend role; defaults to `member` |
-| `created_at`, `updated_at` | `DATETIME` | UTC |
-
-The internal `users.id` UUID is the permanent application identity. Clerk (or a
-future PHP provider) is represented by `auth_identities`, not by this primary
-key. Ownership and permission checks always compare internal UUIDs.
-
-### 3.2 `uploads`
+### 3.1 `uploads`
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BINARY(16)` PK | |
-| `user_id` | `BINARY(16)` FK | |
 | `original_name` | `VARCHAR(255)` | display only, never a path |
 | `stored_path` | `VARCHAR(512)` | under `storage/uploads/`, server-generated |
 | `sha256` | `CHAR(64)` | dedupe + reproducibility |
@@ -84,9 +67,9 @@ key. Ownership and permission checks always compare internal UUIDs.
 | `parse_ms` | `INT UNSIGNED` | observability budget check |
 | `created_at` | `DATETIME` | |
 
-Index: `(user_id, created_at)`, `(sha256)`.
+Index: `(sha256)`.
 
-### 3.3 `sheets`
+### 3.2 `sheets`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -98,7 +81,7 @@ Index: `(user_id, created_at)`, `(sha256)`.
 | `row_count` | `INT UNSIGNED` | data rows |
 | `selected` | `TINYINT(1)` | user may exclude sheets |
 
-### 3.4 `mapping_versions`
+### 3.3 `mapping_versions`
 
 Immutable once written; a correction creates version *n+1*.
 
@@ -109,12 +92,11 @@ Immutable once written; a correction creates version *n+1*.
 | `version` | `INT UNSIGNED` | 1,2,3… unique per upload |
 | `columns` | `JSON` | `{"bar_mark":2,"diameter":3,"length":4,"quantity":5,"grade":null,…}` column indexes per role |
 | `units` | `JSON` | `{"length":"mm","quantity":"count"}` |
-| `created_by` | FK → `users` | |
 | `created_at` | `DATETIME` | |
 
 Unique: `(upload_id, version)`.
 
-### 3.5 `bbs_rows`
+### 3.4 `bbs_rows`
 
 The normalised schedule. Raw values are kept so a mapping error is auditable.
 
@@ -140,7 +122,7 @@ Rule: an invalid row never becomes a `valid` row by coercion. It is either fixed
 in a new mapping version or explicitly `excluded` by the user, and either way
 the report states how many rows were excluded.
 
-### 3.6 `optimisations`
+### 3.5 `optimisations`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -162,7 +144,7 @@ and a user may legitimately re-run identical parameters later. Idempotency is
 applied at the API layer (return the most recent matching success within N
 minutes) rather than by a DB constraint.
 
-### 3.7 `optimisation_groups`
+### 3.6 `optimisation_groups`
 
 One row per (diameter, grade) — mirrors the solver's group output exactly.
 
@@ -186,7 +168,7 @@ is *not* used, because MariaDB would reject legitimate near-miss data; instead
 the API validator and a test enforce I4. (Recorded here so nobody "adds" the
 constraint later and breaks a real case.)
 
-### 3.8 `cutting_patterns`
+### 3.7 `cutting_patterns`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -198,7 +180,7 @@ constraint later and breaks a real case.)
 | `useful_mm`, `remainder_mm` | `INT UNSIGNED` | |
 | `remainder_class` | `ENUM('reusable','scrap')` | |
 
-### 3.9 `bars` and `bar_pieces`
+### 3.8 `bars` and `bar_pieces`
 
 Per-physical-bar records, needed for cut lists and traceability.
 
@@ -223,41 +205,22 @@ Storage note: a 10,000-piece job produces 10,000 `bar_pieces` rows. Acceptable
 in MariaDB; if it becomes a hotspot, patterns can be stored as JSON and pieces
 derived — but `bbs_row_id` linkage must survive, since it is I7.
 
-### 3.10 `account_locks`
+### 3.9 Operational locks (`account_locks`)
 
-Advisory lock, one row per key, no daemon required.
+The legacy table name does not represent an account. Advisory lock, one row per
+upload-scoped key, no daemon required.
 
 | Column | Type | Notes |
 |---|---|---|
-| `lock_key` | `VARCHAR(64)` PK | e.g. `optimise:{user_id}` |
+| `lock_key` | `VARCHAR(64)` PK | e.g. `optimise:{upload_id}` |
 | `owner_token` | `CHAR(36)` | request token |
 | `acquired_at`, `expires_at` | `DATETIME` | TTL 120 s, so a crashed request self-heals |
 
-### 3.11 `settings`
+### 3.10 `settings`
 
-Per-account defaults: kerf, trim, min reusable offcut, stock lengths offered,
+Workspace defaults: kerf, trim, min reusable offcut, stock lengths offered,
 diameter/grade allowlists, report options (weight display, page layout).
 `JSON` value column, keyed by name, versioned by `updated_at`.
-
-### 3.12 `auth_identities`
-
-Provider-specific external references, added by forward-only migration
-`0004_authentication.sql`. The `user_id` foreign key is always the internal
-`users.id` UUID; `external_id` is never used as a project or ownership key.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `BINARY(16)` PK | internal identity-row UUID |
-| `user_id` | `BINARY(16)` FK → `users` | permanent RebarCut user UUID; cascades on user deletion |
-| `provider` | `VARCHAR(32)` ASCII, case-sensitive | e.g. `clerk`; allows a future PHP provider |
-| `external_id` | `VARBINARY(191)` | exact verified provider-subject bytes, such as Clerk `sub`; case-sensitive and index-safe |
-| `created_at` | `DATETIME` | UTC |
-
-Unique keys are `(provider, external_id)` and `(user_id, provider)`. Email is
-not a linking key: a matching email cannot silently attach a Clerk identity to
-an existing local account. The current file-backed schedules store the same
-internal UUID in their record metadata; the MariaDB relationships remain
-`uploads.user_id` and `mapping_versions.created_by`.
 
 ---
 
@@ -265,10 +228,10 @@ internal UUID in their record metadata; the MariaDB relationships remain
 
 | Data | Retention | Mechanism |
 |---|---|---|
-| Original uploads | 12 months, or user deletion | nightly job *inside a web request* is forbidden; a maintenance endpoint run on demand, or hosting Cron — **Cron is not planned for MVP**, so retention is manual until V1 |
+| Original uploads | 12 months, or manual retention | nightly job *inside a web request* is forbidden; a maintenance endpoint run on demand, or hosting Cron — **Cron is not planned for MVP**, so retention is manual until V1 |
 | Job files (`job.json`) | deleted after solve | PHP post-solve |
 | `result.json` | kept while the optimisation row exists | same lifecycle |
-| Optimisations + groups + bars + pieces | indefinite (documents) | user deletion cascades |
+| Optimisations + groups + bars + pieces | indefinite (documents) | retained with their schedule |
 | Logs | 30 days | rotation by size/date |
 
 Quota guard: before storing an upload, check free space; refuse with `E4001`
@@ -286,11 +249,12 @@ under 200 MB free rather than failing mid-write.
   and applies nothing.
 * `php tools/migrate.php --status` is read-only and is part of
   `scripts\test.ps1`, so "the schema is behind" shows up as a failing suite.
-* Shipped: `0001_uploads_and_schedule.sql` (users, uploads, sheets,
-  mapping_versions, bbs_rows), `0002_optimisations.sql` (optimisations,
-  optimisation_groups, cutting_patterns, bars, bar_pieces),
-  `0003_operations.sql` (account_locks, settings),
-  `0004_authentication.sql` (nullable local credentials and auth_identities).
+* Shipped history: `0001_uploads_and_schedule.sql` created the original schema,
+  `0002_optimisations.sql` added plans, `0003_operations.sql` added locks and
+  settings, and `0004_authentication.sql` was superseded by
+  `0005_remove_account_authentication.sql`. The current schema has uploads,
+  sheets, mapping versions, normalised rows and optimisation records without
+  account identity or ownership columns.
 * The DDL is written for **MariaDB 10.4** (your PC) and therefore also runs on
   11.4 (production): no `utf8mb4_0900_*` collations, no 10.6+ functions, no
   `DEFAULT (expr)` tricks, integers only for every mm value.

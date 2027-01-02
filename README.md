@@ -82,9 +82,8 @@ from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/
 
 Then open `http://127.0.0.1:8080/` for the product page and
 `http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`
-reports exactly what is missing instead of failing silently. Web sign-up,
-sign-in, account management and the shared Flutter configuration use one Clerk
-application; set the public keys/issuer in `.env` and apply migration `0004` as
+reports exactly what is missing instead of failing silently. The workspace and
+mobile client use the same API directly; apply the database migrations as
 described in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
 
 The interface is React 18 + TypeScript, built by Vite into `public/assets/`

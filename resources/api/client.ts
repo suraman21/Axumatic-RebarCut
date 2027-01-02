@@ -4,8 +4,6 @@
  * without a base URL or CORS.
  */
 
-import { readApiToken } from '../lib/apiAuth';
-
 export type SolverAvailability = {
   glop?: boolean;
   scip?: boolean;
@@ -111,14 +109,12 @@ export class ApiError extends Error {
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string; details?: { detail?: string }; correlation_id?: string } };
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = await readApiToken();
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
       headers: {
         accept: 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(init?.headers ?? {}),
       },
     });

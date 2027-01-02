@@ -6,14 +6,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('protected requests use a fresh token and decode the data envelope', () async {
-    var tokenCalls = 0;
-    final authorizations = <String?>[];
+  test('requests decode the data envelope', () async {
     final client = ApiClient(
       baseUri: Uri.parse('https://plans.example.test'),
-      tokenProvider: () async => 'fresh-${++tokenCalls}',
       client: MockClient((request) async {
-        authorizations.add(request.headers['authorization']);
+        expect(request.headers['accept'], 'application/json');
+        expect(request.headers['authorization'], isNull);
         return http.Response(
           jsonEncode({
             'data': {
@@ -39,15 +37,12 @@ void main() {
 
     expect(first.single.id, 'plan-1');
     expect(first.single.optimalityLabel, 'PROVEN_OPTIMAL');
-    expect(tokenCalls, 2);
-    expect(authorizations, ['Bearer fresh-1', 'Bearer fresh-2']);
     client.dispose();
   });
 
   test('API error envelopes retain code, detail and correlation id', () async {
     final client = ApiClient(
       baseUri: Uri.parse('https://plans.example.test/api'),
-      tokenProvider: () async => 'token',
       client: MockClient((request) async {
         expect(request.url.path, '/api/optimisations/missing');
         return http.Response(
@@ -81,8 +76,9 @@ void main() {
   test('non-JSON responses become a safe E9000 error', () async {
     final client = ApiClient(
       baseUri: Uri.parse('https://plans.example.test'),
-      tokenProvider: () async => 'token',
-      client: MockClient((request) async => http.Response('<html>bad gateway</html>', 502)),
+      client: MockClient(
+        (request) async => http.Response('<html>bad gateway</html>', 502),
+      ),
     );
 
     try {
@@ -92,27 +88,6 @@ void main() {
       expect(error.code, 'E9000');
       expect(error.statusCode, 502);
       expect(error.toString(), isNot(contains('bad gateway')));
-    }
-    client.dispose();
-  });
-
-  test('a missing session fails closed before making a protected request', () async {
-    var requests = 0;
-    final client = ApiClient(
-      baseUri: Uri.parse('https://plans.example.test'),
-      tokenProvider: () async => null,
-      client: MockClient((request) async {
-        requests += 1;
-        return http.Response('{}', 200);
-      }),
-    );
-
-    try {
-      await client.listPlans();
-      fail('Expected ApiException');
-    } on ApiException catch (error) {
-      expect(error.code, 'E1100');
-      expect(requests, 0);
     }
     client.dispose();
   });

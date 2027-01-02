@@ -33,8 +33,8 @@ These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P1-01 | PHP request layer | Request object, session + CSRF for state-changing calls, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | **done** — `app/Http/{Request,RequestException,ApiResponse}.php`: JSON-only writes, 256 KiB body cap, same-origin check (`E2008`), storage errors → `E4001` + correlation id. Bearer authentication is implemented; cookie-based session/CSRF flows are not used |
-| P1-02 | Core migrations | `0001` users/uploads/sheets/mapping_versions/bbs_rows, `0002` optimisations/groups/patterns/bars/bar_pieces, `0003` locks/settings; `tools/migrate.php` applies them in order, records SHA-256 checksums in `schema_migrations`, refuses an edited applied file, `--status` changes nothing | M | P0-05 | **done** (code + tests; SQL not yet executed against MariaDB) |
+| P1-01 | PHP request layer | Request object, JSON-only writes, route wiring in `public/index.php`, 404/405 handled by the catalog | M | P0-05 | **done** — `app/Http/{Request,RequestException,ApiResponse}.php`: JSON-only writes, 256 KiB body cap, same-origin check (`E2008`), storage errors → `E4001` + correlation id. No session or CSRF flow is used |
+| P1-02 | Core migrations | Forward-only migrations for uploads/sheets/mapping_versions/bbs_rows, optimisations/groups/patterns/bars/bar_pieces and locks/settings; `0005` removes legacy account records; `tools/migrate.php` applies them in order, records SHA-256 checksums in `schema_migrations`, refuses an edited applied file, `--status` changes nothing | M | P0-05 | **done** (code + tests; SQL not yet executed against MariaDB) |
 | P1-03 | Upload endpoint | Rejects bad extension/MIME/oversize with correct codes (E1001–E1004); stores outside web root with sha256; returns upload id + sheet list | M | P1-02 | **done** — `POST /api/uploads` (`SchedulesApi::upload`), `app/Storage/FileStore::createUpload`; 9 tests in `SchedulesApiTest`. Real multipart remains unverified in the sandbox |
 | P1-04 | Workbook reader wrapper | Reads `.xlsx`, `.xlsm`, `.csv` read-only; caps sheets (8), rows (20 000) and columns (40); no external entities by construction (openpyxl never evaluates formulas: `data_only=True`) | M | P1-03 | **done** — `optimizer/bbs.py` (ADR-0009); legacy `.xls` refused with E1001 |
 | P1-05 | Header-row detection | For each sheet, proposes a header row with a score; correct on every fixture, including the customer's title+note+header layout | M | P1-04 | **done** — detects row 3 of `footing-schedule.xlsx`; 18 tests in `tests/test_bbs.py` |
@@ -129,7 +129,7 @@ Nothing here starts until a server exists. All ten probe gates live in
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P6-01 | Online Flutter Android calculation client | `mobile/` uploads, previews/maps, optimises and lists plans through the existing authenticated HTTPS API; `flutter analyze` and `flutter test` pass; one real Android upload → preview → optimisation → history flow is verified; no offline/optimality claim is made | M | P2-03, Clerk setup | **doing** — source, Android shell and contract tests added; Flutter/device verification is blocked by the missing SDK and deployment credentials |
+| P6-01 | Online Flutter Android calculation client | `mobile/` uploads, previews/maps, optimises and lists plans through the existing HTTPS API; `flutter analyze` and `flutter test` pass; one real Android upload → preview → optimisation → history flow is verified; no offline/optimality claim is made | M | P2-03 | **doing** — source, Android shell and contract tests added; Flutter/device verification is blocked by the missing SDK |
 | P6-02 | Offline and low-end-phone calculation | A later ADR defines the bounded solver/optimality contract; offline calculation and memory/runtime are measured on representative low-end devices before this is marked done | L | P6-01, new ADR | todo — deferred by the user's online-first decision |
 
 ---
@@ -150,9 +150,9 @@ Nothing here starts until a server exists. All ten probe gates live in
 |---|---|---|
 | V2-01 | BVBS import | todo |
 | V2-02 | Barcode/label printing per bar | todo |
-| V2-03 | Multi-tenant accounts and quotas | **in progress** — Clerk sign-in, internal UUID identity mapping and per-user schedule/plan isolation are built; quotas and administrative account management remain |
+| V2-03 | Multi-tenant accounts and quotas | removed — the workspace and API no longer use accounts or per-user ownership |
 | V2-04 | Amharic UI and report localisation | todo |
-| V2-05 | Shared web/mobile profile and settings | **doing** — Clerk-backed account summaries and profile entry points are implemented in `resources/pages/Auth.tsx` and `mobile/lib/screens/workspace_page.dart`; live browser/Android verification and SDK security coverage remain pending |
+| V2-05 | Shared web/mobile profile and settings | removed — no profile or account surface is part of the workspace |
 
 ---
 

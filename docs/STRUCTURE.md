@@ -6,7 +6,7 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 ```
 rebar/
 ├── app/                          PHP 8.2 application (PSR-4: App\)
-│   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
+│   ├── Http/                     routing, JSON in/out, rate limits     (Phase 1)
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
 │   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
@@ -43,10 +43,10 @@ rebar/
 │   ├── styles/app.css            design tokens + every component style
 │   └── public/favicon.svg        copied to public/assets/ by Vite
 ├── mobile/                       online-first Flutter Android client (ADR-0032)
-│   ├── pubspec.yaml              pinned Flutter/Clerk dependencies
+│   ├── pubspec.yaml              pinned Flutter dependencies
 │   ├── lib/api/                  HTTPS API client, JSON models, request builder
 │   ├── lib/screens/              upload, mapping, workspace and plan screens
-│   ├── lib/app.dart              shared Clerk gate and configuration screen
+│   ├── lib/app.dart              workspace startup and configuration screen
 │   ├── android/                  Android shell; local keys/properties ignored
 │   └── test/                     API/request/model contract regressions
 ├── optimizer/                    Python optimisation engine (exists, tested)

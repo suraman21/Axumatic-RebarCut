@@ -4,8 +4,6 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 
-typedef TokenProvider = Future<String?> Function();
-
 /// An API error with the stable code supplied by PHP. Network and malformed
 /// response failures use E9000 rather than exposing a stack trace to the UI.
 class ApiException implements Exception {
@@ -34,7 +32,6 @@ class ApiException implements Exception {
 class ApiClient {
   ApiClient({
     required Uri baseUri,
-    required this.tokenProvider,
     http.Client? client,
     this.timeout = const Duration(seconds: 90),
   })  : _client = client ?? http.Client(),
@@ -43,7 +40,6 @@ class ApiClient {
 
   static const int maxUploadBytes = 10 * 1024 * 1024;
 
-  final TokenProvider tokenProvider;
   final Duration timeout;
   final http.Client _client;
   final bool _ownsClient;
@@ -85,26 +81,7 @@ class ApiClient {
     );
   }
 
-  Future<Map<String, String>> _headers() async {
-    final headers = <String, String>{'accept': 'application/json'};
-    final String? token;
-    try {
-      token = await tokenProvider();
-    } catch (_) {
-      throw const ApiException(
-        code: 'E1100',
-        message: 'Your Clerk session could not be refreshed. Sign in again.',
-      );
-    }
-    if (token == null || token.trim().isEmpty) {
-      throw const ApiException(
-        code: 'E1100',
-        message: 'Sign in to use the online workspace.',
-      );
-    }
-    headers['authorization'] = 'Bearer $token';
-    return headers;
-  }
+  Map<String, String> _headers() => <String, String>{'accept': 'application/json'};
 
   Map<String, dynamic> _decode(http.Response response) {
     final Object? decoded;
@@ -176,7 +153,7 @@ class ApiClient {
       method,
       _endpoint(path, queryParameters),
     );
-    request.headers.addAll(await _headers());
+    request.headers.addAll(_headers());
     if (body != null) {
       request.bodyBytes = utf8.encode(jsonEncode(body));
       request.headers['content-type'] = 'application/json';
@@ -200,7 +177,7 @@ class ApiClient {
     }
 
     final request = http.MultipartRequest('POST', _endpoint('uploads'));
-    request.headers.addAll(await _headers());
+    request.headers.addAll(_headers());
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: filename),
     );
