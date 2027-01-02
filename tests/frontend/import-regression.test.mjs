@@ -20,6 +20,7 @@ after(async () => {
 const {
   DEFAULT_PARAMS,
   RunForm,
+  StockComparisonTable,
   normaliseStockLengths,
   optimisationRequest,
   roundUpTo500,
@@ -348,7 +349,7 @@ test('comparison requests are temporary and selecting a length still uses the no
   assert.equal('save_plan' in selected, false);
 });
 
-test('steel length picker leads with a clear comparison action', () => {
+test('multiple steel lengths lead with a clear comparison action and visible basic cutting rules', () => {
   const html = renderToStaticMarkup(React.createElement(RunForm, {
     upload,
     preview: longCutPreview,
@@ -358,12 +359,66 @@ test('steel length picker leads with a clear comparison action', () => {
     onPlan: () => {},
     onCancel: () => {},
   }));
-  assert.match(html, /Which lengths should I compare/);
+  assert.match(html, /Which stock lengths should I compare/);
   assert.match(html, /Custom length/);
   assert.match(html, /One selected length is too short/);
   assert.match(html, /12 625 mm/);
   assert.match(html, /13 000 mm/);
   assert.match(html, /Compare 12 m/);
+  assert.match(html, /Cutting rules/);
+  assert.match(html, /kerf 5 mm/);
+  assert.match(html, /trim 20 mm/);
+  assert.match(html, /offcut 1000 mm/);
+  assert.doesNotMatch(html, /Advanced cutting rules/);
+});
+
+test('one selected steel length creates a plan directly without a comparison screen', () => {
+  const html = renderToStaticMarkup(React.createElement(RunForm, {
+    upload,
+    preview: longCutPreview,
+    engineReady: true,
+    params: { ...DEFAULT_PARAMS, stock: 15000, stockLengths: [15000] },
+    onParamsChange: () => {},
+    onPlan: () => {},
+    onCancel: () => {},
+  }));
+  assert.match(html, /Which stock length should I use/);
+  assert.match(html, /no comparison needed/);
+  assert.match(html, /Create plan with 15 m/);
+  assert.doesNotMatch(html, /Compare 1 length/);
+  assert.doesNotMatch(html, /stock-comparison__table/);
+});
+
+test('stock comparison is a neutral table with equal actions for every length', () => {
+  const plan = (barsNeeded, utilisation, waste, weight) => ({
+    bars_needed: barsNeeded,
+    utilisation_pct: utilisation,
+    waste_pct: waste,
+    stock_weight_kg: weight,
+  });
+  const html = renderToStaticMarkup(React.createElement(StockComparisonTable, {
+    results: [
+      { stock: 12000, status: 'ready', plan: plan(23, 94.6, 1.4, 303) },
+      { stock: 15000, status: 'ready', plan: plan(19, 91.6, 4.0, 316) },
+    ],
+    lengths: [12000, 15000],
+    guidance: { longest: null, requiredMm: 0, recommendedMm: 13000 },
+    busy: false,
+    saving: false,
+    selectedStock: null,
+    onUse: () => {},
+    onAddLength: () => {},
+  }));
+  assert.match(html, /<table/);
+  assert.match(html, /Bars needed/);
+  assert.match(html, /Steel used/);
+  assert.match(html, /Waste/);
+  assert.match(html, /Steel weight/);
+  assert.match(html, /Use 12 m · 23 bars/);
+  assert.match(html, /Use 15 m · 19 bars/);
+  assert.equal((html.match(/class="btn btn--ghost btn--sm"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /btn--primary/);
+  assert.doesNotMatch(html, /Fewest bars/);
 });
 
 test('a blocking import question is presented in a modal', () => {

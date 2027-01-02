@@ -377,6 +377,8 @@ export function Workspace({ path }: { path: string }) {
 
   const current = plan ? 3 : !imported ? 0 : stage === 'check' ? 1 : 2;
   const preview = imported?.preview ?? null;
+  const selectedLengthCount = params.stockLengths?.length ?? 1;
+  const stockActionLabel = selectedLengthCount === 1 ? 'Choose steel length' : 'Compare lengths';
   const readyToPlan = Boolean(preview) && (preview?.summary.importable_rows ?? 0) > 0 && !preview?.summary.open_question;
   const fileLabel = plan?.filename ?? imported?.upload.filename ?? null;
   const stepAvailable = (index: number): boolean => {
@@ -536,20 +538,20 @@ export function Workspace({ path }: { path: string }) {
                     <p className="muted">
                       {qty(imported.preview.summary.pieces)} pieces of{' '}
                       {imported.preview.summary.by_diameter.length} diameters are read and checked.
-                      Compare supplier lengths and choose the one for your cutting list.
+                      Choose the supplier length for your cutting list.
                     </p>
                   </div>
                   <div className="panel steel-summary">
                     <div className="panel__body">
                       <div>
-                        <span className="tag tag--ok">Ready to compare</span>
+                        <span className="tag tag--ok">{selectedLengthCount === 1 ? 'Ready to plan' : 'Ready to compare'}</span>
                         <h2>Choose your steel length</h2>
                         <p className="muted">
-                          {params.stockLengths?.length ?? 1} length{(params.stockLengths?.length ?? 1) === 1 ? '' : 's'} selected · {params.kerf} mm kerf · {params.trim} mm end trim
+                          {selectedLengthCount} length{selectedLengthCount === 1 ? '' : 's'} selected · {params.kerf} mm kerf · {params.trim} mm end trim
                         </p>
                       </div>
                       <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
-                        <IconScissors width={15} height={15} /> Compare lengths
+                        <IconScissors width={15} height={15} /> {stockActionLabel}
                       </button>
                     </div>
                   </div>
@@ -596,7 +598,9 @@ export function Workspace({ path }: { path: string }) {
               {current === 1 && preview
                 ? `${qty(preview.summary.pieces)} pieces ready to plan`
                 : current === 2
-                  ? 'Compare stock lengths, then choose one'
+                  ? selectedLengthCount === 1
+                    ? 'Create one cutting plan'
+                    : 'Compare stock lengths, then choose one'
                   : current === 3
                     ? 'The plan is stored — download it above'
                     : 'Choose the schedule you were given'}
@@ -644,7 +648,7 @@ export function Workspace({ path }: { path: string }) {
               {current === 2 ? (
                 <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
                   <IconScissors width={15} height={15} />
-                  Compare lengths
+                  {stockActionLabel}
                 </button>
               ) : null}
 
