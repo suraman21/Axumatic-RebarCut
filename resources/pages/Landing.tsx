@@ -263,9 +263,10 @@ export function Landing() {
                 <span aria-hidden="true" /> REINFORCEMENT CUTTING, SIMPLIFIED
               </div>
               <h1>
-                From BBS
-                <br />
-                to <span>bar count.</span>
+                <span className="landing-hero__title-line">From BBS</span>
+                <span className="landing-hero__title-line">
+                  to <em>bar count.</em>
+                </span>
               </h1>
               <p className="landing-hero__lede">
                 Turn your Bar Bending Schedule into a cutting plan you can inspect, export and
