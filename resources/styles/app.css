@@ -3697,8 +3697,8 @@ body .site-footer {
 }
 
 /* 24. Reference landing page ----------------------------------------------
-   Green brand system and reference-inspired product storytelling. The visual
-   assets are local reference crops; all navigation and actions remain HTML. */
+   Green brand system and reference-inspired product storytelling. High-resolution
+   recreations sit behind live HTML interface copy; navigation and actions remain HTML. */
 .reference-landing {
   background: #fff;
   color: #17251f;
@@ -3780,14 +3780,16 @@ body .site-footer {
   color: #17251f;
 }
 
-.landing-brand__image {
-  display: block;
-  width: 108px;
-  height: 26px;
+.brand__mark--vector {
+  border-radius: 0;
+  background: transparent;
+  color: #079b57;
+  box-shadow: none;
 }
 
-.landing-brand--inverse .landing-brand__image {
-  filter: brightness(0) invert(1);
+.brand__mark--vector svg {
+  width: 100%;
+  height: 100%;
 }
 
 .landing-brand__mark {
@@ -3806,7 +3808,7 @@ body .site-footer {
   color: #fff;
 }
 
-.landing-brand__wordmark {
+.brand-wordmark {
   display: grid;
   gap: 1px;
   font-size: 0.82rem;
@@ -3815,12 +3817,12 @@ body .site-footer {
   line-height: 0.95;
 }
 
-.landing-brand__wordmark span:last-child {
+.brand-wordmark span:last-child {
   color: #079b57;
 }
 
 .landing-brand--inverse,
-.landing-brand--inverse .landing-brand__wordmark span:last-child {
+.landing-brand--inverse .brand-wordmark span:last-child {
   color: #fff;
 }
 
@@ -4451,7 +4453,7 @@ body .site-footer {
     font-size: 0.65rem;
   }
 
-  .reference-header .landing-brand__wordmark {
+  .reference-header .brand-wordmark {
     font-size: 0.72rem;
   }
 
@@ -4474,5 +4476,296 @@ body .site-footer {
 
   .reference-footer .site-footer__social {
     grid-column: auto;
+  }
+}
+
+/* 25. Crisp product visuals ------------------------------------------------
+   Dashboard copy and metric cards are HTML, not raster text. The rebar images
+   are high-resolution assets with no embedded logos or interface labels. */
+.workspace-preview {
+  position: relative;
+  aspect-ratio: 1142 / 928;
+  isolation: isolate;
+}
+
+.reference-hero__visual .workspace-preview__background {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+
+.workspace-preview__dashboard {
+  position: absolute;
+  z-index: 2;
+  top: 7%;
+  left: 4%;
+  box-sizing: border-box;
+  width: 88%;
+  padding: 14px;
+  border: 1px solid #e3eee7;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 22px 50px -28px rgb(23 37 31 / 25%);
+  transform: rotate(-4deg);
+}
+
+.workspace-preview__topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.workspace-preview__dots {
+  display: flex;
+  gap: 4px;
+}
+
+.workspace-preview__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff8a80;
+}
+
+.workspace-preview__dots i:nth-child(2) {
+  background: #ffd166;
+}
+
+.workspace-preview__dots i:nth-child(3) {
+  background: #079b57;
+}
+
+.workspace-preview__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  color: #17251f;
+}
+
+.workspace-preview__brand .brand-wordmark {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.workspace-preview__export {
+  margin-left: auto;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #079b57;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.workspace-preview__panel {
+  padding: 10px;
+  border: 1px solid #edf2ef;
+  border-radius: 10px;
+  background: #fbfdfc;
+}
+
+.workspace-preview__panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #64716b;
+  font-size: 9px;
+}
+
+.workspace-preview__panel-head strong {
+  color: #17251f;
+  font-size: 10px;
+}
+
+.workspace-preview__panel-head strong span {
+  font-weight: 600;
+}
+
+.workspace-preview__bars {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.workspace-preview__bar-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.workspace-preview__bar-row > span {
+  color: #86968e;
+  font-size: 8px;
+}
+
+.workspace-preview__bar-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #edf5f0;
+}
+
+.workspace-preview__bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #079b57, #22ba6e);
+}
+
+.workspace-preview__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.workspace-preview__stats > div {
+  padding: 9px;
+  border: 1px solid #edf2ef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.workspace-preview__stats span {
+  display: block;
+  color: #86968e;
+  font-size: 7px;
+  letter-spacing: 0.06em;
+}
+
+.workspace-preview__stats strong {
+  display: block;
+  margin-top: 3px;
+  color: #17251f;
+  font-size: 15px;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.workspace-preview__stats small {
+  color: #64716b;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.workspace-preview__export-card {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: 24%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e3eee7;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 34px -22px rgb(23 37 31 / 35%);
+  transform: rotate(4deg);
+}
+
+.workspace-preview__export-card > div {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  color: #17251f;
+}
+
+.workspace-preview__export-card svg {
+  color: #079b57;
+}
+
+.workspace-preview__export-card > div:last-child svg {
+  color: #17251f;
+}
+
+.workspace-preview__export-card span {
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.feature-visual {
+  position: relative;
+  aspect-ratio: 1177 / 912;
+  isolation: isolate;
+}
+
+.reference-features__visual .feature-visual__image {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+}
+
+.feature-visual__metric {
+  position: absolute;
+  z-index: 2;
+  top: 5%;
+  left: 5%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid #e3eee7;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 34px -24px rgb(23 37 31 / 35%);
+  transform: rotate(-5deg);
+}
+
+.feature-visual__metric-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #e7f8ed;
+  color: #079b57;
+}
+
+.feature-visual__metric strong {
+  display: block;
+  color: #17251f;
+  font-size: 1.25rem;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.feature-visual__metric div > span {
+  display: block;
+  margin-top: 4px;
+  color: #64716b;
+  font-size: 0.65rem;
+}
+
+.feature-visual__metric b {
+  margin-left: 4px;
+  color: #079b57;
+}
+
+@media (max-width: 700px) {
+  .workspace-preview__dashboard {
+    width: 92%;
+  }
+
+  .workspace-preview__export-card {
+    right: 0;
   }
 }

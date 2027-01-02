@@ -163,3 +163,11 @@ export const IconPlay = (p: IconProps) => (
     <path d="m9 6 9 6-9 6V6Z" fill="currentColor" stroke="none" />
   </Base>
 );
+
+export const IconPrint = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M7 8V3.5h10V8M7 17H4.5A1.5 1.5 0 0 1 3 15.5v-6A1.5 1.5 0 0 1 4.5 8h15A1.5 1.5 0 0 1 21 9.5v6a1.5 1.5 0 0 1-1.5 1.5H17" />
+    <path d="M7 14h10v6.5H7z" />
+    <path d="M17.5 11h.01" />
+  </Base>
+);
