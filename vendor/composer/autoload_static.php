@@ -790,6 +790,7 @@ class ComposerStaticInit97f192be6b8966888282d76754134406
         'App\\Support\\Laravel13Requirements' => __DIR__ . '/../..' . '/app/Support/Laravel13Requirements.php',
         'App\\Support\\MigrationSet' => __DIR__ . '/../..' . '/app/Support/MigrationSet.php',
         'App\\Support\\SqlSplitter' => __DIR__ . '/../..' . '/app/Support/SqlSplitter.php',
+        'App\\Support\\TargetRequirements' => __DIR__ . '/../..' . '/app/Support/TargetRequirements.php',
         'App\\Support\\Text' => __DIR__ . '/../..' . '/app/Support/Text.php',
         'Attribute' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/Attribute.php',
         'BaconQrCode\\Common\\BitArray' => __DIR__ . '/..' . '/bacon/bacon-qr-code/src/Common/BitArray.php',
