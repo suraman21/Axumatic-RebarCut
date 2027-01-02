@@ -82,9 +82,7 @@ from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/
 
 Then open `http://127.0.0.1:8080/` for the product page and
 `http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`
-reports exactly what is missing instead of failing silently. The workspace and
-mobile client use the same API directly; apply the database migrations as
-described in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
+reports exactly what is missing instead of failing silently.
 
 The interface is React 18 + TypeScript, built by Vite into `public/assets/`
 (generated, never committed). PHP serves the same bundle for `/` and `/app/*`, so
@@ -96,7 +94,7 @@ npm run build          # public/assets/, hashed filenames
 npm run dev            # Vite on :5173, proxies /api to PHP on :8080
 ```
 
-Requirements: PHP 8.2+ with mbstring, zip, dom, gd, fileinfo, pdo_mysql, openssl, curl ·
+Requirements: PHP 8.2+ with mbstring, zip, dom, gd, fileinfo, pdo_mysql ·
 Python 3.12 (3.11–3.13) · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
 MySQL 8 · Composer 2.7+. No Docker.
 

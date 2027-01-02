@@ -37,8 +37,8 @@ return [
     },
 
     'html form posts are refused, not parsed' => static function (): void {
-        // JSON content-type and same-origin checks keep cross-site HTML forms
-        // away from upload/optimise endpoints without a session.
+        // This is what makes an upload/optimise endpoint safe from a cross-site
+        // <form> until sessions and CSRF tokens land.
         foreach (['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain', ''] as $type) {
             $thrown = Assert::throws(static fn () => Request::jsonBody($type, body_stream('{"a":1}')));
             Assert::same('E2008', $thrown->errorCode, 'type: ' . $type);

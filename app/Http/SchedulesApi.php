@@ -185,11 +185,7 @@ final class SchedulesApi
         // exists instead of solving again. Two clicks, or a browser retry after
         // a slow response, must not cost another engine run.
         $requestKey = self::requestKey((string) $record['id'], $options);
-        $existing = $this->store->findPlanByRequest(
-            (string) $record['id'],
-            $requestKey,
-            600,
-        );
+        $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
         if ($existing !== null) {
             return ['plan' => self::planView($existing, true), 'reused' => true];
         }
@@ -279,7 +275,7 @@ final class SchedulesApi
         // wonder which copy the quotes came from. The copies are counted, not
         // hidden, and every id stays reachable.
         $groups = [];
-        foreach ($this->store->listUploads(50) as $record) {
+        foreach ($this->store->listUploads() as $record) {
             $content = (string) ($record['sha256'] ?? '');
             $key = $content !== '' ? 'sha:' . $content : 'id:' . (string) ($record['id'] ?? '');
             if (!isset($groups[$key])) {
@@ -295,12 +291,10 @@ final class SchedulesApi
             // just the copy that happens to be first in the list.
             $bars = null;
             foreach ($group['ids'] as $id) {
-                $plans = $this->store->listPlans($id, 200);
-                foreach ($plans as $plan) {
-                    if (isset($plan['summary']['bars_needed'])) {
-                        $bars = (int) $plan['summary']['bars_needed'];
-                        break 2;
-                    }
+                $plans = $this->store->listPlans($id, 1);
+                if (isset($plans[0]['summary']['bars_needed'])) {
+                    $bars = (int) $plans[0]['summary']['bars_needed'];
+                    break;
                 }
             }
             $uploads[] = self::uploadView($group['record']) + [
@@ -315,13 +309,8 @@ final class SchedulesApi
     /** @return array<string,mixed> */
     public function plans(?string $uploadId = null): array
     {
-        if ($uploadId !== null) {
-            // A filtered history is still a resource lookup: do not let a
-            // caller use it to distinguish another user's upload id.
-            $this->requireUpload($uploadId);
-        }
         $plans = [];
-        foreach ($this->store->listPlans($uploadId, 50) as $record) {
+        foreach ($this->store->listPlans($uploadId) as $record) {
             $plans[] = self::planView($record, false);
         }
         return ['plans' => $plans];

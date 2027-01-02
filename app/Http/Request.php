@@ -9,8 +9,8 @@ namespace App\Http;
  *
  * Only JSON bodies are accepted on the write endpoints. That is not pedantry:
  * requiring `application/json` means a cross-site HTML form cannot trigger an
- * optimisation (it would send urlencoded data). The content-type and same-origin
- * checks protect writes without a session.
+ * optimisation (it would send urlencoded data), so the endpoints stay safe until
+ * sessions and CSRF tokens land with accounts.
  */
 final class Request
 {

@@ -9,9 +9,6 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   root: 'resources',
-  // Read the repository .env for Vite values. Vite exposes only VITE_-prefixed
-  // values to browser code; database secrets stay server-side.
-  envDir: '..',
   base: '/assets/',
   plugins: [react()],
   build: {
@@ -30,8 +27,6 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // Arena exposes the Vite server through an e2b preview hostname.
-    allowedHosts: ['.e2b.app'],
     proxy: {
       // Dev server: relative /api calls reach the PHP app on 8080, so the
       // browser never needs CORS or a hard-coded host.

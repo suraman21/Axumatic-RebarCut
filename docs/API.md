@@ -2,9 +2,8 @@
 
 Three contracts live here:
 
-1. **Browser ↔ PHP** — JSON over HTTPS. JSON writes are same-origin and use
-   `content-type: application/json`; workbook upload uses `multipart/form-data`.
-   The API serves the shared web and mobile workspace directly.
+1. **Browser ↔ PHP** — JSON over HTTPS. Writes are same-origin and
+   `content-type: application/json`; accounts and sessions are not built yet.
 2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
    normalised rows (§6). Implemented and tested against the customer's own file.
 3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
@@ -18,11 +17,12 @@ Three contracts live here:
 |---|---|
 | Base path | `/api` |
 | Media type | `application/json; charset=utf-8` (uploads: `multipart/form-data`) |
-| IDs | File-store upload/plan ids are 32 hex characters. They are opaque to the client. |
+| IDs | 32 hex characters (file store `storage/`, plan ids), opaque to the client |
 | Timestamps | ISO-8601 UTC, `2026-12-28T09:15:00Z` |
 | Lengths | integers, millimetres, field names end in `_mm` |
 | Counts | integers, field names are plural (`bars`, `pieces`) |
 | Percentages | numbers with 2 decimals (`98.48`) |
+| Auth | none yet: single operator, local install. Writes are refused cross-origin (`E2008`) until accounts ship |
 | Error shape | `{"error":{"code":"E2003","message":"…","details":{…},"correlation_id":"…"}}` |
 | Success shape | `{"data":…}` always, success or not; failures are `{"error":…}` |
 | Versioning | additive changes only; breaking changes require `/api/v2` |
@@ -55,7 +55,7 @@ never contains paths or stack traces.
 | `GET` | `/api/optimisations/{id}/export.xlsx` | Excel workbook: summary, bar-by-bar plan with a drawn bar, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | A4 cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
-| `GET`/`PUT` | `/api/settings` | workspace defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
 | `GET` | `/api/error-catalog` | every error code with its user-facing message | built |
 
@@ -78,13 +78,6 @@ Errors used on this path:
 | `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
 | `E4001` | 507 | the workspace could not be written; the envelope carries a `correlation_id` |
 | `E2008` | 400 | malformed request: bad JSON, wrong type, out-of-range parameter |
-
-### 2.0 API access
-
-The web and Flutter clients call the upload, preview, optimisation and history
-routes directly. `/api/health` and `/api/error-catalog` are also available.
-Requests use the JSON and multipart contracts below; no client session or token
-configuration is required. The PHP/Python engine remains the calculation path.
 
 ### 2.1 `POST /api/uploads`
 
@@ -885,7 +878,7 @@ stored results are never re-read through new code.
 
 | Endpoint | When | Why it is listed now |
 |---|---|---|
-| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not workspace-specific |
+| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per account |
 | `POST /api/optimisations/{id}/compare` | V1 | stock-length comparison |
 | `DELETE /api/uploads/{id}` | MVP polish | storage hygiene |
 | `POST /api/offcuts` (inventory) | V2 | offcut reuse across jobs |
