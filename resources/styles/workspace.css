@@ -637,11 +637,29 @@
   backdrop-filter: none;
 }
 
-.workspace .modal .run-form .panel__head {
-  padding: 0 0 16px;
+.workspace .run-form__intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
 }
 
-.workspace .modal .run-form .panel__body {
+.workspace .run-form__intro > div {
+  display: grid;
+  gap: 6px;
+}
+
+.workspace .run-form__intro strong {
+  font-size: 0.9rem;
+  letter-spacing: -0.02em;
+}
+
+.workspace .run-form__intro p {
+  margin: 0;
+}
+
+.workspace .run-form__body {
   padding: 0;
 }
 
@@ -653,6 +671,9 @@
 }
 
 .workspace .stock-length-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 9px 14px;
   border: 1px solid var(--workspace-line);
   border-radius: 10px;
@@ -760,6 +781,52 @@
 
 .workspace .stock-guide .btn {
   margin-top: 10px;
+}
+
+.workspace .stock-custom {
+  margin-top: 12px;
+}
+
+.workspace .stock-custom summary,
+.workspace .advanced-rules summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.workspace .advanced-rules {
+  margin-top: 18px;
+}
+
+.workspace .advanced-rules summary span {
+  color: var(--workspace-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.workspace .advanced-rules .field-row {
+  margin-top: 16px;
+}
+
+.workspace .stock-option__badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.workspace .stock-comparison__hint {
+  margin-top: 12px;
+  color: var(--workspace-muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.workspace .stock-comparison__hint strong {
+  color: var(--workspace-ink);
 }
 
 .workspace .stock-comparison {
@@ -1058,9 +1125,14 @@
   }
 
   .workspace .steel-summary .panel__body,
-  .workspace .stock-comparison__head {
+  .workspace .stock-comparison__head,
+  .workspace .run-form__intro {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .workspace .stock-option__head {
+    flex-wrap: wrap;
   }
 
   .workspace .stock-comparison__grid {

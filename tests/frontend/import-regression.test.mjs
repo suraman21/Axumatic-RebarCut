@@ -348,7 +348,7 @@ test('comparison requests are temporary and selecting a length still uses the no
   assert.equal('save_plan' in selected, false);
 });
 
-test('cutting parameters open with a guided multi-length comparison', () => {
+test('steel length picker leads with a clear comparison action', () => {
   const html = renderToStaticMarkup(React.createElement(RunForm, {
     upload,
     preview: longCutPreview,
@@ -358,13 +358,12 @@ test('cutting parameters open with a guided multi-length comparison', () => {
     onPlan: () => {},
     onCancel: () => {},
   }));
-  assert.match(html, /Cutting parameters/);
-  assert.match(html, /Stock lengths to compare/);
+  assert.match(html, /Which lengths should I compare/);
   assert.match(html, /Custom length/);
-  assert.match(html, /Stock-length guide/);
+  assert.match(html, /One selected length is too short/);
   assert.match(html, /12 625 mm/);
   assert.match(html, /13 000 mm/);
-  assert.match(html, /Compare stock lengths/);
+  assert.match(html, /Compare 12 m/);
 });
 
 test('a blocking import question is presented in a modal', () => {

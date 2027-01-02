@@ -403,6 +403,7 @@ export function Workspace({ path }: { path: string }) {
     if (index >= 1 && imported) {
       setPlan(null);
       setStage(index === 2 ? 'run' : 'check');
+      if (index === 2) setParametersOpen(true);
       window.scrollTo({ top: 0 });
     }
   };
@@ -542,18 +543,18 @@ export function Workspace({ path }: { path: string }) {
                     <div className="panel__body">
                       <div>
                         <span className="tag tag--ok">Ready to compare</span>
-                        <h2>Cutting parameters</h2>
+                        <h2>Choose your steel length</h2>
                         <p className="muted">
-                          {params.stockLengths?.length ?? 1} stock length{params.stockLengths?.length === 1 ? '' : 's'} selected · {params.kerf} mm kerf · {params.trim} mm end trim
+                          {params.stockLengths?.length ?? 1} length{(params.stockLengths?.length ?? 1) === 1 ? '' : 's'} selected · {params.kerf} mm kerf · {params.trim} mm end trim
                         </p>
                       </div>
                       <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
-                        <IconScissors width={15} height={15} /> Cutting parameters
+                        <IconScissors width={15} height={15} /> Compare lengths
                       </button>
                     </div>
                   </div>
                   {parametersOpen ? (
-                    <Modal title="Cutting parameters" onClose={() => {
+                    <Modal title="Choose your steel length" onClose={() => {
                       if (!parametersBusy) setParametersOpen(false);
                     }}>
                       <RunForm
@@ -595,7 +596,7 @@ export function Workspace({ path }: { path: string }) {
               {current === 1 && preview
                 ? `${qty(preview.summary.pieces)} pieces ready to plan`
                 : current === 2
-                  ? 'Open cutting parameters to compare stock lengths'
+                  ? 'Compare stock lengths, then choose one'
                   : current === 3
                     ? 'The plan is stored — download it above'
                     : 'Choose the schedule you were given'}
@@ -631,16 +632,19 @@ export function Workspace({ path }: { path: string }) {
                   className="btn btn--primary"
                   disabled={!readyToPlan}
                   title={readyToPlan ? undefined : 'Answer the question above first'}
-                  onClick={() => setStage('run')}
+                  onClick={() => {
+                    setStage('run');
+                    setParametersOpen(true);
+                  }}
                 >
-                  Continue to the steel
+                  Choose steel length
                 </button>
               ) : null}
 
               {current === 2 ? (
                 <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
                   <IconScissors width={15} height={15} />
-                  Cutting parameters
+                  Compare lengths
                 </button>
               ) : null}
 
