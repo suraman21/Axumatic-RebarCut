@@ -291,6 +291,17 @@ supersedes the earlier account-required React/Flutter flows.
 - Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. Native PHP 8.3 Actions run `53249176702` also passed, with only the expected `TargetRequirements` classmap entries generated in `4e7543c`. The WASM result is not hosted target evidence.
 - Next: rerun `php tools/target_check.php` on the user-provisioned target; remaining P7-03–P7-06 integration evidence stays pending.
 
+### 2026-12-28 — agent — upgrade runbook and host-gate handoff
+- Did: expanded the upgrade runbook to cover backups, `composer outdated`, audit and lockfile review, staging tests, migrations, cache/configuration review, rollback, and documentation updates; documented saving the requested `php tools/laravel13_check.php` output and separate Apache/vendor/email/`proc_open` evidence.
+- Verified: `git diff --check`, `python3 tools/check_docs.py` (63 files, 0 problems), and `python3 tools/check_frontend.py` (0 problems) passed for the documentation update.
+- Blocked: no raw staging/cPanel probe output has been committed or provided in this session. The requested Laravel `^13.0` constraint review and Composer resolution/lock regeneration remain host-gated; existing lock/vendor files were not changed.
+- Next: run `php tools/laravel13_check.php` on staging/cPanel, save the raw JSON under `docs/hosting-evidence/`, and provide the additional host-gate evidence for review before the dependency update.
+
+### 2026-12-28 — agent — version-neutral target configuration
+- Did: kept `config/laravel.php` as the source for framework/version, PHP floor and extensions; moved evaluation to `TargetRequirements` and added canonical `tools/target_check.php`, with Laravel 13 compatibility wrappers.
+- Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. Native PHP 8.3 Actions run `53249176702` also passed, with only the expected `TargetRequirements` classmap entries generated in `4e7543c`. The WASM result is not hosted target evidence.
+- Next: rerun `php tools/target_check.php` on the user-provisioned target; remaining P7-03–P7-06 integration evidence stays pending.
+
 ### 2026-12-28 — agent — user target evidence and PDO probe correction
 - Did: recorded the user-reported PHP 8.3.16 runtime, backup prefixes, `0005` migration result (5 applied/0 pending), Laravel 13.50.0 boot/route list, 9 routes with no Fortify/Passport routes, and HTTP-kernel `/up` and `/api/health` 200 responses.
 - Did at that checkpoint: recorded the live legacy `/api/health` 200 response and the expected live `/up` 404 while the old `public/index.php` was active; superseded by the approved-cutover entry above.

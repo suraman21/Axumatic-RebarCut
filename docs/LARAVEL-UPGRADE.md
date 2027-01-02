@@ -82,8 +82,9 @@ The host gate passes only when all of these are confirmed on that target:
   `/up` result is required and must not be inferred from the old checkpoint.
 - **Email (legacy compatibility only):** current anonymous guests do not need
   email. If an operator retains legacy account recovery, test delivery to a
-  staging mailbox; log mail or a queued message is not delivery evidence. Do not
-  enable Fortify/OTP flows merely to perform this check.
+  staging mailbox when email is part of the gate; log mail or a queued message
+  is not delivery evidence. Do not enable Fortify/OTP flows merely to perform
+  this check.
 - **`proc_open`:** the hosting probe proves that the same web-facing PHP SAPI can
   start the on-demand child process. A CLI-only `proc_open` pass is insufficient.
 
