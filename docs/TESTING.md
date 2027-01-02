@@ -24,7 +24,7 @@ prints its own output and exit status.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests/php/run.php` | 317 tests / 2 432 assertions in PHP-WASM 8.3.38 | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests/php/run.php` | 322 tests / 2,454 assertions in native PHP 8.3.16 (latest local run); prior PHP-WASM evidence is recorded in `STATUS.md` | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests/php/smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run typecheck`, `npm run test:frontend`, `npm run build` | typecheck + 16 frontend tests + 1 bundle | a TypeScript error, frontend regression, or broken import in `resources/` |
 | Front-end consistency | `python3 tools/check_frontend.py` | 268 selectors / 38 tokens / 235 classes used | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
@@ -32,7 +32,7 @@ prints its own output and exit status.
 | Engine probe | `python3 optimizer/health_probe.py` (or the target venv) | 1 JSON line | OR-Tools or a solver is missing from the environment |
 | Migrations | `php tools/migrate.php --status` | 5 migration files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
-| Docs | `python3 tools/check_docs.py` | 62 files | a broken link/heading/claim-tag slipped in |
+| Docs | `python3 tools/check_docs.py` | 63 files | a broken link/heading/claim-tag slipped in |
 | Schedule at scale | `python3 tools/benchmark_parse.py --sizes 500,2000,5000,10000` | 8 runs (csv + xlsx) | the reader slowed down unexpectedly, or the generated schedule no longer matches the customer layout |
 | Import pipeline (real) | `php tools/pipeline.php --file tests/fixtures/bbs/footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on the available target — run it there and record the output |
 | Workbook, independent reader | `python3 tools\export_check.py --stock 12m` (also `6m`) | 4 sheets / 23 bars / 127 drawn shapes | Excel's own format is no longer what openpyxl reads: a broken part, a lost banner, an autofilter creeping back in, gridlines switched off, or a bar whose drawing went empty (the shape count is read out of `xl/drawings/drawing1.xml` because openpyxl cannot see shapes) |

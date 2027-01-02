@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun the corrected probe, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2027-01-02 · **Mode:** local native PHP 8.3.16 + MariaDB 10.4.28 validation; current deployment target remains a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** staging URL and approved test mailbox are not available; external email, staging and VPS checks remain blocked, and P7-07 is not started. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -18,9 +18,10 @@ hosting is an optional later target (ADR-0039).
 User direction on 2026-12-28: the user will provision the testing environment
 and may select PHP 8.3, 8.4, or 8.5. The agent retains the repository code,
 Composer-generated stable package lock, and checks available in the sandbox.
-The user-provided results are recorded below; the corrected probe and remaining
-integration evidence still need target validation. This direction does not change
-the VPS target or enable later authentication flows.
+Historical user-provided target results are recorded below. Local native runtime,
+database, and Laravel checks were independently rerun on 2027-01-02 and are
+recorded separately. No staging target or real mail transport is available; this
+does not change the VPS target or enable later authentication flows.
 
 ### User-provided target evidence — 2026-12-28
 
@@ -45,9 +46,30 @@ those target commands. No credentials were included.
   controller is still serving HTTP and the Laravel scaffold is inactive; this is
   expected, not a failed Laravel `/up` check.
 
+### Local verification — 2027-01-02
+
+- **Probe and PHP suite:** PHP 8.3.16 `tools/laravel13_check.php` passed all
+  three gates; `tests/php/run.php` passed **322 tests / 2,454 assertions**.
+  The shell's default PHP is 8.2.4, so the PHP 8.3.16 executable was invoked
+  explicitly.
+- **Database and Laravel:** local MariaDB 10.4.28 migration status is **5
+  applied / 0 pending**. Artisan `about` and `route:list` passed; Laravel
+  kernel `/up` and `/api/health` returned 200. The active legacy front
+  controller's `/api/health` returned HTTP 200 with database and optimizer
+  healthy; live `/up` remains 404 until router cutover.
+- **Binary UUIDs:** **14 transaction-scoped integration checks passed** across
+  User, provider, Passport Client, Token, AuthCode, and DeviceCode models;
+  test rows were rolled back.
+- **Email and deployment:** local log-only mail smoke passed without external
+  delivery. The user confirmed no staging URL, approved test mailbox, or
+  provisioned SMTP secrets; account/OTP flows are not implemented. No staging,
+  external email, or VPS claim is made.
+- **Backups:** local pre-migration database and storage backups are in
+  `storage/backups/`; no credentials are recorded in this document.
+
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **local pass; staging pending**: native PHP probe, Composer platform checks, MariaDB and Laravel foundation verified locally | Repeat the probe and application checks on the selected staging/VPS runtime |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -92,13 +114,15 @@ prove the selected VPS.
 | Pattern-based solver and Python CLI | `optimizer/`; correctness, accounting and optimality tests |
 | PHP application core | `app/`, `public/index.php`, `bootstrap/autoload.php`; legacy dispatch remains active |
 | **PHP logic suite** | **317 tests / 2,432 assertions / 0 failures**, PHP-WASM 8.3.38 |
+| **Native PHP logic suite** | **322 tests / 2,454 assertions / 0 failures**, PHP 8.3.16 |
 | **PHP syntax** | **128 PHP files / 0 parse failures**, PHP-Parser |
 | **Python suite** | **118 tests passed** with pinned OR-Tools 9.15.6755 and openpyxl wheels; GLOP/SCIP/CBC available |
 | **Frontend** | Typecheck passed, **16/16** frontend tests passed, production Vite build passed |
 | Frontend consistency | `tools/check_frontend.py`: 0 problems |
 | Documentation checks | `tools/check_docs.py`: 0 problems |
-| Laravel foundation scaffold | Bootstrap/configuration/headless routes/storage placeholders and auth model/provider scaffold; user reports artisan boot/route list and HTTP-kernel health checks passed; legacy live `/up` remains 404 by design |
-| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; user reports migration applied with 5 applied/0 pending; binary-UUID integration remains to be checked |
+| Laravel foundation | PHP 8.3.16 Artisan `about` and `route:list` passed; kernel `/up` and `/api/health` returned 200; auth routes remain disabled |
+| Additive schema compatibility | Local MariaDB 10.4.28 applied migration `0005`; status is 5 applied / 0 pending; 14 transactional binary-UUID integration checks passed and rolled back |
+| Local mail transport | Log-only mail smoke passed; it did not send externally |
 
 ---
 
@@ -109,19 +133,21 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 
 | Area | Verified? | How | Notes |
 |---|---|---|---|
-| PHP logic | **Yes** | `tests/php/run.php` in PHP-WASM 8.3.38 | **317 tests / 2,432 assertions / 0 failures** |
+| PHP logic | **Yes** | `tests/php/run.php` in PHP-WASM 8.3.38 and native PHP 8.3.16 | WASM: **317 / 2,432**; native: **322 / 2,454**; zero failures |
 | PHP syntax | **Yes** | PHP-Parser over the repository | **128 files / 0 failures** |
 | Native targeted compatibility tests | **Yes** | Dependency-free tests via the minimal native PHP 8.4.5 CLI | **13 tests / 47 assertions / 0 failures**; changed-file native lint passed |
 | Laravel 13 Eloquent query bindings | **Yes, source-level harness** | Downloaded Laravel 13 model/builder source with a non-executing connection | Scalar and multi-key `find`/`findMany`, negated keys, and a Passport-compatible trait probe passed; no database execution or full package boot |
-| Native PHP probe | **Executed, not a full pass** | Minimal native PHP 8.4.5 CLI binary | Reported missing `ctype`, `curl`, `fileinfo`, `filter`, `gd`, `openssl`, `pdo`, `pdo_mysql`, `session`, `zip`; this is not full Laravel validation |
+| Native PHP target probe | **Yes (local runtime)** | `php tools/laravel13_check.php`, PHP 8.3.16 | All three gates pass: PHP floor, required extensions, writable storage |
+| Laravel / MariaDB binary-UUID integration | **Yes (local database)** | Transactional integration across User, provider, Passport Client, Token, AuthCode, and DeviceCode models | **14 checks passed**; verified BINARY(16) storage, canonical lookups/serialization, string token/client IDs, and rollback |
 | Python solver/reader/health tests | **Yes** | Temporary CPython 3.11 environment with pinned wheels | **118 tests passed**; OR-Tools 9.15.6755 and GLOP/SCIP/CBC available |
 | Frontend | **Yes** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **16/16 tests**, production bundle succeeded |
 | Documentation and frontend consistency | **Yes** | `tools/check_docs.py`, `tools/check_frontend.py` | 0 problems in each |
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
-| Migration SQL executed against MariaDB | **User-reported** | User reports `tools/migrate.php` applied `0005`; final status 5 applied, 0 pending | Backup prefixes `1382D18DB37A…` and `FF27FDF72BA6…`; agent has not independently rerun the migration |
-| Database access (PDO) | **User-reported** | User reports Laravel boot and successful database connection; Composer platform check confirms `ext-pdo` | Initial probe's missing `pdo` appears to be a casing issue; corrected probe rerun pending |
-| Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53228004843` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, `53177912286`, and `53228004843` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
-| Native Laravel boot and route list | **User-reported** | User reports `artisan --version`, `about`, and `route:list` succeeded on PHP 8.3.16, Laravel 13.50.0, with 9 routes and no Fortify/Passport routes | HTTP-kernel `/up` and `/api/health` returned 200; live legacy `/up` 404 is expected |
+| Migration SQL executed against MariaDB | **Yes (local MariaDB 10.4.28)** | Backed up first; `tools/migrate.php` applied `0005`; final status 5 applied / 0 pending | Selected staging/VPS database remains untested |
+| Database access (PDO) | **Yes (local)** | Live Laravel `/api/health` returned HTTP 200 with database and optimizer healthy | No staging connection tested |
+| Composer / lockfile and vendor | **Yes, Actions and local platform check** | `composer validate --strict` and `composer check-platform-reqs` passed under PHP 8.3.16 | `composer install` found nothing to install but stalled during optimized autoload generation; committed vendor tree was retained |
+| Native Laravel boot and route list | **Yes (local)** | Artisan `about` and `route:list`; Laravel HTTP kernel `/up` and `/api/health` both returned 200 | Legacy front controller remains active: live HTTP `/api/health` is 200, but live `/up` is 404 until route cutover; no auth routes registered |
+| Email and staging | **Partial (local only)** | `MAIL_MAILER=log`; log-only send smoke passed; no staging URL or SMTP transport is configured | No external delivery, OTP flow, or staging/VPS test; email account flows are not implemented yet |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | User-provided target results do not prove the selected VPS or its web SAPI; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
 
@@ -135,10 +161,10 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user reports PHP 8.3.16 and successful database connection; corrected case-insensitive probe is committed as `04d8040`, target rerun pending |
-| P7-04 | Install and lock Laravel dependencies | **doing** — Actions passed through run `53228004843`; user reports Composer platform and Laravel boot success; retain rollback |
-| P7-05 | Validate the Laravel foundation in staging | **doing** — user-reported artisan/about/route:list and HTTP-kernel health checks succeeded; email and remaining staging checks remain; legacy front controller stays active |
-| P7-06 | Validate additive schema and binary-UUID integration | **doing** — user reports migration 5 applied/0 pending; binary-UUID integration and corrected probe rerun remain |
+| P7-03 | Prove an available PHP 8.3+ runtime and Composer | **done locally** — PHP 8.3.16 target probe and Composer platform checks pass; repeat on staging |
+| P7-04 | Install and lock Laravel dependencies | **doing** — committed lock/vendor passes validation; local install stalled at optimized autoload; staging verification remains |
+| P7-05 | Validate the Laravel foundation in staging | staging target required; local Laravel boot/routes/API health pass; legacy front controller stays active |
+| P7-06 | Validate additive schema and binary-UUID integration | **local DB pass** — backup, `0005`, and 14 transactional checks pass; staging DB remains unverified |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
 | P7-07/P7-08 | Fortify account flows and Passport mobile authentication | **not started — later than Step 1** |
 | P7-09/P7-10 | React sessions and Flutter Passport migration | later |
@@ -150,7 +176,7 @@ has actually run and its output is recorded here.
 
 | Item | Blocked by | Owner |
 |---|---|---|
-| Corrected target probe rerun and remaining binary-UUID/integration evidence | Probe casing fix is committed; target rerun and integration results are pending | user-provisioned target; agent records results |
+| Staging runtime, mail delivery, and web-SAPI checks | No staging URL, SMTP transport, or approved test mailbox is configured; account/OTP flows are not implemented | user-provisioned staging target; do not paste secrets in chat |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
 
@@ -211,6 +237,13 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2027-01-02 — agent — native runtime and database integration checks
+- Did: reran the case-insensitive Laravel 13 target probe with PHP 8.3.16 and updated the evidence after local migration, Laravel, health, and binary-UUID validation.
+- Verified: target probe passed all three gates; PHP suite **322 tests / 2,454 assertions / 0 failures**; migration status **5 applied / 0 pending**; 14 transactional binary-UUID checks passed and rolled back; live `/api/health` returned HTTP 200.
+- Email/staging: local log-only mail smoke passed without external delivery. User confirmed no staging URL, approved test mailbox, or SMTP secrets are provisioned; account/OTP flows remain unimplemented.
+- Not verified: selected VPS behavior, external mail delivery, OTP flows, and the live Laravel `/up` route (the legacy front controller remains active).
+- Next: obtain a user-provisioned staging target and approved test mailbox; never paste credentials in chat.
 
 ### 2026-12-28 — agent — user target evidence and PDO probe correction
 - Did: recorded the user-reported PHP 8.3.16 runtime, backup prefixes, `0005` migration result (5 applied/0 pending), Laravel 13.50.0 boot/route list, 9 routes with no Fortify/Passport routes, and HTTP-kernel `/up` and `/api/health` 200 responses.

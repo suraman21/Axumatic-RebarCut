@@ -167,8 +167,9 @@ users/cache/jobs/sessions schema.
 
 Plain SQL DDL is not automatically transactional on MariaDB. If a statement
 fails, stop, restore from backup as appropriate, and add a new migration rather
-than editing an applied file. Actual MariaDB execution remains unverified until
-the command runs against a real server.
+than editing an applied file. Migrations `0001`–`0005` have been applied and
+verified on local MariaDB 10.4.28; repeat the status and health checks on the
+selected staging/VPS database before claiming target compatibility.
 
 ---
 
@@ -206,13 +207,15 @@ ignores those package routes.
 
 | Area | Current evidence | What remains unverified |
 |---|---|---|
-| Dependency-free PHP logic | PHP-WASM 8.3.38: **317 tests / 2,432 assertions / 0 failures**; native CLI targeted compatibility tests: **13 / 47 / 0 failures** | Full native PHP with the complete extension set; Laravel integration |
+| PHP logic | Native PHP 8.3.16: **322 tests / 2,454 assertions / 0 failures**; earlier PHP-WASM evidence: **317 / 2,432** | Repeat on the selected staging/VPS runtime |
 | PHP syntax | PHP-Parser over the PHP files | Native `php -l` on every target SAPI |
 | Frontend | Typecheck, **16/16** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
 | Python | **118 tests passed** with the pinned wheels in a temporary CPython environment; OR-Tools 9.15.6755 and all three solvers reported available | Full target Python/OR-Tools and real hosted child-process execution |
-| Native runtime probe | User reports PHP 8.3.16 with storage/version checks passed; the initial `pdo` miss appears to be casing-related | Rerun the corrected case-insensitive probe on the target; a complete extension and web-SAPI check remains |
-| Composer / lockfile | **Recorded Actions runs through `53228004843` passed**; real lockfile and 89 MB vendor tree committed; complete run list is in `STATUS.md` | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` and the PHP application test step passed in Actions |
-| MariaDB / Laravel boot | User reports `0005` applied with 5 applied/0 pending, successful PDO/Laravel connection, artisan/about/route:list success, and HTTP-kernel `/up` and `/api/health` 200 | Corrected probe rerun, binary-UUID integration checks, and selected VPS/web-SAPI validation remain |
+| Native runtime probe | PHP 8.3.16: `php tools/laravel13_check.php` **PASS**, all three gates | Selected staging/VPS web SAPI and hosting gates |
+| Composer / lockfile | Actions checks plus local `composer validate --strict` and `composer check-platform-reqs` pass on PHP 8.3.16; lock/vendor are committed | Local `composer install` found nothing to install but stalled in optimized autoload generation; staging verification remains |
+| MariaDB / Laravel boot | Local MariaDB 10.4.28 migrations `0001`–`0005` applied; Artisan `about`/`route:list` and Laravel kernel health checks pass | Selected staging/VPS database and web SAPI |
+| Binary UUID integration | **14 transaction-scoped checks passed** for User/provider and Passport Client/Token/AuthCode/DeviceCode IDs; all test rows rolled back | Repeat against staging before enabling authentication flows |
+| Email / staging | Local log-only mail smoke passed; `MAIL_MAILER=log`; no staging URL or SMTP transport configured | External delivery and OTP expiry require implemented account flows, staging secrets, and a test mailbox |
 | Small VPS | 2 vCPU / 2 GB RAM starting profile selected; provider and access are not confirmed | Actual target access, web SAPI, Python spawn, limits, email, backup and rollback |
 
 Rules: never turn an unexecuted row into a green claim. When a target result is
