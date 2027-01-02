@@ -441,6 +441,14 @@ There is no queue and no worker (ADR-0002).
 }
 ```
 
+`save_plan` defaults to `true`. Set it to `false` for a temporary stock-length
+comparison: the response contains the verified plan for that candidate, but no
+record is written to `storage/plans/` and the plan does not appear in history.
+The workspace uses this for each candidate, then sends `save_plan: true` only
+for the length the operator chooses. Each candidate remains a separate
+single-stock-length optimisation; this option does not mix stock lengths in one
+cutting list.
+
 `sheet_index`, `mapping`, `default_grade`, `length_unit`, `dedupe`, `incomplete`
 and `accept_source_rows` are optional; omitting them means "as detected" / "the
 sheet it picked" / "every valid row". `length_unit` is the operator's **answer to
@@ -577,6 +585,12 @@ same request twice is visibly the same job.
   `finally`, so a failed run cannot wedge the schedule; a lock file older than
   120 s is treated as abandoned (the PHP process died mid-solve) and is stolen.
   The lock key is hashed, so nothing a user types reaches a path.
+
+When a cut cannot fit, `E3001` keeps its catalogue headline and detailed row
+message. Its `details.context` also carries `chosen_stock_len_mm`,
+`required_stock_len_mm` (the exact cut + kerf + trim requirement),
+`minimum_stock_len_mm` (rounded up to 500 mm), `kerf_mm`, and `trim_mm`, so a
+client can offer a longer supplier length without parsing the sentence.
 
 **Two masses, two meanings.** `weight_kg` is the mass of the **pieces** (the
 lengths actually cut). `stock_weight_kg` is the mass of the **bars bought** —

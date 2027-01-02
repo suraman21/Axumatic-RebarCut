@@ -29,7 +29,11 @@ final class ApiResponse
         try {
             return Json::success($handler(), $successStatus);
         } catch (ImportException $error) {
-            return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
+            $details = $error->detail !== '' ? ['detail' => $error->detail] : [];
+            if ($error->context !== []) {
+                $details['context'] = $error->context;
+            }
+            return Json::error($error->errorCode, null, $details);
         } catch (RequestException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (ProcessException $error) {
@@ -58,7 +62,11 @@ final class ApiResponse
         try {
             return $handler();
         } catch (ImportException $error) {
-            return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
+            $details = $error->detail !== '' ? ['detail' => $error->detail] : [];
+            if ($error->context !== []) {
+                $details['context'] = $error->context;
+            }
+            return Json::error($error->errorCode, null, $details);
         } catch (RequestException $error) {
             return Json::error($error->errorCode, null, $error->detail !== '' ? ['detail' => $error->detail] : []);
         } catch (ProcessException $error) {

@@ -144,7 +144,13 @@ final class JobBuilder
             JobRequest::format(self::roundUpTo500($needed))
         );
 
-        throw new ImportException('E3001', $detail);
+        throw new ImportException('E3001', $detail, [
+            'chosen_stock_len_mm' => $request->stockLenMm,
+            'required_stock_len_mm' => $needed,
+            'minimum_stock_len_mm' => self::roundUpTo500($needed),
+            'kerf_mm' => $request->kerfMm,
+            'trim_mm' => $request->trimMm,
+        ]);
     }
 
     /** Suggest a stock length an engineer would actually buy. */

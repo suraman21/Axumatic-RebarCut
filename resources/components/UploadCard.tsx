@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, uploadSchedule, type UploadResponse } from '../api/client';
 import { IconAlert, IconUpload } from './Icons';
+import { ErrorModal } from './ErrorModal';
 
 const ACCEPT = '.xlsx,.xlsm,.csv';
 
@@ -17,11 +18,17 @@ export function UploadCard({ onUploaded }: { onUploaded: (result: UploadResponse
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [errorOpen, setErrorOpen] = useState(false);
+
+  useEffect(() => {
+    if (error) setErrorOpen(true);
+  }, [error]);
 
   async function send(file: File | null | undefined): Promise<void> {
     if (!file || busy) return;
     setBusy(true);
     setError(null);
+    setErrorOpen(false);
     try {
       onUploaded(await uploadSchedule(file));
     } catch (failure) {
@@ -50,8 +57,13 @@ export function UploadCard({ onUploaded }: { onUploaded: (result: UploadResponse
               <strong>{error.message}</strong>
               {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
               <p className="mono muted">{error.code}</p>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setErrorOpen(true)}>View error</button>
             </div>
           </div>
+        ) : null}
+
+        {error && errorOpen ? (
+          <ErrorModal error={error} title="Schedule import needs attention" onClose={() => setErrorOpen(false)} />
         ) : null}
 
         <div

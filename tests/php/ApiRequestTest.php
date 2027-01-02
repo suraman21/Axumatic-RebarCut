@@ -74,12 +74,13 @@ return [
         Assert::same(23, $decoded['data']['plan']['bars_needed']);
 
         $refused = ApiResponse::guard(static function (): array {
-            throw new ImportException('E3001', 'row 4 needs 14 500 mm');
+            throw new ImportException('E3001', 'row 4 needs 14 500 mm', ['minimum_stock_len_mm' => 15000]);
         });
         Assert::same(422, $refused['status']);
         $error = json_decode($refused['body'], true)['error'];
         Assert::same('E3001', $error['code']);
         Assert::same('row 4 needs 14 500 mm', $error['details']['detail']);
+        Assert::same(15000, $error['details']['context']['minimum_stock_len_mm']);
         Assert::true($error['message'] !== '' && !str_contains($error['message'], 'row 4'), 'the headline stays generic');
     },
 

@@ -15,7 +15,8 @@ import { isProven, metres, pct, qty, timestamp } from '../lib/format';
 import { BrandMark } from '../components/Brand';
 import { StatusChip, VerdictIcon } from '../components/StatusChip';
 import { PlanView } from '../components/PlanView';
-import { RunForm, type RunAction } from '../components/RunForm';
+import { DEFAULT_PARAMS, RunForm, type Params } from '../components/RunForm';
+import { Modal } from '../components/Modal';
 import { Schedules, type ImportState } from './Schedules';
 import {
   IconAlert,
@@ -127,12 +128,12 @@ function RecentJobs({
   onOpen: (job: Job) => void;
 }) {
   return (
-    <details className="panel panel--quiet">
-      <summary className="panel__summary">
+    <section className="panel panel--quiet recent-projects" aria-labelledby="recent-projects-title">
+      <div className="panel__summary" id="recent-projects-title">
         <IconBars width={15} height={15} />
-        Recent jobs
+        Recent projects
         <span className="pill">{qty(jobs.length)}</span>
-      </summary>
+      </div>
       <div className="panel__body">
         {jobs.length === 0 ? (
           <p className="muted small-note">
@@ -178,7 +179,7 @@ function RecentJobs({
           </div>
         )}
       </div>
-    </details>
+    </section>
   );
 }
 
@@ -273,12 +274,13 @@ export function Workspace({ path }: { path: string }) {
   const [plans, setPlans] = useState<PlanSummaryView[]>([]);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
-  const [run, setRun] = useState<RunAction | null>(null);
   const [mappingRequested, setMappingRequested] = useState(false);
+  const [parametersOpen, setParametersOpen] = useState(false);
+  const [parametersBusy, setParametersBusy] = useState(false);
+  const [params, setParams] = useState<Params>(DEFAULT_PARAMS);
 
   const engineReady = engineVerdict(state).tone === 'ok';
   const jobs = jobsFrom(uploads, plans);
-  const registerRun = useCallback((action: RunAction) => setRun(action), []);
 
   const loadHistory = useCallback(async (): Promise<void> => {
     try {
@@ -316,7 +318,8 @@ export function Workspace({ path }: { path: string }) {
     setPlan(null);
     setImported(null);
     setStage('check');
-    setRun(null);
+    setParametersOpen(false);
+    setParametersBusy(false);
     setOpenError(null);
     go('/app');
     window.scrollTo({ top: 0 });
@@ -358,6 +361,8 @@ export function Workspace({ path }: { path: string }) {
         });
       }
       setMappingRequested(false);
+      setParametersOpen(false);
+      setParametersBusy(false);
       setStage('check');
       go('/app');
       window.scrollTo({ top: 0 });
@@ -530,27 +535,53 @@ export function Workspace({ path }: { path: string }) {
                     <p className="muted">
                       {qty(imported.preview.summary.pieces)} pieces of{' '}
                       {imported.preview.summary.by_diameter.length} diameters are read and checked.
-                      Choose the stock length and your cutting rules.
+                      Compare supplier lengths and choose the one for your cutting list.
                     </p>
                   </div>
-                  <RunForm
-                    upload={imported.upload}
-                    preview={imported.preview}
-                    engineReady={engineReady}
-                    inlineAction={false}
-                    onAction={registerRun}
-                    onPlan={(result) => {
-                      setPlan(result);
-                      void loadHistory();
-                      window.scrollTo({ top: 0 });
-                    }}
-                  />
+                  <div className="panel steel-summary">
+                    <div className="panel__body">
+                      <div>
+                        <span className="tag tag--ok">Ready to compare</span>
+                        <h2>Cutting parameters</h2>
+                        <p className="muted">
+                          {params.stockLengths?.length ?? 1} stock length{params.stockLengths?.length === 1 ? '' : 's'} selected · {params.kerf} mm kerf · {params.trim} mm end trim
+                        </p>
+                      </div>
+                      <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
+                        <IconScissors width={15} height={15} /> Cutting parameters
+                      </button>
+                    </div>
+                  </div>
+                  {parametersOpen ? (
+                    <Modal title="Cutting parameters" onClose={() => {
+                      if (!parametersBusy) setParametersOpen(false);
+                    }}>
+                      <RunForm
+                        upload={imported.upload}
+                        preview={imported.preview}
+                        engineReady={engineReady}
+                        params={params}
+                        onParamsChange={setParams}
+                        onCancel={() => setParametersOpen(false)}
+                        onBusyChange={setParametersBusy}
+                        onPlan={(result) => {
+                          setParametersBusy(false);
+                          setParametersOpen(false);
+                          setPlan(result);
+                          void loadHistory();
+                          window.scrollTo({ top: 0 });
+                        }}
+                      />
+                    </Modal>
+                  ) : null}
                 </>
               ) : null}
 
               {current === 3 && plan ? <PlanView plan={plan} /> : null}
 
-              <RecentJobs jobs={jobs} busy={opening} onOpen={(job) => void openJob(job)} />
+              {current === 0 ? (
+                <RecentJobs jobs={jobs.slice(0, 5)} busy={opening} onOpen={(job) => void openJob(job)} />
+              ) : null}
             </>
           ) : null}
         </main>
@@ -564,7 +595,7 @@ export function Workspace({ path }: { path: string }) {
               {current === 1 && preview
                 ? `${qty(preview.summary.pieces)} pieces ready to plan`
                 : current === 2
-                  ? (run?.hint ?? 'Choose a stock length')
+                  ? 'Open cutting parameters to compare stock lengths'
                   : current === 3
                     ? 'The plan is stored — download it above'
                     : 'Choose the schedule you were given'}
@@ -587,6 +618,7 @@ export function Workspace({ path }: { path: string }) {
                   onClick={() => {
                     setPlan(null);
                     setStage('run');
+                    setParametersOpen(true);
                   }}
                 >
                   Try another stock length
@@ -606,14 +638,9 @@ export function Workspace({ path }: { path: string }) {
               ) : null}
 
               {current === 2 ? (
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={!run || run.disabled}
-                  onClick={() => run?.run()}
-                >
+                <button type="button" className="btn btn--primary" onClick={() => setParametersOpen(true)}>
                   <IconScissors width={15} height={15} />
-                  {run?.label ?? 'Plan the bars'}
+                  Cutting parameters
                 </button>
               ) : null}
 

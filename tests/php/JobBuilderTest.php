@@ -68,6 +68,9 @@ return [
         Assert::contains('M1 Ø12 row 2 needs 12 500 mm', $thrown->detail);
         Assert::contains('bar has 11 980 mm', $thrown->detail);
         Assert::contains('at least 13 000 mm', $thrown->detail);
+        Assert::same(12000, $thrown->context['chosen_stock_len_mm']);
+        Assert::same(12525, $thrown->context['required_stock_len_mm']);
+        Assert::same(13000, $thrown->context['minimum_stock_len_mm']);
     },
 
     'a stock-fit refusal keeps the worksheet and source row' => static function (): void {
