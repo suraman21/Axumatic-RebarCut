@@ -1,12 +1,14 @@
-import { PlanPreview } from '../components/PlanPreview';
 import { AppLink, SiteFooter, SiteHeader } from '../components/MarketingChrome';
+import { LandingBrandMark } from '../components/LandingBrand';
 import {
   IconArrow,
+  IconBolt,
   IconCheck,
-  IconDoc,
+  IconClock,
+  IconLeaf,
   IconPlus,
-  IconScissors,
-  IconShield,
+  IconPlay,
+  IconSliders,
   IconUpload,
 } from '../components/Icons';
 
@@ -14,36 +16,24 @@ const STEPS = [
   {
     icon: IconUpload,
     title: 'Bring your schedule',
-    body: 'Upload an Excel or CSV Bar Bending Schedule, then review the detected sheets, columns and rows.',
+    body: 'Upload an Excel file or start a new project. We handle the rest.',
   },
   {
-    icon: IconScissors,
+    icon: IconSliders,
     title: 'Optimise your steel',
-    body: 'Set your stock length, kerf, trim and offcut rules, then generate a cutting plan.',
+    body: 'Get the most efficient plan with minimal waste.',
   },
   {
-    icon: IconDoc,
+    icon: IconCheck,
     title: 'Check the cutting list',
-    body: 'Review the bars, patterns and source-row traceability before taking the plan to the shear line.',
+    body: 'Review the plan and export in Excel, PDF or CSV.',
   },
 ];
 
 const FEATURES = [
-  {
-    icon: IconShield,
-    title: 'Private by default',
-    body: 'Open immediately without an account. Your browser workspace is private to your session.',
-  },
-  {
-    icon: IconScissors,
-    title: 'Waste, accounted for',
-    body: 'Kerf, trim, reusable offcuts and scrap are separated so you can see where the steel goes.',
-  },
-  {
-    icon: IconDoc,
-    title: 'Traceable by design',
-    body: 'Every piece stays connected to its schedule row, making the result easier to review and audit.',
-  },
+  'Private by default — your data stays yours',
+  'Waste, accounted for — reduce cost',
+  'Traceable by design — full transparency',
 ];
 
 const FAQ = [
@@ -77,8 +67,8 @@ function SectionHead({
   id: string;
 }) {
   return (
-    <div className="landing-section-head">
-      <span className="landing-eyebrow">{eyebrow}</span>
+    <div className="reference-section-head">
+      <span className="reference-eyebrow">{eyebrow}</span>
       <h2 id={id}>{title}</h2>
       <p>{body}</p>
     </div>
@@ -93,73 +83,84 @@ export function Landing() {
       </a>
       <SiteHeader />
 
-      <main id="main" className="landing-page">
-        <section className="landing-hero" aria-labelledby="landing-title">
-          <div className="page landing-hero__inner">
-            <div className="landing-hero__copy">
-              <span className="landing-eyebrow">Reinforcement cutting, simplified</span>
+      <main id="main" className="reference-landing">
+        <section className="reference-hero" aria-labelledby="landing-title">
+          <div className="page reference-hero__inner">
+            <div className="reference-hero__copy">
+              <span className="reference-eyebrow">
+                <IconBolt width={14} height={14} />
+                Smart Rebar Optimisation
+              </span>
               <h1 id="landing-title">
                 Less waste.
                 <span>Better cuts.</span>
               </h1>
-              <p className="landing-hero__lede">
-                Axumatic RebarCut turns your Bar Bending Schedule into a clear, traceable cutting
+              <p className="reference-hero__lede">
+                Axumatic RebarCut turns your bar bending schedule into a clear, traceable cutting
                 plan — right in your browser.
               </p>
-              <div className="landing-hero__actions">
-                <AppLink to="/app" className="btn landing-button landing-button--primary">
+              <div className="reference-hero__actions">
+                <AppLink to="/app" className="btn reference-button reference-button--primary">
                   Open your workspace
-                  <IconArrow width={18} height={18} />
+                  <IconArrow width={17} height={17} />
                 </AppLink>
-                <a className="btn landing-button landing-button--secondary" href="#how">
+                <a className="btn reference-button reference-button--secondary" href="#how">
+                  <IconPlay width={14} height={14} />
                   See how it works
                 </a>
               </div>
-              <p className="landing-hero__assurance">
-                <IconShield width={17} height={17} />
+              <p className="reference-hero__assurance">
+                <IconCheck width={15} height={15} />
                 No account needed. Your workspace stays private.
               </p>
             </div>
-            <div className="landing-hero__visual">
-              <PlanPreview />
+            <div className="reference-hero__visual">
+              <img
+                src="/assets/images/hero-workspace.png"
+                alt="Axumatic RebarCut dashboard showing stock bars, utilisation, saving time and export options"
+              />
             </div>
           </div>
         </section>
 
-        <section className="landing-proof" id="benchmarks" aria-label="Benchmark highlights">
-          <div className="page landing-proof__inner">
-            <div className="landing-proof__item">
-              <strong className="landing-proof__value">98.75%</strong>
-              <span className="landing-proof__label">steel utilisation on a 9,998-piece benchmark</span>
+        <section className="reference-proof" id="benchmarks" aria-label="Benchmark highlights">
+          <div className="page reference-proof__inner">
+            <div className="reference-proof__item">
+              <span className="reference-proof__icon"><IconLeaf width={23} height={23} /></span>
+              <div>
+                <strong>98.75%</strong>
+                <span>steel utilisation on a 20,000-piece benchmark</span>
+              </div>
             </div>
-            <div className="landing-proof__item">
-              <strong className="landing-proof__value">2.85 s</strong>
-              <span className="landing-proof__label">to a proven-optimal plan</span>
+            <div className="reference-proof__item">
+              <span className="reference-proof__icon"><IconClock width={23} height={23} /></span>
+              <div>
+                <strong>2.85 s</strong>
+                <span>to a proven-optimal plan</span>
+              </div>
             </div>
-            <div className="landing-proof__item">
-              <strong className="landing-proof__value">616 / 616</strong>
-              <span className="landing-proof__label">randomised trials matched an exact model</span>
+            <div className="reference-proof__item">
+              <span className="reference-proof__icon"><IconCheck width={23} height={23} /></span>
+              <div>
+                <strong>616 / 616</strong>
+                <span>randomised tests passed on exact model</span>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="landing-section" id="how" aria-labelledby="how-title">
+        <section className="reference-section reference-how" id="how" aria-labelledby="how-title">
           <div className="page">
             <SectionHead
               id="how-title"
               eyebrow="How it works"
               title="From schedule to cutting list"
-              body="A short, reviewable path from the BBS your site already issues to a plan you can check."
+              body="A short, reliable path from the BBS your site already issues to a plan you can check."
             />
-            <div className="landing-steps">
-              {STEPS.map(({ icon: Icon, title, body }, index) => (
-                <article className="landing-step" key={title}>
-                  <div className="landing-step__top">
-                    <span className="landing-step__icon">
-                      <Icon width={20} height={20} />
-                    </span>
-                    <span className="landing-step__number">0{index + 1}</span>
-                  </div>
+            <div className="reference-steps">
+              {STEPS.map(({ icon: Icon, title, body }) => (
+                <article className="reference-step" key={title}>
+                  <span className="reference-step__icon"><Icon width={25} height={25} /></span>
                   <h3>{title}</h3>
                   <p>{body}</p>
                 </article>
@@ -169,66 +170,90 @@ export function Landing() {
         </section>
 
         <section
-          className="landing-section landing-section--muted"
+          className="reference-section reference-features"
           id="features"
           aria-labelledby="features-title"
         >
-          <div className="page">
-            <SectionHead
-              id="features-title"
-              eyebrow="Why RebarCut"
-              title="Less friction. More confidence."
-              body="The workspace keeps the important details close at hand, without getting in the way of the work."
-            />
-            <div className="landing-features">
-              {FEATURES.map(({ icon: Icon, title, body }) => (
-                <article className="landing-feature" key={title}>
-                  <span className="landing-feature__icon">
-                    <Icon width={20} height={20} />
-                  </span>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </article>
-              ))}
+          <div className="page reference-features__inner">
+            <div className="reference-features__copy">
+              <span className="reference-eyebrow">
+                <IconLeaf width={14} height={14} />
+                Why RebarCut
+              </span>
+              <h2 id="features-title">
+                Less friction.
+                <span>More confidence.</span>
+              </h2>
+              <p className="reference-features__lede">
+                The intelligent helper for rebar scheduling — simple, fast and reliable.
+              </p>
+              <ul className="reference-checklist">
+                {FEATURES.map((feature) => (
+                  <li key={feature}>
+                    <span><IconCheck width={14} height={14} /></span>
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <AppLink to="/app" className="btn reference-button reference-button--primary">
+                Open your workspace
+                <IconArrow width={17} height={17} />
+              </AppLink>
+            </div>
+            <div className="reference-features__visual">
+              <img
+                src="/assets/images/feature-rebar.png"
+                alt="Bundle of steel rebar with a 97.3 percent utilisation rate card"
+              />
             </div>
           </div>
         </section>
 
-        <section className="landing-section" id="faq" aria-labelledby="faq-title">
+        <section className="reference-section reference-faq" id="faq" aria-labelledby="faq-title">
           <div className="page">
             <SectionHead
               id="faq-title"
-              eyebrow="Good to know"
+              eyebrow="Got Questions?"
               title="Questions, answered simply"
-              body="The essentials before you open your first workspace."
+              body="Find quick answers to common questions about Axumatic RebarCut."
             />
-            <div className="landing-faq">
+            <div className="reference-faq__list">
               {FAQ.map((item) => (
-                <details className="landing-faq__item" key={item.q}>
+                <details className="reference-faq__item" key={item.q}>
                   <summary>
                     {item.q}
-                    <IconPlus width={18} height={18} />
+                    <IconPlus width={17} height={17} />
                   </summary>
-                  <div className="landing-faq__body">{item.a}</div>
+                  <div className="reference-faq__body">{item.a}</div>
                 </details>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="landing-final" aria-labelledby="landing-final-title">
-          <div className="page landing-final__inner">
-            <span className="landing-eyebrow">Ready when you are</span>
-            <h2 id="landing-final-title">Make your next schedule count.</h2>
-            <p>Open a private workspace and turn your first BBS into a cutting plan.</p>
-            <AppLink to="/app" className="btn landing-button landing-button--primary">
-              Open your workspace
-              <IconArrow width={18} height={18} />
-            </AppLink>
-            <p className="landing-final__note">
-              <IconCheck width={16} height={16} />
-              No account needed
-            </p>
+        <section className="reference-final" aria-labelledby="landing-final-title">
+          <div className="page">
+            <div className="reference-final__card">
+              <LandingBrandMark inverse size={76} />
+              <div className="reference-final__copy">
+                <h2 id="landing-final-title">
+                  Make your next
+                  <br />
+                  schedule count.
+                </h2>
+                <p>Open a private workspace and turn your BBS into a cutting plan.</p>
+              </div>
+              <div className="reference-final__action">
+                <AppLink to="/app" className="btn reference-button reference-button--light">
+                  Open your workspace
+                  <IconArrow width={17} height={17} />
+                </AppLink>
+                <span className="reference-final__note">
+                  <IconCheck width={14} height={14} />
+                  No account needed
+                </span>
+              </div>
+            </div>
           </div>
         </section>
       </main>
