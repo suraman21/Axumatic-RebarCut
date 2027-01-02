@@ -210,9 +210,9 @@ ignores those package routes.
 | PHP syntax | PHP-Parser over the PHP files | Native `php -l` on every target SAPI |
 | Frontend | Typecheck, **16/16** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
 | Python | **118 tests passed** with the pinned wheels in a temporary CPython environment; OR-Tools 9.15.6755 and all three solvers reported available | Full target Python/OR-Tools and real hosted child-process execution |
-| Native runtime probe | A minimal native PHP 8.4.5 binary was executed and correctly reported missing required extensions | A complete PHP 8.3+ target runtime and Composer |
-| Composer / lockfile | **Recorded Actions runs through `53177912286` passed**; real lockfile and 89 MB vendor tree committed; complete run list is in `STATUS.md` | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` and the PHP application test step passed in Actions |
-| MariaDB / Laravel boot | Migration planning and compatibility tests only | Real migration execution, PDO access, `artisan` boot and route list |
+| Native runtime probe | User reports PHP 8.3.16 with storage/version checks passed; the initial `pdo` miss appears to be casing-related | Rerun the corrected case-insensitive probe on the target; a complete extension and web-SAPI check remains |
+| Composer / lockfile | **Recorded Actions runs through `53228004843` passed**; real lockfile and 89 MB vendor tree committed; complete run list is in `STATUS.md` | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` and the PHP application test step passed in Actions |
+| MariaDB / Laravel boot | User reports `0005` applied with 5 applied/0 pending, successful PDO/Laravel connection, artisan/about/route:list success, and HTTP-kernel `/up` and `/api/health` 200 | Corrected probe rerun, binary-UUID integration checks, and selected VPS/web-SAPI validation remain |
 | Small VPS | 2 vCPU / 2 GB RAM starting profile selected; provider and access are not confirmed | Actual target access, web SAPI, Python spawn, limits, email, backup and rollback |
 
 Rules: never turn an unexecuted row into a green claim. When a target result is

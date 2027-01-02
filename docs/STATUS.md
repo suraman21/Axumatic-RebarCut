@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provisioned runtime results, and obtain actual MariaDB/target evidence; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun the corrected probe, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -18,12 +18,36 @@ hosting is an optional later target (ADR-0039).
 User direction on 2026-12-28: the user will provision the testing environment
 and may select PHP 8.3, 8.4, or 8.5. The agent retains the repository code,
 Composer-generated stable package lock, and checks available in the sandbox.
-The selected runtime still needs actual probe and application evidence; this
-direction does not change the VPS target or enable later authentication flows.
+The user-provided results are recorded below; the corrected probe and remaining
+integration evidence still need target validation. This direction does not change
+the VPS target or enable later authentication flows.
+
+### User-provided target evidence — 2026-12-28
+
+These results were supplied by the user; the agent has not independently rerun
+those target commands. No credentials were included.
+
+- **Runtime:** PHP 8.3.16; storage and PHP-version checks passed. The initial
+  probe reported missing `pdo`, while the user also reported that Composer's
+  platform check confirmed `ext-pdo` and Laravel booted and connected successfully.
+  The case-insensitive probe correction is committed as `04d8040`; a target rerun
+  is still required.
+- **Backups and migration:** before migration, the user created a database dump
+  with 14 table definitions (reported SHA-256 prefix `1382D18DB37A…`) and a storage
+  archive (reported SHA-256 prefix `FF27FDF72BA6…`). `tools/migrate.php` applied
+  `0005_laravel_auth_compatibility.sql`; final status was **5 applied, 0 pending**.
+- **Laravel:** `artisan --version`, `about`, and `route:list` succeeded with
+  Laravel 13.50.0 on PHP 8.3.16 and 9 routes. No Fortify or Passport routes were
+  registered. Through Laravel's HTTP kernel, `/up` and `/api/health` both returned
+  200, with engine and database healthy.
+- **Live legacy application:** `http://127.0.0.1:8080/api/health` returned 200 /
+  `ok`. Live `/up` returned 404 because the legacy `public/index.php` front
+  controller is still serving HTTP and the Laravel scaffold is inactive; this is
+  expected, not a failed Laravel `/up` check.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: sandbox checks and Actions Composer resolution pass; real lock/vendor output is committed, while a complete native VPS/MariaDB result is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -73,8 +97,8 @@ prove the selected VPS.
 | **Frontend** | Typecheck passed, **16/16** frontend tests passed, production Vite build passed |
 | Frontend consistency | `tools/check_frontend.py`: 0 problems |
 | Documentation checks | `tools/check_docs.py`: 0 problems |
-| Laravel foundation scaffold | Bootstrap/configuration/headless routes/storage placeholders and auth model/provider scaffold; not yet a runtime pass |
-| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; MariaDB execution remains pending |
+| Laravel foundation scaffold | Bootstrap/configuration/headless routes/storage placeholders and auth model/provider scaffold; user reports artisan boot/route list and HTTP-kernel health checks passed; legacy live `/up` remains 404 by design |
+| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; user reports migration applied with 5 applied/0 pending; binary-UUID integration remains to be checked |
 
 ---
 
@@ -94,11 +118,11 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 | Frontend | **Yes** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **16/16 tests**, production bundle succeeded |
 | Documentation and frontend consistency | **Yes** | `tools/check_docs.py`, `tools/check_frontend.py` | 0 problems in each |
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
-| Migration SQL executed against MariaDB | **No** | No MariaDB server/driver in the available environment | Must run on a real target |
-| Database access (PDO) | **No** | No usable PDO MySQL driver in the available environment | Must run on a real target |
-| Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53177912286` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, and `53177912286` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
-| Native Laravel boot and route list | **No** | The vendor tree is committed, but a full PHP runtime is unavailable locally | Must run on the VPS after P7-03/P7-04 target verification |
-| Small VPS behavior | **No** | Provider and server access are not confirmed | Starting profile is recorded; probe/runbook written; no hosted claim |
+| Migration SQL executed against MariaDB | **User-reported** | User reports `tools/migrate.php` applied `0005`; final status 5 applied, 0 pending | Backup prefixes `1382D18DB37A…` and `FF27FDF72BA6…`; agent has not independently rerun the migration |
+| Database access (PDO) | **User-reported** | User reports Laravel boot and successful database connection; Composer platform check confirms `ext-pdo` | Initial probe's missing `pdo` appears to be a casing issue; corrected probe rerun pending |
+| Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53228004843` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, `53177912286`, and `53228004843` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Native Laravel boot and route list | **User-reported** | User reports `artisan --version`, `about`, and `route:list` succeeded on PHP 8.3.16, Laravel 13.50.0, with 9 routes and no Fortify/Passport routes | HTTP-kernel `/up` and `/api/health` returned 200; live legacy `/up` 404 is expected |
+| Small VPS behavior | **No** | Provider and server access are not confirmed | User-provided target results do not prove the selected VPS or its web SAPI; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
 
 Rule: no document may claim a green result for a row marked No until the command
@@ -111,10 +135,10 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user-provisioned test/target environment; agent records results; no PC required |
-| P7-04 | Install and lock Laravel dependencies | **doing** — Actions resolution and lock/vendor commit succeeded; verify the committed tree on the VPS and retain rollback |
-| P7-05 | Validate the Laravel foundation in staging | agent + available VPS target; legacy front controller stays active |
-| P7-06 | Validate additive schema and binary-UUID integration | agent + MariaDB VPS target; no auth endpoint enablement |
+| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user reports PHP 8.3.16 and successful database connection; corrected case-insensitive probe is committed as `04d8040`, target rerun pending |
+| P7-04 | Install and lock Laravel dependencies | **doing** — Actions passed through run `53228004843`; user reports Composer platform and Laravel boot success; retain rollback |
+| P7-05 | Validate the Laravel foundation in staging | **doing** — user-reported artisan/about/route:list and HTTP-kernel health checks succeeded; email and remaining staging checks remain; legacy front controller stays active |
+| P7-06 | Validate additive schema and binary-UUID integration | **doing** — user reports migration 5 applied/0 pending; binary-UUID integration and corrected probe rerun remain |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
 | P7-07/P7-08 | Fortify account flows and Passport mobile authentication | **not started — later than Step 1** |
 | P7-09/P7-10 | React sessions and Flutter Passport migration | later |
@@ -126,7 +150,7 @@ has actually run and its output is recorded here.
 
 | Item | Blocked by | Owner |
 |---|---|---|
-| Full native PHP 8.3+ runtime, MariaDB execution and Laravel boot | Required runtime/extensions and database facilities are not available in the current environment | available VPS target; **not the user's PC** |
+| Corrected target probe rerun and remaining binary-UUID/integration evidence | Probe casing fix is committed; target rerun and integration results are pending | user-provisioned target; agent records results |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
 
@@ -187,6 +211,13 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — user target evidence and PDO probe correction
+- Did: recorded the user-reported PHP 8.3.16 runtime, backup prefixes, `0005` migration result (5 applied/0 pending), Laravel 13.50.0 boot/route list, 9 routes with no Fortify/Passport routes, and HTTP-kernel `/up` and `/api/health` 200 responses.
+- Did: recorded the live legacy `/api/health` 200 response and the expected live `/up` 404 while `public/index.php` remains active.
+- Did: fixed extension matching to be case-insensitive and added regression coverage; Actions run `53228004843` passed PHP application tests and strict Composer validation without changing the lock/vendor tree.
+- Not verified: the agent has not independently rerun those target commands. The corrected probe needs a target rerun; binary-UUID integration and selected VPS/web-SAPI evidence remain pending.
+- Next: rerun `php tools/laravel13_check.php` on the target and review the remaining integration results; P7-07 onward remains unstarted.
 
 ### 2026-12-28 — agent — binary ownership compatibility and final locked checks
 - Did: added Passport client-owner and device-code binary adapters, restricted multi-key conversion to actual binary primary keys, and added regression coverage while keeping Fortify/Passport routes disabled.
