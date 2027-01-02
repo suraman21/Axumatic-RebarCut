@@ -142,32 +142,3 @@ export const IconClock = (p: IconProps) => (
     <path d="M12 7.5V12l3 2" />
   </Base>
 );
-
-export const IconLeaf = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M20.5 3.5C12 3.5 5 7.5 5 14c0 3 2 5 5 5 6.5 0 10.5-7 10.5-15.5Z" />
-    <path d="M4 21c3-5 7-8 12-10" />
-  </Base>
-);
-
-export const IconSliders = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M4 7h16M4 17h16" />
-    <circle cx="9" cy="7" r="2" fill="currentColor" stroke="none" />
-    <circle cx="15" cy="17" r="2" fill="currentColor" stroke="none" />
-  </Base>
-);
-
-export const IconPlay = (p: IconProps) => (
-  <Base {...p}>
-    <path d="m9 6 9 6-9 6V6Z" fill="currentColor" stroke="none" />
-  </Base>
-);
-
-export const IconPrint = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M7 8V3.5h10V8M7 17H4.5A1.5 1.5 0 0 1 3 15.5v-6A1.5 1.5 0 0 1 4.5 8h15A1.5 1.5 0 0 1 21 9.5v6a1.5 1.5 0 0 1-1.5 1.5H17" />
-    <path d="M7 14h10v6.5H7z" />
-    <path d="M17.5 11h.01" />
-  </Base>
-);

@@ -44,28 +44,24 @@ Treat both as severity-1.
 
 ## 1b. Environment rules (non-negotiable)
 
-ADR-0038 removes the local-PC dependency. Work in the available repository
-sandbox and, when access exists, on the selected small-VPS target (ADR-0039).
-The starting profile is 2 vCPU / 2 GB RAM with measured scaling headroom to
-4 vCPU / 8 GB RAM. No Windows PC, XAMPP, PowerShell, local PHP upgrade, or local
-end-to-end test is a prerequisite for Step 1.
+Development and testing happen on the **user's Windows PC**. The agent cannot
+reach it. That produces three hard rules:
 
 1. **Never claim a test passed that you did not execute.** The verification
-   matrix in `docs/LOCAL-SETUP.md` and `docs/STATUS.md` says what the sandbox
-   can and cannot run. Label PHP-WASM separately from native PHP. If Composer,
-   a full PHP extension set, MariaDB, a browser, or a server is unavailable,
-   write "implemented, unverified here" rather than "tests pass".
-2. **No Docker, WSL, daemon, resident worker, Redis, Cron, or extra listening
-   service is required** (ADR-0002). Use portable paths, file sessions/cache,
-   synchronous queues, and on-demand Python execution.
-3. **A CLI pass is not a hosted pass.** The selected small VPS must be checked
-   through the web SAPI that will serve the application, including `proc_open`,
-   Python, database access, permissions, and limits. The provider is not
-   confirmed and no hosted result is inferred from sandbox or Actions output.
+   matrix in `docs/LOCAL-SETUP.md` §8 and `docs/STATUS.md` §4 says what the
+   sandbox can and cannot run. PhpSpreadsheet, MySQL, Composer, npm and
+   PowerShell are *not* runnable there — write "implemented, unverified here;
+   run `scripts\test.ps1`", never "tests pass".
+2. **No Docker, no WSL requirement, no daemon, no service** to make local
+   development "easier" (ADR-0002). The local stack is: native PHP, a Python
+   venv, Node, MariaDB/MySQL. Anything else is scope creep.
+3. **The PC is not a server.** Local runs prove the code works; they never prove
+   cPanel compatibility (`disable_functions`, LVE limits, request timeouts).
+   Hosting gates stay deferred until a server exists.
 
 Every new PHP file whose logic allows it gets an assertion in
-`tests/php/run.php` (no extensions required), so the agent can execute it in
-the available PHP harness and a target can rerun the same file natively.
+`tests/php/run.php` (no extensions required), so the agent can actually execute
+it in the wasm PHP harness and the user can re-run the same file natively.
 
 ## 2. Commands you will actually run
 
@@ -84,7 +80,7 @@ python3 -m venv .venv
 php tests/php/run.php
 
 # Front end: strict TypeScript + Vite bundle into public/assets/
-npm ci --no-audit --no-fund
+npm install
 npm run typecheck      # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build          # what scripts\test.ps1 runs
 
@@ -115,7 +111,7 @@ A task is done when **all** of these are true, not when the code runs:
 - [ ] `docs/TASKS.md` task marked done with the commit reference.
 - [ ] `docs/STATUS.md` session log appended (one or two lines) and the
       done/next/blocked lists updated.
-- [ ] No secrets, no `storage/` contents, no `node_modules/` or frontend generated assets in the diff. The explicitly approved `composer.lock` and `vendor/` exception is governed by ADR-0039.
+- [ ] No secrets, no `storage/` contents, no generated assets in the diff.
 
 ---
 
@@ -134,7 +130,7 @@ A task is done when **all** of these are true, not when the code runs:
 7. **Do not shell out with a string.** `proc_open` with an argv array only.
 8. **Do not put user-supplied text into a path**, command, or SQL string.
 9. **Do not introduce a dependency** without checking: free licence, mature,
-   prebuilt for the selected small VPS (no compiler), and small.
+   prebuilt for shared hosting (no compiler), small.
 10. **Do not restate the research** in new documents. Link to
     `TECHNICAL-PROPOSAL.md` and `BENCHMARKS.md`; numbers live in JSON files.
 11. **Do not invent product data in the UI.** No fake customers, testimonials,
@@ -147,9 +143,6 @@ A task is done when **all** of these are true, not when the code runs:
     claims must be sentences the repository can support: "proven optimal" only
     for results labelled `PROVEN_OPTIMAL`, hosting compatibility never claimed
     before the target server is probed.
-13. **Do not reintroduce a local-PC prerequisite or a hosted-validation claim.**
-    Continue Step 1 without the user's PC; validate the selected small VPS only
-    with actual target evidence (ADR-0038 and ADR-0039).
 
 ---
 
@@ -211,10 +204,9 @@ those; pick according to the table and move on.
 
 * Trust the repository over your memory of a conversation: `STATUS.md` and the
   code are the truth.
-* Do not re-research settled questions. For each candidate shared-hosting or
-  VPS target, `proc_open` availability in the actual web SAPI is a key open
-  question; the other target-specific checks are listed in
-  `TECHNICAL-PROPOSAL.md` and `LARAVEL-UPGRADE.md`.
+* Do not re-research settled questions. `proc_open` availability on *this
+  account* is the only open hosting question; everything else about shared
+  hosting is answered in `TECHNICAL-PROPOSAL.md`.
 * Quote numbers with their source file. "Fast" is not a measurement.
 * When a task reveals a design gap, write the gap into `TASKS.md` before fixing
   it silently — undocumented fixes are how designs rot.

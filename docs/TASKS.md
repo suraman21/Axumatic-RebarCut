@@ -11,20 +11,19 @@ someone else. If you cannot write that sentence, the task is too vague — split
 
 ---
 
-## Epic P0 — Legacy local environment (optional historical tooling)
+## Epic P0 — Local environment (Windows PC)
 
-The earlier Windows PC tasks are retained as history, not as prerequisites for
-Step 1. ADR-0038 removes the local-PC dependency; current runtime and hosting
-work is tracked by P7 and P5 and can use the available sandbox or a real target.
+Development and testing are local. No hosting is required until Phase 5.
+These tasks belong to the user; the agent cannot touch their machine.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P0-01 | Clone the repo on Windows and run the doctor | `scripts\doctor.ps1` prints `All required tools found.` (exit 0) | S | — | **superseded as a gate** — optional legacy tooling only; P7-03 owns target runtime readiness under ADR-0038 |
-| P0-02 | Install dependencies | `scripts\setup.ps1` prints `Environment ready.`; `.env` contains the venv `PYTHON_BIN`; `ortools 9.15.6755` reported; Laravel Composer resolution and `composer.lock` succeed | S | P0-01 | **superseded as a PC gate** — optional legacy setup; current Composer/lock work is P7-04 and does not require a PC |
-| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, smoke, python unittest, engine probe, migrations, validation, docs) | S | P0-02 | **superseded as a PC gate** — optional legacy runner; current checks run in the available environment and on the selected target |
-| P0-04 | Confirm the app boots | `/` returns the setup-ok JSON; `/api/health` returns `"status":"ok"` with database and engine both ok | S | P0-02 | **superseded as a PC gate** — revalidate on an available target; no local PC is required |
-| P0-05 | Report failures back | Every failure pasted with the exact command and full output; agent adds a regression test before fixing | S | P0-03 | **optional legacy workflow** — the same evidence rule applies in the sandbox and on hosted targets |
-| P0-06 | Confirm platform details | PHP version, MariaDB/MySQL version and whether XAMPP/standalone is used, recorded in `STATUS.md` | S | P0-01 | **historical record only** — PHP 8.2.4, MariaDB 10.4.28, root `M:\Axumatic Rebarcut`; current target details belong to P7-03/P5 and do not require this PC |
+| P0-01 | Clone the repo on Windows and run the doctor | `scripts\doctor.ps1` prints `All required tools found.` (exit 0) | S | — | **done** — Windows doctor passed after fixing Composer stderr version detection |
+| P0-02 | Install dependencies | `scripts\setup.ps1` prints `Environment ready.`; `.env` contains the venv `PYTHON_BIN`; `ortools 9.15.6755` reported | S | P0-01 | **blocked** — setup reached Environment ready and OR-Tools is available, but Composer package downloads timed out; pip's optional pip self-upgrade also timed out |
+| P0-03 | Run all test suites | `scripts\test.ps1` prints `All suites passed.` (php unit, smoke, python unittest, engine probe, migrations, validation, docs) | S | P0-02 | **done** — full Windows suite passed: 187 PHP tests, 31 Python tests, 120 exact-MIP trials, frontend, pipeline, migrations and docs |
+| P0-04 | Confirm the app boots | `/` returns the setup-ok JSON; `/api/health` returns `"status":"ok"` with database and engine both ok | S | P0-02 | **done** — `/` and `/api/health` return HTTP 200; engine and MariaDB report ok |
+| P0-05 | Report failures back | Every failure pasted with the exact command and full output; agent adds a regression test before fixing | S | P0-03 | todo |
+| P0-06 | Confirm platform details | PHP version, MariaDB/MySQL version and whether XAMPP/standalone is used, recorded in `STATUS.md` §7 | S | P0-01 | **done** — PHP 8.2.4, MariaDB 10.4.28, root `M:\Axumatic Rebarcut` |
 | P0-07 | Collect 3–5 real BBS files | Anonymised files in `tests/fixtures/` with a note on the format each represents | S | user | blocked — still the one input the agent cannot produce. Five representative *shapes* are now generated in `AdversarialWorkbookTests`, but a real contractor file is what would test the reader against the things nobody thought to generate |
 | P0-08 | Capture report/format decisions | Answers to `STATUS.md` §8 questions 1–4 recorded as an ADR or settings | S | user | **done** — answered by the customer in the same message that asked for the PDF: one compact report (page per bar *and* page per pattern both refused — a continuous numbered bar list), kilograms as one small-print line plus a `kg` column, one deliverable per file (4-sheet workbook / 3-page PDF, never a file per diameter), offcut threshold per plan and operator-set (default 1 000 mm). Kerf 5 mm and end trim 20 mm become the plan defaults. Recorded in [ADR-0015](ADR/0015-the-printed-plan.md); `STATUS.md` §8 Q1–Q4 now point at it |
 
@@ -55,14 +54,14 @@ work is tracked by P7 and P5 and can use the available sandbox or a real target.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | **done** (code + pure-logic tests; spawn unverified in sandbox) — `/api/health` exercises it on an available target |
+| P2-01 | `PythonRunner` | `proc_open` with argv array, absolute interpreter path, explicit env/cwd; 60 s deadline with `proc_terminate`; exit-code mapping; stderr capped and logged; never builds a shell string | M | P1-01 | **done** (code + pure-logic tests; spawn unverified in sandbox) — `/api/health` now exercises it on your PC |
 | P2-02 | Job builder and grouping | Derives groups by `(diameter, grade)`; validates stock/kerf/trim/offcut (`JobRequest`); refuses a cut that cannot fit and names the row + a stock that would work | M | P2-01 | **done** — `JobBuilder`; output byte-identical to the fixture the engine was recorded against |
 | P2-03 | Result validator | Rebuilds every group total from `bars[].pieces_mm`; enforces integer types, waste balance, demand coverage, optimality labels and the PROVEN_OPTIMAL ↔ lower-bound rule; rejects with E3004 | M | P2-02 | **done** — `ResultValidator` + `PlanSummary` (correlation id arrives with the HTTP layer) |
 | P2-04 | `POST /api/optimisations` | End-to-end solve persisted to all result tables; returns the response shape in `API.md` §2.4 | M | P2-03 | **done, file-backed** — solves, validates and writes `storage/plans/{id}.json`; the 12 MariaDB result tables are not written yet (P3-04) |
 | P2-05 | Lock and idempotency | Second concurrent request gets 429 with `retry_after_s`; identical params within 10 min return the previous result | S | P2-04 | **done** — `FileStore::acquireLock()` (atomic `O_EXCL` file in `storage/locks/`, stale after 120 s) held around the solve and released in a `finally`; `FileStore::findPlanByRequest()` matches a SHA-256 of the canonical request (upload, sheet, mapping, grade, units, `dedupe`, `incomplete`, stock, kerf, trim, offcut, accepted rows) on the plan record's new `request` field, 10-minute window. Repeat request returns the stored plan with `reused: true` — one engine call, one stored plan; the two *answers* are part of the key, because either one changes which rows reach the solver. `Json::error()` adds `retry_after_s: 15` to every E3002. Tests: 6 in `SchedulesApiTest` (same request twice, different request, answering the unread-block question, 429 while locked, lock released on failure, stale lock stolen). [ADR-0013](ADR/0013-one-click-one-solve.md) |
 | P2-06 | Result read endpoint | Returns summary + patterns + offcuts + paginated bars with bar marks; ownership enforced | M | P2-04 | **done** — `GET /api/optimisations` (summaries) and `/api/optimisations/{id}` (full, with `groups[].bars[]`); no pagination needed at the current bar counts |
 | P2-07 | Health endpoint | Reports engine availability by **executing** `optimizer/health_probe.py` (python version, OR-Tools version, GLOP/SCIP/CBC), plus DB ping; UI gates the Optimise button on it | S | P2-01 | **done** except queue depth (no queue exists — on-demand design) |
-| P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | **doing** — `tools/pipeline.php` can run the real chain for one fixture on an available target; bulk suite remains target validation |
+| P2-08 | End-to-end suite | 20 schedules from 50 to 10,000 pieces solved through the real PHP path; zero failures; every optimality label independently verified | L | P2-04 | **doing** — `tools/pipeline.php` runs the real chain for one fixture on your PC; bulk suite waits for P2-04 |
 | P2-09 | Failure injection | Wrong interpreter path → E3005; killed child → E3005 with the exit code (E3003 stays reserved for our own deadline); corrupt result → E3004; refused job → E3001; each produces the right code and a clean user message | M | P2-04 | **done** — `ProcessException` now carries a catalogue code (default E3005) and `ApiResponse` catches it **before** the storage catch-all, so a missing interpreter no longer arrives as E4001 "disk full"; `OptimisationService::solve()` reads the payload before judging the exit code, so the engine's own sentence survives: exit 2 (refused job) → E3001, exit 4 / 137 / any unfinished child → E3005 with the exit code, our deadline → E3003, unreadable or truncated stdout → E3004. Verified against `optimizer/cli.py`'s real exit codes, not just the docs. Tests: 3 in `OptimisationServiceTest`, 2 in `ApiRequestTest` (both `guard()` and `guardDownload()`). [ADR-0014](ADR/0014-engine-failures-report-what-failed.md) |
 | P2-11 | Wire the pipeline into HTTP | `POST /api/uploads` (store file, `inspect`), `POST /api/uploads/{id}/preview` (parse + preview), `POST /api/optimisations` (job → solve → verify → persist), using `OptimisationService`; E-codes straight from the catalogue | L | P2-03 | **done** — five routes in `public/index.php`; `SchedulesApi` + `ApiResponse`; 161-test suite includes the whole HTTP path |
 | P2-10 | React: verify + optimise + progress | Group summary, stock/kerf/trim/offcut inputs, confirm step, progress state, results landing | M | P2-06 | **done** — `components/{RunForm,PlanView}.tsx`, `pages/{Optimisations,Plans}.tsx`; 6/9/12/15 m shortcuts, answer headline, per-diameter cutting lists, plan history, print stylesheet |
@@ -83,7 +82,7 @@ work is tracked by P7 and P5 and can use the available sandbox or a real target.
 | P3-14 | Three verification levels | Calculation (checked), optimisation (proven / best found) and engineering input (not checked) as separate claims in the plan payload, the Summary and the plan screen; no blanket "verified" label | M | P2-06 | **done** — `verification` object in `GET /api/optimisations/{id}`, ledger section `WHAT IS VERIFIED — AND WHAT IS NOT`, checklist on `/app/plans`, exact-payload tests |
 | P3-15 | Engineering-input validation | Check the cut lengths against the drawing: bar shapes, bending allowances and anchorage, so the third level can move from `not_checked` to a real state | L | P1-13 | todo — needs a shape/bending model or a validated BBS; out of scope until the customer confirms which code the drawings follow |
 | P3-16 | One-screen Summary | Cut the six-section Summary (51 rows) back to three blocks and three lines — balance, rules, verification — and drop the duplicate legend, chips and verification panel from the plan screen | S | P3-11, P3-14 | **done** — [ADR-0012](ADR/0012-cut-the-report-back-to-one-screen.md); the 26-row limit is asserted in `PlanWorkbookTest` and `export_check.py` |
-| P3-12 | Confirm the workbook in a real spreadsheet app | Open `export.xlsx` in Excel and LibreOffice on an available environment, check the banner, the KPI band, the strip cut marks and the print preview | S | P3-11 | todo — needs a spreadsheet application, not a specific PC |
+| P3-12 | Confirm the workbook in a real spreadsheet app | The one thing this sandbox cannot do: open `export.xlsx` in Excel and LibreOffice, check the banner, the KPI band, the strip cut marks and the print preview | S | P3-11 | blocked — needs the user's PC |
 | P3-04 | PDF export | A schedule honouring the P0-08 layout decision; 2 000-bar job renders under the memory budget | L | P3-01, P0-08 | **done, without Dompdf** — Composer cannot reach packagist here, so the app writes the file itself ([ADR-0016](ADR/0016-a-pdf-without-dependencies.md)): `app/Pdf/PdfDocument.php` (PDF 1.4, A4, Helvetica ×2, WinAnsi, uncompressed streams, xref table, `/CreationDate` from the plan), `PdfPage` (top-left coordinates), `CuttingPlanPdf::build($plan)`. Layout is ADR-0015: page 1 answer + 4 figures + bars-by-diameter + colour key + Balance/Rules/Verified small print; then one continuous numbered bar list, one 25 pt block per bar (numbers + drawn strip, never split across a page, diameter band with per-group totals); then offcuts/scrap grouped by diameter. Route `GET /api/optimisations/{id}/export.pdf` behind `guardDownload`, plus a PDF button on the plan screen. 12 m fixture → 3 pages / 34 792 B, 6 m → 4 pages / 51 307 B, 2 000 bars → 73 pages / 2 113 901 B in 1.6 s (php-wasm). Verified by pypdf via `tools/pdf_check.py`, 9 tests in `PdfDocumentTest`, 6 in `PlanPdfTest` |
 | P3-10 | Patterns sheet | One row per distinct cutting pattern with its multiplicity, so a workshop can batch identical bars | S | P3-03 | **done** — `CuttingPlanWorkbook::patternsSheet()`: fourth tab after the cutting plan, one row per distinct multiset of pieces (per diameter), repeated lengths collapsed as `2350 × 5`, with multiplicity, used/left mm and offcut class; totals row reconciles to the cutting plan's bar count. Kept off the Summary (ADR-0012). Tests: `PlanWorkbookTest`; `export_check.py` asserts the multiplicities add up to the bars drawn |
 | P3-05 | Export reproducibility test | Same optimisation exported twice (and after a process restart) produces identical content | S | P3-03, P3-04 | **done** — the ZIP already used a fixed DOS timestamp, but `docProps/core.xml` followed the clock; `Xlsx::createdAt()` now stamps the file with the **plan's** `created_at`, so a stored plan always exports to the same bytes. Proven twice: in-process in `PlanWorkbookTest` (same hash, no state leaking between builds) and across two separate PHP processes (`tools/export.php --out -` twice → identical sha256 `a7071af0…` (72 540 bytes)); `export_check.py` compares the two builds it makes itself |
@@ -109,23 +108,20 @@ work is tracked by P7 and P5 and can use the available sandbox or a real target.
 
 ---
 
-## Epic P5 — Small-VPS deployment target
+## Epic P5 — Hosting acquisition and deployment (deferred)
 
-ADR-0039 selects a **small VPS** as the current target, starting at 2 vCPU /
-2 GB RAM with measured scaling headroom up to 4 vCPU / 8 GB RAM. The provider
-and final size are not confirmed; no hosted claim is made without access and
-probe evidence. Shared hosting remains an optional later target. A local PC is
-not a prerequisite or a required intermediate test environment.
+Nothing here starts until a server exists. All ten probe gates live in
+`docs/STATUS.md` §2 and `TECHNICAL-PROPOSAL.md` §5.
 
 | ID | Task | Acceptance criteria | Size | Status |
 |---|---|---|---|---|
-| P5-01 | Select the current deployment environment | Small VPS selected under ADR-0039; starting profile 2 vCPU / 2 GB RAM with measured scaling headroom up to 4 vCPU / 8 GB RAM; provider remains unconfirmed | M | **done** — target shape and starting profile recorded; no provider or access assumed |
-| P5-02 | Run the hosting probe on the selected target | All gates evaluated through the relevant shell/web SAPI; JSON stored in `docs/hosting-evidence/`; probe deleted from the server | S | todo — awaiting actual VPS access; no PC substitute |
-| P5-03 | Create the shared venv on the server | `pip install --only-binary=:all: ortools==9.15.6755` succeeds without compiling; disk delta recorded | S | todo — actual VPS required |
-| P5-04 | Record the GO / conditional / NO-GO decision | Decision and evidence in `STATUS.md`; escalation steps from proposal §7.4 if needed | S | todo — actual VPS required |
-| P5-05 | Deploy the release candidate | `docs/DEPLOY.md` followed; smoke script passes; one stored optimisation exports identically | M | deferred until Step 1 and VPS provider/access |
-| P5-06 | Re-run the benchmark on the server | Recorded numbers within 30% of the sandbox baseline, or investigated | S | deferred until deployment |
-| P5-07 | Confirm limits in production | Upload, memory, `max_execution_time`, LVE behaviour under two concurrent solves | S | deferred until deployment |
+| P5-01 | Acquire cPanel shared hosting | Plan confirmed with Python 3.11–3.13, SSH or file access, and PHP 8.2+ selectable | M | deferred |
+| P5-02 | Run the hosting probe | All gates evaluated; JSON stored in `docs/hosting-evidence/`; probe deleted from the server | S | deferred |
+| P5-03 | Create the shared venv on the server | `pip install --only-binary=:all: ortools==9.15.6755` succeeds without compiling; disk delta recorded | S | deferred |
+| P5-04 | Record the GO / conditional / NO-GO decision | Decision and evidence in `STATUS.md`; escalation steps from proposal §7.4 if needed | S | deferred |
+| P5-05 | Deploy the release candidate | `docs/DEPLOY.md` followed; smoke script passes; one stored optimisation exports identically | M | deferred |
+| P5-06 | Re-run the benchmark on the server | Recorded numbers within 30% of the local baseline, or investigated | S | deferred |
+| P5-07 | Confirm limits in production | Upload, memory, `max_execution_time`, LVE behaviour under two concurrent solves | S | deferred |
 
 ---
 
@@ -133,41 +129,8 @@ not a prerequisite or a required intermediate test environment.
 
 | ID | Task | Acceptance criteria | Size | Depends | Status |
 |---|---|---|---|---|---|
-| P6-01 | Online Flutter Android calculation client without an account | `mobile/` opens directly and uploads, previews/maps, optimises and lists its private workspace through the existing HTTPS API using a persisted opaque guest capability; `flutter analyze` and `flutter test` pass; one real Android upload → preview → optimisation → history flow is verified; no offline/optimality claim is made | M | P2-03 | **doing** — account gate/Clerk dependency removed; direct workspace and guest-token source/tests are present. Flutter/device verification is still blocked by the missing SDK and Android device |
+| P6-01 | Online Flutter Android calculation client | `mobile/` uploads, previews/maps, optimises and lists plans through the existing authenticated HTTPS API; `flutter analyze` and `flutter test` pass; one real Android upload → preview → optimisation → history flow is verified; no offline/optimality claim is made | M | P2-03, Clerk setup | **doing** — source, Android shell and contract tests added; Flutter/device verification is blocked by the missing SDK and deployment credentials |
 | P6-02 | Offline and low-end-phone calculation | A later ADR defines the bounded solver/optimality contract; offline calculation and memory/runtime are measured on representative low-end devices before this is marked done | L | P6-01, new ADR | todo — deferred by the user's online-first decision |
-
----
-
-## Epic P7 — Laravel 13 integration and anonymous workspaces
-
-**Current client policy: ADR-0040.** On 2026-12-28 the user removed the entire
-sign-in/sign-up/account requirement. React and the installed Flutter app must
-open the core workspace immediately, with an anonymous **private** browser or
-device workspace. ADR-0040 supersedes the account-required client flows in
-ADR-0034–0036. Earlier Fortify/Passport/Clerk code and schema remain available
-for explicit compatibility/rollback, but are not prerequisites for current
-guests. Backend ownership/RBAC, binary UUIDs, `/api` routes, static React builds,
-and on-demand PHP→Python execution remain. No email auto-linking, optional 2FA,
-React Admin, Redis, resident worker, daemon, or new listening service is added.
-Hosting/deployment remains deferred at the user's request and is not marked
-complete.
-
-| ID | Task | Acceptance criteria | Size | Depends | Status |
-|---|---|---|---|---|---|
-| P7-01 | Record the approved application identity architecture | ADR-0034–0040 capture the historical Laravel/Fortify/Passport design and the current no-account private browser/device workspaces, plus PC-independent delivery and the small-VPS target | S | — | **done** — ADR-0040 supersedes the account-required React/Flutter flows; ADR-0037 remains superseded history |
-| P7-02 | Make target upgrades configuration-driven | `config/laravel.php` drives the target version, PHP floor and extension checks; Composer constraints and lockfile remain separate; `docs/LARAVEL-UPGRADE.md` covers backups, audits, staging and rollback | S | P7-01 | **done** — version-neutral `TargetRequirements`, canonical `tools/target_check.php`, Laravel 13 compatibility aliases, pure regression tests and the upgrade/target runbook are present (`e8712dc`; Composer classmap `4e7543c`); hosted validation is tracked separately |
-| P7-03 | Prove an available PHP 8.3+ target runtime | `php -v`, required extensions, writable storage and Composer are verified in an available target or sandbox runtime; no local PC or shared-hosting assumption is required | M | P7-02 | **doing** — PHP-WASM 8.5.14 target probe passed PHP/extension/storage gates on 2026-12-28; this is sandbox-only, not the requested native target run. User reports PHP 8.3.16 and Laravel database health, but staging/cPanel `php tools/laravel13_check.php` output, Composer/vendor deployment, Apache routing, email, and web-SAPI `proc_open` evidence remain pending |
-| P7-04 | Install and lock Laravel dependencies | After the host gate passes, actual PHP 8.3+ Composer resolution succeeds with Laravel `^13.0`, Fortify `^1.45.0`, and Passport `^13.15.0` reviewed and locked; the generated `vendor/` tree is committed; existing application remains revertible | M | P7-03 | **blocked** — the staging/cPanel host gate is not yet evidenced. Existing lock contains Laravel 13.50.0, Fortify 1.45.0, Passport 13.15.0, and Socialite 5.33.0 from prior Actions; no new host-gated update was made. Constraint review found `laravel/framework` is `^13.17` in `composer.json`, while this acceptance text says `^13.0`; resolve that discrepancy before any update |
-| P7-05 | Add the Laravel application foundation | Laravel bootstrap, configuration, MariaDB storage, public-root routing and email are tested in staging without adopting default schema redesigns | M | P7-04 | **doing** — PHP-WASM sandbox route discovery found 45 routes and both front-controller smoke probes passed with degraded health; user reports earlier artisan/about/route:list and HTTP-kernel `/up` and `/api/health` 200. Email, native target checks, and hosted `/up`/route evidence remain pending |
-| P7-06 | Protect the existing database with a compatibility layer | A dedicated additive migration preserves `BINARY(16)` IDs, password storage, nullable emails, roles and ownership; compatibility tests pass | M | P7-05 | **doing** — added a migration regression covering additive `0006`, binary UUIDs, role/password/email preservation, and OTP ownership; legacy suite is 327 tests/2,489 assertions/0 failures in PHP-WASM. User reports `0005` applied with 5 applied/0 pending; `0006` remains unapplied and MariaDB/binary-UUID hosted integration evidence remains |
-| P7-07 | Review legacy Fortify account compatibility | Current guests require no registration/login/OTP; any retained legacy account flow remains isolated from the anonymous workspace and no email auto-linking is introduced | M | P7-06 | **deferred for current clients** — legacy source/tests remain for rollback; no account-flow work is required to open React or Flutter under ADR-0040 |
-| P7-08 | Preserve legacy Passport compatibility and maintenance | Current Flutter guests do not use Passport; any retained legacy PKCE/guard/scopes/revocation flow remains isolated, with manual maintenance and no Cron or resident worker | M | P7-06 | **deferred for current clients** — legacy source/tests remain; the active Flutter client uses ADR-0040 guest capabilities instead |
-| P7-09 | Provide immediate React guest workspace access | A new browser opens `/app` without sign-in/sign-up/account gates; its private session/XSRF protects owner-scoped project routes; old account GET URLs redirect to `/app`; static React build remains intact | M | — | **doing** — account gates removed; guest upload/history/export and session/XSRF coverage pass in **58 PHP tests / 333 assertions**, with **13/13 frontend tests** and a production build. Real browser, target deployment and hosted smoke validation remain |
-| P7-10 | Provide the direct Flutter guest workspace | Android opens New plan/History immediately without Clerk/account gates; a persisted opaque guest capability isolates its workspace; `flutter analyze`/tests and one real-device upload → preview → optimisation → history flow pass | M | — | **doing** — source and guest-token tests are present; Flutter/Dart SDK, pub packages and an Android device are unavailable, so no native/device result is claimed |
-| P7-11 | Complete workspace and legacy-auth hardening tests | Guest-session isolation, malformed/reused guest capabilities, CSRF/CORS, RBAC/ownership, and safe errors have negative tests; any retained legacy token/scope/revocation/key/rate-limit cases remain covered | M | — | **doing** — guest browser/mobile isolation, upload/history, CSV/PDF/XLSX export denial and retired-page regressions pass in **58 PHP tests / 333 assertions**; native-target/hosted and provider-side legacy revocation coverage remain separate |
-| P7-12 | Complete recovery and upgrade operations | Backup/restore, legacy OAuth key handling where applicable, guest-workspace limitations, licensing/cost review and rollback runbooks are tested | M | P7-11 | **doing** — storage archive/key checker, manual token/key/rollback runbooks and sandbox drills are present; guest-workspace documentation is updated, while MariaDB restore, legal/cost confirmation and hosted rollback remain target work |
-| P7-13 | Validate clients and backend in available environments | Guest browser/API tests, React typecheck/build, Flutter analyze/test/device flows, and available legacy compatibility tests pass where facilities exist; no PC or account is required | L | P7-09, P7-10, P7-12 | **doing** — PHP-WASM guest/feature/legacy suites, front-controller smoke, React typecheck/frontend tests/build and docs checks pass; real browser, native-target and Flutter/Android flows remain |
-| P7-14 | Validate the selected small-VPS deployment | VPS smoke tests, on-demand PHP→Python execution, email, backups and rollback pass as applicable; TASKS/STATUS/API/DATA-MODEL docs are updated | L | P7-13 | todo — provider and server access are not confirmed |
 
 ---
 
@@ -187,9 +150,9 @@ complete.
 |---|---|---|
 | V2-01 | BVBS import | todo |
 | V2-02 | Barcode/label printing per bar | todo |
-| V2-03 | Multi-tenant accounts and quotas | **deferred** — current guests have private anonymous workspaces; any future shared accounts/quotas require a separate ADR and must preserve per-owner schedule/plan isolation |
+| V2-03 | Multi-tenant accounts and quotas | **in progress** — Clerk sign-in, internal UUID identity mapping and per-user schedule/plan isolation are built; quotas and administrative account management remain |
 | V2-04 | Amharic UI and report localisation | todo |
-| V2-05 | Shared web/mobile profile and settings | **deferred** — ADR-0040 removes the account requirement for the current clients; a future shared profile needs a separate decision and must not add an account gate to guest workspaces |
+| V2-05 | Shared web/mobile profile and settings | **doing** — Clerk-backed account summaries and profile entry points are implemented in `resources/pages/Auth.tsx` and `mobile/lib/screens/workspace_page.dart`; live browser/Android verification and SDK security coverage remain pending |
 
 ---
 
@@ -197,6 +160,6 @@ complete.
 
 | ID | Task | Why |
 |---|---|---|
-| — | Cron-based job queue / resident Python worker | ADR-0002: no infrastructure; a selected-target probe would be required before any later exception is considered |
+| — | Cron-based job queue / resident Python worker | ADR-0002: no infrastructure; the hosting test in Phase 5 decides if it ever becomes necessary |
 | — | CAD/DXF import | Out of MVP scope by decision; revisit only with a concrete customer request |
 | — | CAD-style drawing export | No requirement; PDF + Excel cover the fabricator's need |

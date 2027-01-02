@@ -3,11 +3,9 @@
 Raw output from the hosting probe, one file per run. This is the evidence behind
 the GO/NO-GO decision, so it is committed even though it is generated.
 
-No agent-executed server evidence has been committed yet, so **0 of the 10
-hosting gates have been measured** (`STATUS.md` §2). User-reported runtime results
-are recorded in `STATUS.md`; they are not a substitute for raw probe output. The
-code is built to survive a shared host; that is a design claim until a probe run
-lands here.
+Nothing in this directory yet — no server has been acquired, so **0 of the 10
+gates have been measured** (`STATUS.md` §2). The code is built to survive a
+shared host; that is a design claim until a probe run lands here.
 
 ## What goes in this directory
 
@@ -15,22 +13,6 @@ lands here.
 |---|---|
 | `YYYY-MM-DD-<reason>.json` | The probe's full JSON payload, exactly as printed. e.g. `2026-12-30-initial-probe.json`, `2027-01-14-after-proc_open-enabled.json`. Never hand-edited; if a gate is re-tested after a hosting change, add a **new** file rather than editing the old one |
 | `YYYY-MM-DD-decision.md` | One paragraph: the verdict (GO / conditional / NO-GO), the recommended interpreter path and measured worst-case solve time, any gate that failed and what the host said about it, and confirmation that the probe files were deleted from the server |
-
-## Laravel staging/cPanel gate
-
-Run the requested compatibility probe from the deployed application root on
-PHP 8.3+ and save its unedited JSON output here:
-
-```sh
-php tools/laravel13_check.php > YYYY-MM-DD-laravel13-check.json
-echo "exit=$?"
-```
-
-The command delegates to `tools/target_check.php`. Its JSON covers PHP, configured
-extensions, and storage; it does **not** by itself prove Apache routing,
-Composer/vendor deployment, email delivery, or `proc_open`. Record those gates
-separately using the procedure in [`../LARAVEL-UPGRADE.md`](../LARAVEL-UPGRADE.md).
-Do not create a `PASS` evidence file without an actual target run.
 
 ## How to run the probe — two doors, no browser needed
 
