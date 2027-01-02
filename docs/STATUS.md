@@ -214,7 +214,7 @@ and ADR-0039 records the later small-VPS/dependency-delivery decisions.
 
 ### 2026-12-28 — agent — version-neutral target configuration
 - Did: kept `config/laravel.php` as the source for framework/version, PHP floor and extensions; moved evaluation to `TargetRequirements` and added canonical `tools/target_check.php`, with Laravel 13 compatibility wrappers.
-- Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. This is not native PHP or hosted target evidence.
+- Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. Native PHP 8.3 Actions run `53249176702` also passed, with only the expected `TargetRequirements` classmap entries generated in `4e7543c`. The WASM result is not hosted target evidence.
 - Next: rerun `php tools/target_check.php` on the user-provisioned target; remaining P7-03–P7-06 integration evidence stays pending.
 
 ### 2026-12-28 — agent — user target evidence and PDO probe correction
