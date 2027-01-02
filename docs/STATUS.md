@@ -53,6 +53,13 @@ those target commands. No credentials were included.
   cutover, `public/index.php` dispatches to Laravel; a fresh hosted `/up` and
   route smoke result is still required.
 
+### Historical parallel-branch verification — 2027-01-02
+
+The parallel `origin/main` documentation commit `7b42965` recorded native PHP
+8.3.16, local MariaDB, binary-UUID, and legacy front-controller checks before
+ADR-0040. Those results remain in Git history and are not current validation of
+the anonymous workspace, its route set, or a hosted target.
+
 | Phase | State | Gate to leave it |
 |---|---|---|
 | 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual staging/cPanel `php tools/laravel13_check.php` PASS plus saved Apache/vendor/email/`proc_open` evidence, migration and `/api/health` evidence |
