@@ -113,10 +113,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(path, {
       ...init,
-      headers: {
-        accept: 'application/json',
-        ...(init?.headers ?? {}),
-      },
+      headers: { accept: 'application/json', ...(init?.headers ?? {}) },
     });
   } catch {
     throw new ApiError('E9000', 'The server did not answer. Is PHP still running?', '', '');

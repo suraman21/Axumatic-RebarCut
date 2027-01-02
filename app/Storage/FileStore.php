@@ -13,8 +13,9 @@ use RuntimeException;
  * — write once, read whole, list newest-first — which is exactly what a file per
  * record does well, needs no schema migration on a customer's cPanel box, and
  * can be tested here (the sandbox has no MySQL driver, so PDO code would ship
- * unexecuted). Operational settings may use MariaDB, but schedules and plans
- * have no user ownership metadata in this file store.
+ * unexecuted). The database stays the home of accounts and settings; when
+ * multi-user arrives a `PdoStore` implements the same methods and nothing in the
+ * API changes.
  *
  * Layout under the storage root:
  *
@@ -62,9 +63,10 @@ final class FileStore
      * Adopt an uploaded file into the store.
      *
      * @param string $tmpPath where PHP put the upload (moved, not copied)
+     * @param array<string,mixed> $extra fields merged into meta.json
      * @return array<string,mixed> the stored record
      */
-    public function createUpload(string $tmpPath, string $filename, string $sha256): array
+    public function createUpload(string $tmpPath, string $filename, string $sha256, array $extra = []): array
     {
         $extension = self::extensionOf($filename);
         if ($extension === '') {
@@ -80,7 +82,7 @@ final class FileStore
             throw new RuntimeException('the uploaded file could not be stored');
         }
 
-        $record = [
+        $record = array_merge($extra, [
             'id' => $id,
             'kind' => 'upload',
             'filename' => $filename,
@@ -91,7 +93,7 @@ final class FileStore
             // Millisecond key for ordering only: two uploads in the same second
             // still list newest-first (the ISO field stays for display).
             'uploaded_ms' => microtime(true),
-        ];
+        ]);
 
         $this->writeJson($directory . DIRECTORY_SEPARATOR . 'meta.json', $record);
 
@@ -152,10 +154,9 @@ final class FileStore
         $records = [];
         foreach ($this->directories($this->uploadsRoot()) as $directory) {
             $record = $this->readJson($directory . DIRECTORY_SEPARATOR . 'meta.json');
-            if ($record === null || ($record['kind'] ?? '') !== 'upload') {
-                continue;
+            if ($record !== null && ($record['kind'] ?? '') === 'upload') {
+                $records[] = $record;
             }
-            $records[] = $record;
         }
         return array_slice(self::newestFirst($records), 0, $limit);
     }
@@ -219,11 +220,8 @@ final class FileStore
      *
      * @return array<string,mixed>|null
      */
-    public function findPlanByRequest(
-        string $uploadId,
-        string $requestKey,
-        int $ttlSeconds = 600,
-    ): ?array {
+    public function findPlanByRequest(string $uploadId, string $requestKey, int $ttlSeconds = 600): ?array
+    {
         if ($requestKey === '') {
             return null;
         }

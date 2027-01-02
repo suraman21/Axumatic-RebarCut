@@ -599,5 +599,4 @@ return [
         $store->releaseLock('solve:test');
         Assert::false(is_file($files[0]), 'releasing removes the file');
     },
-
 ];

@@ -300,24 +300,3 @@ test('manual mapping is a labelled modal rather than a hidden inline panel', () 
   assert.match(html, /Manual column mapping/);
   assert.match(html, /Apply mapping/);
 });
-
-test('API client sends schedule requests with JSON headers', async () => {
-  const { listUploads } = await server.ssrLoadModule('/api/client.ts');
-  const originalFetch = globalThis.fetch;
-  let request;
-  globalThis.fetch = async (path, init) => {
-    request = { path, init };
-    return new Response(JSON.stringify({ data: { uploads: [] } }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
-  };
-  try {
-    await listUploads();
-    assert.equal(request.path, '/api/uploads');
-    assert.equal(request.init.headers.accept, 'application/json');
-    assert.equal(request.init.headers.authorization, undefined);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});

@@ -88,10 +88,6 @@ notepad .env          # fill in DB credentials and absolute paths
 | `PYTHON_BIN` | `C:\...\Axumatic-RebarCut\.venv\Scripts\python.exe` | **absolute**, forward slashes fine |
 | `PYTHON_PROJECT_ROOT` | `C:\...\Axumatic-RebarCut` | absolute |
 
-The web workspace and Flutter client use the same API directly. Run the
-migrations below and rebuild the web bundle; no identity-provider configuration
-is needed.
-
 Windows paths in `.env`: either escape backslashes (`C:\\dev\\rebar`) or use
 forward slashes (`C:/dev/rebar`). The loader accepts both.
 
@@ -108,11 +104,6 @@ $env:COMPOSER_BIN = "C:\ProgramData\ComposerSetup\bin\composer.bat"
 ---
 
 ## 4. Install dependencies
-
-> **Back up the database first** if this installation previously used accounts.
-> Migration `0005_remove_account_authentication.sql` permanently drops the old
-> identity table and ownership columns. Schedules and generated plans are
-> retained; the removed account data is not restored by the application.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
@@ -147,10 +138,8 @@ Expected tail of output (version numbers will match your machine):
 [run ] 0001_uploads_and_schedule.sql (5 statements)
 [run ] 0002_optimisations.sql (5 statements)
 [run ] 0003_operations.sql (2 statements)
-[run ] 0004_authentication.sql (3 statements)
-[run ] 0005_remove_account_authentication.sql (5 statements)
 
-Applied 5, skipped 0, failed 0.
+Applied 3, skipped 0, failed 0.
 [ok]   migrations   applied
 Environment ready.
   Start the app:  powershell -File scripts\serve.ps1
@@ -158,12 +147,10 @@ Environment ready.
 ```
 
 Migrations are plain SQL you can read (`database/migrations/`) and re-check any
-time without changing anything. `0004` remains in the forward-only history;
-`0005` removes its account schema while retaining schedules and plans. Back up
-the database before applying that cleanup:
+time without changing anything:
 
 ```powershell
-php tools\migrate.php --status      # lists every shipped migration and its pending state
+php tools\migrate.php --status      # [ ok ] 0001_… / [todo] 0002_…  + "3 applied, 0 pending."
 ```
 
 If a migration fails, the runner stops at that file, prints the statement
@@ -198,9 +185,10 @@ Then open these URLs in order:
 | `http://127.0.0.1:8080/app` | the workspace: sidebar, KPIs, "System status" (engine + database) and "Start here" |
 | `http://127.0.0.1:8080/api/health` | `{"status":"ok","engine":{"ok":true,"executed":true,...},"database":{"ok":true,...}}` |
 
-The workspace, its schedules, optimisations and plans use the shared API. The
-public marketing page and `/api/health` are also available. Click the status pill
-in the top bar to re-run the engine probe.
+The workspace is honest about scope: schedules, optimisations and plans show
+empty states because the BBS import is the next thing being built, while the
+engine and database panels show **live** values from `/api/health`. Click the
+status pill in the top bar to re-run the engine probe.
 
 Working on the interface itself (optional — the app runs fine without it):
 
@@ -258,7 +246,7 @@ It runs seven checks and prints a final table. Expected output:
 
 ```
 ==> PHP unit tests
-PHP 8.2.4 | 287 tests | 2 272 assertions | 0 failure(s) | 24 ms
+PHP 8.2.4 | 75 tests | 255 assertions | 0 failure(s) | 24 ms
 
 ==> PHP front-controller smoke test
 front controller smoke: PASS (status=ok)
@@ -267,11 +255,11 @@ front controller smoke: PASS (status=ok)
 ../public/assets/index-XXXXXXXX.js  ...  ✓ built in 900ms
 
 ==> Front-end consistency (classes, tokens)
-stylesheet: 359 class selectors, 41 tokens, 245 classes used in TSX
+stylesheet: 134 class selectors, 38 tokens, 131 classes used in TSX
 0 problem(s).
 
 ==> Python solver tests
-Ran 118 tests in 6.0s ... OK
+Ran 13 tests in 0.2s ... OK
 
 ==> Engine probe (what /api/health runs)
 {"ok":true,...,"ortools":"9.15.6755","solvers":{"glop":true,"scip":true,"cbc":true}}
@@ -280,16 +268,14 @@ Ran 118 tests in 6.0s ... OK
 [ ok ] 0001_uploads_and_schedule.sql
 [ ok ] 0002_optimisations.sql
 [ ok ] 0003_operations.sql
-[ ok ] 0004_authentication.sql
-[ ok ] 0005_remove_account_authentication.sql
 
-5 applied, 0 pending.
+3 applied, 0 pending.
 
 ==> Validation against exact MIPs
 claims of proven optimality: 120   non-optimal outcomes: 0   failures: 0
 
 ==> Documentation checks
-57 markdown files, 0 problem(s)
+25 markdown files, 0 problem(s)
 
 Suite                              Status Detail
 -----                              ------ ------
@@ -297,7 +283,7 @@ php unit (tests/php/run.php)       PASS   see output above
 php smoke (tests/php/smoke.php)              PASS   PASS
 front end (npm run build)                    PASS   public/assets built
 check_frontend.py                            PASS   0 problem(s)
-python unittest (solver + probe)             PASS   118 tests
+python unittest (solver + probe)             PASS   13 tests
 engine probe (optimizer/health_probe.py)     PASS   "ok":true
 migrations (tools/migrate.php --status)      PASS   0 pending
 validate.py                                  PASS   120 trials, 0 failures
@@ -351,25 +337,25 @@ failure; paste the whole output when reporting.
 
 ## 8. What is verified where — read this before trusting a claim
 
-The agent's sandbox has Python, Node and WebAssembly PHP 8.4.29. There is no
-native PHP, PDO driver, MariaDB server or real browser here. That produces different
-levels of confidence, and the project uses them explicitly:
+The agent's sandbox has Python, Node and a WebAssembly PHP (8.4) with **json and
+ctype only** — no mbstring, zip, dom, gd or PDO drivers. That produces three
+different levels of confidence, and the project uses them explicitly:
 
 | Area | Verified by agent? | How | Your check |
 |---|---|---|---|
 | Python solver, CLI, benchmarks, validation vs exact MIPs | **Yes, executed** | real CPython 3.12/3.11 runs with OR-Tools | `scripts\test.ps1` re-runs them |
-| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.29 (287 tests / 2,272 assertions) | same file on native PHP 8.2.4 |
+| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.1 (75 tests / 255 assertions) | same file on native PHP 8.2.4 |
 | Migration planning: ordering, naming, checksum immutability, SQL splitting | **Yes, executed** | pure functions in wasm PHP, plus a plan over the real `database/migrations/*.sql` | `scripts\test.ps1` |
 | Migration SQL actually applied to MariaDB | **No** | no MySQL server/driver in sandbox; statements parsed as MySQL DDL only | `scripts\setup.ps1`, then `php tools\migrate.php --status` |
 | `proc_open` → Python spawn, timeout, output capping | **No** | sandbox PHP lacks `proc_open`; argv/path/truncation logic is unit-tested | `/api/health` on your PC (it runs the real probe) |
-| Front end: TypeScript types, Vite build and API request regression | **Yes, executed** | `tsc --noEmit`, `vite build`, and 12 frontend tests in the sandbox | `npm run build` in `scripts\test.ps1` |
-| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/` and `/app`; report what looks off |
+| Front end: TypeScript types, Vite build, bundle | **Yes, executed** | `tsc --noEmit` + `vite build` in the sandbox (React 18, 183 kB JS / 58 kB gzip) | `npm run build` in `scripts\test.ps1` |
+| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/` and `/app`, report what looks off |
 | Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
 | PHP serving HTML (`/`, `/app/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
 | PHP syntax of every file | **Yes** | PHP parser pass over all files | `php -l` if you want |
 | Excel and PDF export | **Yes** | both writers are pure PHP — `tools\export.php` / `tools\export_pdf.php` build the fixture plans in the sandbox, and `tools\export_check.py` / `tools\pdf_check.py` re-read them with openpyxl / pypdf | you open the same files in Excel and a PDF reader |
 | Database access, migrations | **No** | no MySQL driver in sandbox | `scripts\setup.ps1` then health |
-| Composer / npm / Vite builds | **Partly** | npm dependencies and Vite build executed in sandbox; Composer/native Windows scripts not executed | `scripts\setup.ps1` |
+| Composer / npm / Vite builds | **No** | not installed in sandbox | `scripts\setup.ps1` |
 | Windows paths, PowerShell scripts, encoding | **No** | no Windows environment | first run, then report |
 
 Rules that follow from this, and are enforced in `docs/AGENTS.md`:

@@ -145,11 +145,10 @@ $schedulesApi = static function () use ($config): SchedulesApi {
         $service,
         RowValidator::fromConfig($config),
         $config->getInt('limits.max_upload_bytes', 10_485_760),
-        null,
     );
 };
 
-$router->post('/api/uploads', static function (array $params) use ($schedulesApi): array {
+$router->post('/api/uploads', static function () use ($schedulesApi): array {
     if (!Request::sameOrigin($_SERVER['HTTP_ORIGIN'] ?? null, $_SERVER['HTTP_HOST'] ?? null)) {
         return ApiResponse::refuse('E2008', 'Cross-site upload refused.');
     }
@@ -237,6 +236,7 @@ $router->get('/api/optimisations/{id}/export.csv', static function (array $param
 $router->get('/', static fn (): array => Html::spa($publicDir));
 $router->get('/app', static fn (): array => Html::spa($publicDir));
 $router->get('/app/{section}', static fn (): array => Html::spa($publicDir));
+
 $match = $router->resolve($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 
 if ($match === null) {

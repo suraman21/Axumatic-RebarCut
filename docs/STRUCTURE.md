@@ -6,7 +6,7 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 ```
 rebar/
 ├── app/                          PHP 8.2 application (PSR-4: App\)
-│   ├── Http/                     routing, JSON in/out, rate limits     (Phase 1)
+│   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
 │   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
@@ -42,13 +42,6 @@ rebar/
 │   ├── lib/                      tiny history router, useHealth hook
 │   ├── styles/app.css            design tokens + every component style
 │   └── public/favicon.svg        copied to public/assets/ by Vite
-├── mobile/                       online-first Flutter Android client (ADR-0032)
-│   ├── pubspec.yaml              pinned Flutter dependencies
-│   ├── lib/api/                  HTTPS API client, JSON models, request builder
-│   ├── lib/screens/              upload, mapping, workspace and plan screens
-│   ├── lib/app.dart              workspace startup and configuration screen
-│   ├── android/                  Android shell; local keys/properties ignored
-│   └── test/                     API/request/model contract regressions
 ├── optimizer/                    Python optimisation engine (exists, tested)
 │   ├── __init__.py  solver.py  cli.py  health_probe.py
 │   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
@@ -106,8 +99,7 @@ rebar/
 | Anything that starts or supervises Python | `app/Process/` | anywhere else — one place only |
 | Excel rendering | `app/Spreadsheet/` | the endpoint, and never in Python |
 | PDF rendering | `app/Pdf/` | the endpoint, and never in Python |
-| Optimisation mathematics | `optimizer/solver.py` | PHP or the online Flutter client |
-| Flutter API transport/models/screens | `mobile/lib/` | `optimizer/` or a second backend |
+| Optimisation mathematics | `optimizer/solver.py` | PHP |
 | A benchmark, probe or maintenance script | `tools/` | `app/` |
 | A decision | `docs/ADR/` | a commit message or chat |
 | Work to be done | `docs/TASKS.md` | code comments, TODOs, issues |
