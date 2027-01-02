@@ -41,7 +41,7 @@ $laravelEnv = static function (string $key, mixed $default = null): mixed {
 };
 
 return [
-    // Laravel 13 configuration keys. The legacy nested "app" key is retained
+    // Laravel configuration keys. The legacy nested "app" key is retained
     // below so the existing custom PHP front controller keeps working.
     'name' => $laravelEnv('APP_NAME', 'Axumatic RebarCut'),
     'env' => $laravelEnv('APP_ENV', 'production'),

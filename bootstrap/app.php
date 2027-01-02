@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Laravel 13 application front controller. public/index.php dispatches here;
+ * Laravel application front controller. public/index.php dispatches here;
  * legacy/index.php remains only for an explicit operator rollback.
  */
 
