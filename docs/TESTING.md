@@ -24,27 +24,45 @@ prints its own output and exit status.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests/php/run.php` | 322 tests / 2,454 assertions in native PHP 8.3.16 (latest local run); prior PHP-WASM evidence is recorded in `STATUS.md` | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests/php/run.php` | 327 tests / 2,489 assertions in PHP-WASM 8.5.14 | a logic regression in `app/` — no DB, no Python involved |
+| Laravel/guest features | `vendor/bin/phpunit --configuration phpunit.xml` | 58 tests / 333 assertions in PHP-WASM 8.5.14 | guest isolation/session/CSRF/upload/export, legacy compatibility or routing regression |
 | PHP smoke | `php tests/php/smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
-| Front end | `npm run typecheck`, `npm run test:frontend`, `npm run build` | typecheck + 16 frontend tests + 1 bundle | a TypeScript error, frontend regression, or broken import in `resources/` |
-| Front-end consistency | `python3 tools/check_frontend.py` | 268 selectors / 38 tokens / 235 classes used | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
+| Front end | `npm run typecheck`, `npm run test:frontend`, `npm run build` | typecheck + 13 frontend tests + 1 bundle | a TypeScript error, frontend regression, or broken import in `resources/` |
+| Flutter | `flutter analyze && flutter test` from `mobile/` | written, not executed in this sandbox | native guest-token/API regression; a real Android flow is still required |
+| Front-end consistency | `python3 tools/check_frontend.py` | 268 selectors / 38 tokens / 222 classes used | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
 | Python unit | `python3 -m unittest discover -s tests` (or the target venv) | 118 tests passed with pinned wheels | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `python3 optimizer/health_probe.py` (or the target venv) | 1 JSON line | OR-Tools or a solver is missing from the environment |
 | Migrations | `php tools/migrate.php --status` | 5 migration files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
-| Docs | `python3 tools/check_docs.py` | 63 files | a broken link/heading/claim-tag slipped in |
+| Docs | `python3 tools/check_docs.py` | 65 Markdown files | a broken link/heading/claim-tag slipped in |
 | Schedule at scale | `python3 tools/benchmark_parse.py --sizes 500,2000,5000,10000` | 8 runs (csv + xlsx) | the reader slowed down unexpectedly, or the generated schedule no longer matches the customer layout |
 | Import pipeline (real) | `php tools/pipeline.php --file tests/fixtures/bbs/footing-schedule.xlsx` | expect `23 bars of 12 000 mm` | the reader, `proc_open`, the venv or the engine is broken on the available target — run it there and record the output |
 | Workbook, independent reader | `python3 tools\export_check.py --stock 12m` (also `6m`) | 4 sheets / 23 bars / 127 drawn shapes | Excel's own format is no longer what openpyxl reads: a broken part, a lost banner, an autofilter creeping back in, gridlines switched off, or a bar whose drawing went empty (the shape count is read out of `xl/drawings/drawing1.xml` because openpyxl cannot see shapes) |
 | PDF, independent reader | `python3 tools\pdf_check.py --stock 12m` (also `6m`, `--bars 2000`) | 3 pages / A4 / 248 filled rectangles / `Page 1 of 3` | a real PDF reader (pypdf) can no longer read the file, the text stopped being extractable, `Ø` was lost in transcoding, or the bars are no longer drawn |
 | Plan alternatives | `python3 tools/plan_alternatives.py --stock 12m` | Ø16: 13 patterns / 10 plans / 3 two-pattern | the enumeration disagrees with the engine's bar count, or a plan no longer reconciles the demand — it is the OR-Tools-free second opinion |
 
-The authentication tests use public, precomputed JWT vectors
+Current guest tests cover anonymous browser workspace creation and persistence,
+XSRF-cookie creation, route-level guest upload/history, CSV/PDF/XLSX export and
+cross-workspace export denial, private isolation between browser/mobile owners,
+malformed and cross-workspace guest tokens, session-less fail-closed behavior,
+and retired account-page redirects. `tests/php/Feature/GuestWorkspaceTest.php`
+is the focused suite; the full Laravel feature suite currently passes **58 tests
+/ 333 assertions** in PHP-WASM. The upload test injects the recorded reader into
+`SchedulesApiFactory`; production still uses the real Python runner. Flutter
+guest-token/API tests are written but require a Flutter SDK and are not claimed
+as executed here.
+
+Legacy authentication tests use public, precomputed JWT vectors
 (`tests/fixtures/clerk-jwt-vectors.json`) to exercise real RS256 verification,
-tamper rejection, audience/expiry checks and cross-user ownership. The fixture
-contains only a public JWK and signed tokens, never private key material or a
-deployment credential. Frontend tests additionally run with
-`npm run test:frontend` (16 tests), including fresh Bearer-token attachment.
+tamper rejection, audience/issuer/expiry checks and cross-user ownership. The
+second public-only fixture, `tests/fixtures/clerk-jwt-wrong-issuer.json`, proves
+that a correctly signed token is still rejected when its issuer does not match
+the configured issuer. Neither fixture contains private key material or a
+deployment credential. Legacy Passport tests additionally cover confidential
+client-secret hashing, revoked-token project access, scopes and refresh-token
+rotation. These are compatibility tests, not requirements for current guests.
+Frontend tests run with `npm run test:frontend` (**13 tests**), including
+same-origin session/CSRF behavior and first-write anonymous bootstrap.
 
 Notes that matter when reading a failure:
 

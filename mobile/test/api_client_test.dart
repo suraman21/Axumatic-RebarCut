@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('protected requests use a fresh token and decode the data envelope', () async {
+  test('requests use a fresh workspace token and decode the data envelope', () async {
     var tokenCalls = 0;
     final authorizations = <String?>[];
     final client = ApiClient(
@@ -96,7 +96,7 @@ void main() {
     client.dispose();
   });
 
-  test('a missing session fails closed before making a protected request', () async {
+  test('a missing workspace identity fails closed before making a request', () async {
     var requests = 0;
     final client = ApiClient(
       baseUri: Uri.parse('https://plans.example.test'),

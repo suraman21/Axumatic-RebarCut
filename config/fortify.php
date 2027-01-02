@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Laravel\Fortify\Features;
+
 return [
     'guard' => 'web',
     'middleware' => ['web'],
@@ -15,26 +17,24 @@ return [
     'domain' => null,
     'lowercase_usernames' => true,
 
-    // The existing users table has no name column; email_verified_at is added
-    // only by the additive 0005 migration. The approved recovery flow uses OTP
-    // rather than Fortify's default email link. Custom actions/routes will enable
-    // only the approved features after their schema and tests are ready. In
-    // particular, no 2FA or passkeys feature.
+    // AppServiceProvider/FortifyServiceProvider suppress Fortify's package
+    // routes. These flags retain the historical compatibility pipeline only;
+    // custom routes in routes/web.php are not used by current guest clients.
+    // OTP is never a second login factor, and 2FA/passkeys are not enabled.
     'features' => [
-        // Features::registration(),
-        // Features::resetPasswords(),
-        // Features::emailVerification(),
-        // Features::updateProfileInformation(),
-        // Features::updatePasswords(),
+        Features::registration(),
+        Features::resetPasswords(),
+        Features::emailVerification(),
     ],
 
     'limiters' => [
         'login' => 'login',
+        'otp' => 'otp',
     ],
 
     'redirects' => [
         'login' => '/app',
-        'logout' => '/',
+        'logout' => '/app',
         'register' => '/app',
         'email-verification' => '/app',
         'password-reset' => '/app',

@@ -34,7 +34,7 @@ class User extends Authenticatable implements OAuthenticatable
     protected $keyType = 'string';
 
     /** Only registration-safe fields are mass assignable; roles are never client-controlled. */
-    protected $fillable = ['email', 'password'];
+    protected $fillable = ['first_name', 'last_name', 'email', 'password'];
 
     protected $hidden = ['password_hash'];
 
@@ -49,6 +49,25 @@ class User extends Authenticatable implements OAuthenticatable
 
     /** The existing schema has no remember_token column; remember-me is disabled. */
     protected $rememberTokenName = '';
+
+    /** Never read or write a nonexistent remember-token attribute. */
+    public function getRememberToken()
+    {
+        return null;
+    }
+
+    public function setRememberToken($value)
+    {
+        // Fortify's reset completion calls this hook. Keeping it a no-op avoids
+        // adding a remember_token column or issuing an unusable recaller cookie.
+    }
+
+    public function hasVerifiedEmail(): bool
+    {
+        $verifiedAt = $this->getAttribute('email_verified_at');
+
+        return $verifiedAt !== null && $verifiedAt !== '';
+    }
 
     protected static function booted(): void
     {

@@ -31,9 +31,6 @@ def releaseSigningConfigured = keystorePropertiesFile.exists() &&
 android {
     namespace "com.axumatic.rebarcut"
     compileSdkVersion 36
-    // jni (pulled in by the pinned Clerk SDK) requires this NDK version.
-    ndkVersion = "28.2.13676358"
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

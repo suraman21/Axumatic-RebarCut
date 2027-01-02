@@ -37,7 +37,7 @@ return [
         Assert::same('pending', $step['state']);
     },
 
-    'authentication package routes stay disabled until the approved flows exist' => static function () use ($root): void {
+    'authentication package routes stay suppressed while the approved custom flows and rollback remain' => static function () use ($root): void {
         $provider = (string) file_get_contents($root . '/app/Providers/AppServiceProvider.php');
         $frontController = (string) file_get_contents($root . '/public/index.php');
 
@@ -47,8 +47,40 @@ return [
         Assert::contains('Passport::$deviceCodeGrantEnabled = false;', $provider);
         Assert::contains('Passport::$passwordGrantEnabled = false;', $provider);
         Assert::contains('Passport::$implicitGrantEnabled = false;', $provider);
+        Assert::contains('LaravelFrontController::dispatch()', $frontController);
+        Assert::contains('LEGACY_FRONT_CONTROLLER', $frontController);
+        Assert::true(is_file($root . '/legacy/index.php'));
         Assert::false(str_contains($frontController, 'LARAVEL_ENABLED'));
-        Assert::false(str_contains($frontController, 'bootstrap/app.php'));
+    },
+
+    'the Fortify OTP migration is additive and preserves binary ownership keys' => static function () use ($root): void {
+        $contents = [];
+        foreach (glob($root . '/database/migrations/*.sql') ?: [] as $path) {
+            $contents[basename($path)] = (string) file_get_contents($path);
+        }
+        $plan = MigrationSet::plan($contents, []);
+        $step = null;
+        foreach ($plan['steps'] as $candidate) {
+            if ($candidate['name'] === '0006_fortify_account_otp.sql') {
+                $step = $candidate;
+            }
+        }
+
+        Assert::false($plan['blocked'], implode("\n", $plan['problems']));
+        Assert::notNull($step);
+        Assert::same('pending', $step['state']);
+        $sql = $contents['0006_fortify_account_otp.sql'];
+        Assert::same(2, substr_count($sql, 'ALTER TABLE users ADD COLUMN'));
+        Assert::contains('first_name VARCHAR(100) NULL', $sql);
+        Assert::contains('last_name VARCHAR(100) NULL', $sql);
+        Assert::contains('CREATE TABLE IF NOT EXISTS email_otps', $sql);
+        Assert::contains('PRIMARY KEY (user_id, purpose)', $sql);
+        Assert::contains('FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE', $sql);
+        Assert::same(0, preg_match('/ALTER TABLE users\\s+MODIFY/i', $sql));
+        Assert::contains('id            BINARY(16)', $contents['0001_uploads_and_schedule.sql']);
+        Assert::contains("role          ENUM('admin','member')", $contents['0001_uploads_and_schedule.sql']);
+        Assert::contains('ALTER TABLE users MODIFY email VARCHAR(190) NULL', $contents['0004_authentication.sql']);
+        Assert::contains('ALTER TABLE users MODIFY password_hash VARCHAR(255) NULL', $contents['0004_authentication.sql']);
     },
 
     'binary UUID builders cover Laravel multi-key and Passport query paths' => static function () use ($root): void {

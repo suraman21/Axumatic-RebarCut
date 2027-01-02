@@ -4,7 +4,7 @@
  * without a base URL or CORS.
  */
 
-import { readApiToken } from '../lib/apiAuth';
+import { csrfHeaders, ensureCsrfToken, requiresCsrf } from '../lib/apiAuth';
 
 export type SolverAvailability = {
   glop?: boolean;
@@ -111,14 +111,17 @@ export class ApiError extends Error {
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string; details?: { detail?: string }; correlation_id?: string } };
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = await readApiToken();
+  const method = (init?.method ?? 'GET').toUpperCase();
   let response: Response;
   try {
+    if (requiresCsrf(method)) await ensureCsrfToken();
     response = await fetch(path, {
       ...init,
+      method,
+      credentials: 'same-origin',
       headers: {
         accept: 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...csrfHeaders(method),
         ...(init?.headers ?? {}),
       },
     });

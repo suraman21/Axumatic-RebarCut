@@ -94,7 +94,7 @@ const LIVE = [
 ];
 
 const NEXT = [
-  'Bar Bending Schedule import (.xlsx / .xls / .csv) with column mapping',
+  'Bar Bending Schedule import (.xlsx / .xlsm / .csv) with column mapping',
   'Project sharing, roles and per-account reuse thresholds',
   'Printable cutting plans (PDF) and Excel hand-off to the shear line',
 ];
@@ -135,7 +135,7 @@ export function Landing() {
               </p>
               <div className="row">
                 <AppLink to="/app" className="btn btn--brand">
-                  Open the workspace
+                  Start calculating — no account needed
                   <IconArrow width={16} height={16} />
                 </AppLink>
                 <a className="btn btn--ghost" href="#benchmarks">
@@ -370,8 +370,8 @@ export function Landing() {
           <div className="page">
             <SectionHead
               eyebrow="Plans"
-              title="Priced per account, not per bar"
-              lede="Early access is free while import and export ship. There is no card, no trial countdown and no per-solve metering to worry about."
+              title="Free to start, with no account required"
+              lede="Early access is free while import and export ship. There is no sign-up, card, trial countdown and no per-solve metering to worry about."
             />
             <div className="pricing">
               <article className="plan-card">
@@ -383,7 +383,7 @@ export function Landing() {
                 </div>
                 <ul>
                   <li>
-                    <IconCheck /> One account, one project
+                    <IconCheck /> No account, immediate access
                   </li>
                   <li>
                     <IconCheck /> Pattern-based optimisation with optimality labels
@@ -404,7 +404,7 @@ export function Landing() {
                 <div className="plan-card__head">
                   <span className="plan-card__name">Fabricator</span>
                   <div className="plan-card__price">
-                    Per account <span>billed monthly</span>
+                    No account <span>required to start</span>
                   </div>
                 </div>
                 <ul>
@@ -418,7 +418,7 @@ export function Landing() {
                     <IconCheck /> Printable plans and Excel hand-off
                   </li>
                   <li>
-                    <IconCheck /> Per-account stock lengths, kerf and reuse thresholds
+                    <IconCheck /> Private stock lengths, kerf and reuse thresholds
                   </li>
                   <li>
                     <IconCheck /> Stored, reproducible results with audit trail
@@ -490,7 +490,7 @@ export function Landing() {
               <h2>Run your next BBS through the engine and compare the bar count.</h2>
               <p>
                 The workspace shows the engine’s live state, the plans you have produced and exactly
-                what is still being built. Sign in with your Clerk account to keep your schedules private.
+                what is still being built. No account is needed; your browser keeps this workspace private.
               </p>
               <div className="cta__actions">
                 <AppLink to="/app" className="btn btn--primary">

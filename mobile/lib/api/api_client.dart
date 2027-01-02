@@ -93,13 +93,13 @@ class ApiClient {
     } catch (_) {
       throw const ApiException(
         code: 'E1100',
-        message: 'Your Clerk session could not be refreshed. Sign in again.',
+        message: 'The private workspace could not be opened. Try again.',
       );
     }
     if (token == null || token.trim().isEmpty) {
       throw const ApiException(
         code: 'E1100',
-        message: 'Sign in to use the online workspace.',
+        message: 'No workspace identity is available. Reopen the app and try again.',
       );
     }
     headers['authorization'] = 'Bearer $token';
