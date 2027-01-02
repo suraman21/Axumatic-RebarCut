@@ -31,10 +31,10 @@ class ReceiveFile
         );
 
         try {
-            Storage::disk($this->disk)->put($path, $request->getContent(true));
+            Storage::disk($this->disk)->put($path, $request->getContent());
 
             return response()->noContent();
-        } catch (PathTraversalDetected) {
+        } catch (PathTraversalDetected $e) {
             abort(404);
         }
     }

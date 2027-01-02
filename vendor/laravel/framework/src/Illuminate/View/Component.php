@@ -12,10 +12,6 @@ use ReflectionClass;
 use ReflectionMethod;
 use ReflectionProperty;
 
-use function call_user_func;
-use function in_array;
-use function sprintf;
-
 abstract class Component
 {
     /**
@@ -89,16 +85,9 @@ abstract class Component
     protected static $ignoredParameterNames = [];
 
     /**
-     * The cache of blade view names for raw templates, keyed by template.
-     *
-     * @var array<string, string>
-     */
-    protected static $rawTemplateViewCache = [];
-
-    /**
      * Get the view / view contents that represent the component.
      *
-     * @return \Illuminate\Contracts\View\View|\Illuminate\Contracts\Support\Htmlable|\Illuminate\View\RawTemplate|\Closure|string
+     * @return \Illuminate\Contracts\View\View|\Illuminate\Contracts\Support\Htmlable|\Closure|string
      */
     abstract public function render();
 
@@ -167,10 +156,6 @@ abstract class Component
                 return $view;
             }
 
-            if ($view instanceof RawTemplate) {
-                return $this->createBladeViewFromRawTemplate($view);
-            }
-
             return $this->extractBladeViewFromString($view);
         };
 
@@ -199,20 +184,6 @@ abstract class Component
         }
 
         return static::$bladeViewCache[$key] = $this->createBladeViewFromString($this->factory(), $contents);
-    }
-
-    /**
-     * Create a Blade view from the given raw template.
-     *
-     * @return string
-     */
-    protected function createBladeViewFromRawTemplate(RawTemplate $template)
-    {
-        $key = sprintf('%s::%s', static::class, $template->template);
-
-        return static::$rawTemplateViewCache[$key] ??= $this->createBladeViewFromString(
-            $this->factory(), $template->template
-        );
     }
 
     /**
@@ -264,13 +235,14 @@ abstract class Component
      */
     protected function extractPublicProperties()
     {
-        $class = static::class;
+        $class = get_class($this);
 
         if (! isset(static::$propertyCache[$class])) {
             $reflection = new ReflectionClass($this);
 
             static::$propertyCache[$class] = (new Collection($reflection->getProperties(ReflectionProperty::IS_PUBLIC)))
-                ->reject(fn (ReflectionProperty $property): bool => $property->isStatic() || $this->shouldIgnore($property->getName()))
+                ->reject(fn (ReflectionProperty $property) => $property->isStatic())
+                ->reject(fn (ReflectionProperty $property) => $this->shouldIgnore($property->getName()))
                 ->map(fn (ReflectionProperty $property) => $property->getName())
                 ->all();
         }
@@ -291,7 +263,7 @@ abstract class Component
      */
     protected function extractPublicMethods()
     {
-        $class = static::class;
+        $class = get_class($this);
 
         if (! isset(static::$methodCache[$class])) {
             $reflection = new ReflectionClass($this);
@@ -313,6 +285,7 @@ abstract class Component
     /**
      * Create a callable variable from the given method.
      *
+     * @param  \ReflectionMethod  $method
      * @return mixed
      */
     protected function createVariableFromMethod(ReflectionMethod $method)
@@ -325,7 +298,8 @@ abstract class Component
     /**
      * Create an invokable, toStringable variable for the given component method.
      *
-     * @return \Illuminate\View\InvokableComponentVariable<mixed>
+     * @param  string  $method
+     * @return \Illuminate\View\InvokableComponentVariable
      */
     protected function createInvokableVariable(string $method)
     {
@@ -366,7 +340,6 @@ abstract class Component
             'forgetFactory',
             'forgetComponentsResolver',
             'resolveComponentsUsing',
-            'ignoredParameterNames',
         ], $this->except);
     }
 
@@ -386,6 +359,7 @@ abstract class Component
     /**
      * Set the extra attributes that the component should make available.
      *
+     * @param  array  $attributes
      * @return $this
      */
     public function withAttributes(array $attributes)
@@ -400,6 +374,7 @@ abstract class Component
     /**
      * Get a new attribute bag instance.
      *
+     * @param  array  $attributes
      * @return \Illuminate\View\ComponentAttributeBag
      */
     protected function newAttributeBag(array $attributes = [])
@@ -437,7 +412,9 @@ abstract class Component
      */
     protected function factory()
     {
-        static::$factory ??= Container::getInstance()->make('view');
+        if (is_null(static::$factory)) {
+            static::$factory = Container::getInstance()->make('view');
+        }
 
         return static::$factory;
     }
@@ -475,7 +452,6 @@ abstract class Component
     public static function flushCache()
     {
         static::$bladeViewCache = [];
-        static::$rawTemplateViewCache = [];
         static::$constructorParametersCache = [];
         static::$methodCache = [];
         static::$propertyCache = [];

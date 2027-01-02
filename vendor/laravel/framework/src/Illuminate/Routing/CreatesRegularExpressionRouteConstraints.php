@@ -67,6 +67,7 @@ trait CreatesRegularExpressionRouteConstraints
      * Specify that the given route parameters must be one of the given values.
      *
      * @param  array|string  $parameters
+     * @param  array  $values
      * @return $this
      */
     public function whereIn($parameters, array $values)
@@ -89,7 +90,7 @@ trait CreatesRegularExpressionRouteConstraints
     protected function assignExpressionToParameters($parameters, $expression)
     {
         return $this->where(Collection::wrap($parameters)
-            ->mapWithKeys(fn ($parameter): array => [$parameter => $expression])
+            ->mapWithKeys(fn ($parameter) => [$parameter => $expression])
             ->all());
     }
 }

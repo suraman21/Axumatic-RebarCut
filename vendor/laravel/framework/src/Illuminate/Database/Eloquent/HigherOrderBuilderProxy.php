@@ -15,15 +15,21 @@ class HigherOrderBuilderProxy
     protected $builder;
 
     /**
+     * The method being proxied.
+     *
+     * @var string
+     */
+    protected $method;
+
+    /**
      * Create a new proxy instance.
      *
      * @param  \Illuminate\Database\Eloquent\Builder<*>  $builder
-     * @param  string  $method  The method being proxied.
+     * @param  string  $method
      */
-    public function __construct(
-        Builder $builder,
-        protected $method,
-    ) {
+    public function __construct(Builder $builder, $method)
+    {
+        $this->method = $method;
         $this->builder = $builder;
     }
 

@@ -13,15 +13,17 @@ class ParallelTestingServiceProvider extends ServiceProvider implements Deferrab
     use TestCaches, TestDatabases, TestViews;
 
     /**
-     * Bootstrap any console services.
+     * Boot the application's service providers.
      *
      * @return void
      */
-    public function bootConsole()
+    public function boot()
     {
-        $this->bootTestCache();
-        $this->bootTestDatabase();
-        $this->bootTestViews();
+        if ($this->app->runningInConsole()) {
+            $this->bootTestCache();
+            $this->bootTestDatabase();
+            $this->bootTestViews();
+        }
     }
 
     /**
@@ -32,7 +34,7 @@ class ParallelTestingServiceProvider extends ServiceProvider implements Deferrab
     public function register()
     {
         if ($this->app->runningInConsole()) {
-            $this->app->singleton(ParallelTesting::class, function (): ParallelTesting {
+            $this->app->singleton(ParallelTesting::class, function () {
                 return new ParallelTesting($this->app);
             });
         }

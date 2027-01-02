@@ -5,20 +5,25 @@ namespace Illuminate\Cache;
 class MemcachedLock extends Lock
 {
     /**
+     * The Memcached instance.
+     *
+     * @var \Memcached
+     */
+    protected $memcached;
+
+    /**
      * Create a new lock instance.
      *
-     * @param  \Memcached  $memcached  The Memcached instance.
+     * @param  \Memcached  $memcached
      * @param  string  $name
      * @param  int  $seconds
      * @param  string|null  $owner
      */
-    public function __construct(
-        protected $memcached,
-        $name,
-        $seconds,
-        $owner = null,
-    ) {
+    public function __construct($memcached, $name, $seconds, $owner = null)
+    {
         parent::__construct($name, $seconds, $owner);
+
+        $this->memcached = $memcached;
     }
 
     /**
@@ -29,7 +34,7 @@ class MemcachedLock extends Lock
     public function acquire()
     {
         return $this->memcached->add(
-            $this->name, $this->owner, $this->calculateExpiration($this->seconds)
+            $this->name, $this->owner, $this->seconds
         );
     }
 
@@ -49,7 +54,7 @@ class MemcachedLock extends Lock
             return false;
         }
 
-        return $this->memcached->cas($value['cas'], $this->name, $this->owner, $this->calculateExpiration($seconds));
+        return $this->memcached->cas($value['cas'], $this->name, $this->owner, $seconds);
     }
 
     /**
@@ -83,21 +88,6 @@ class MemcachedLock extends Lock
      */
     protected function getCurrentOwner()
     {
-        $owner = $this->memcached->get($this->name);
-
-        return $this->memcached->getResultCode() === \Memcached::RES_SUCCESS ? $owner : null;
-    }
-
-    /**
-     * Get the Memcached expiration value for the given number of seconds.
-     *
-     * Memcached treats expirations over 30 days as UNIX timestamps, so long durations are converted to timestamps.
-     *
-     * @param  int  $seconds
-     * @return int
-     */
-    protected function calculateExpiration($seconds)
-    {
-        return $seconds > 60 * 60 * 24 * 10 ? $this->availableAt($seconds) : $seconds;
+        return $this->memcached->get($this->name);
     }
 }

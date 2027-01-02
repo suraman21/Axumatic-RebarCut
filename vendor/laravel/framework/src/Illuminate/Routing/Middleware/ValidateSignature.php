@@ -56,6 +56,7 @@ class ValidateSignature
      * Handle an incoming request.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Closure  $next
      * @param  array|null  $args
      * @return \Illuminate\Http\Response
      *
@@ -75,11 +76,12 @@ class ValidateSignature
     /**
      * Parse the additional arguments given to the middleware.
      *
+     * @param  array  $args
      * @return array
      */
     protected function parseArguments(array $args)
     {
-        $relative = $args !== [] && $args[0] === 'relative';
+        $relative = ! empty($args) && $args[0] === 'relative';
 
         if ($relative) {
             array_shift($args);

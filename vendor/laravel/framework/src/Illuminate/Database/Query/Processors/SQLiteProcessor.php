@@ -2,8 +2,6 @@
 
 namespace Illuminate\Database\Query\Processors;
 
-use function in_array;
-
 class SQLiteProcessor extends Processor
 {
     /** @inheritDoc */
@@ -11,7 +9,7 @@ class SQLiteProcessor extends Processor
     {
         $hasPrimaryKey = array_sum(array_column($results, 'primary')) === 1;
 
-        return array_map(function ($result) use ($hasPrimaryKey, $sql): array {
+        return array_map(function ($result) use ($hasPrimaryKey, $sql) {
             $result = (object) $result;
 
             $type = strtolower($result->type);
@@ -27,14 +25,7 @@ class SQLiteProcessor extends Processor
             $isGenerated = in_array($result->extra, [2, 3]);
 
             $expression = $isGenerated && preg_match(
-                '/\b'.$safeName.'\b[^,]+\s+as\s+\((?x:(
-                    (?>
-                        [^()\'"`[\/-]++
-                        | \'[^\']*\' | "[^"]*" | `[^`]*` | \[[^]]*]
-                        | \/\*.*?\*\/ | --[^\n]* | [\/-]
-                        | \((?1)\)
-                    )*
-                ))\)/is',
+                '/\b'.$safeName.'\b[^,]+\s+as\s+\(((?:[^()]+|\((?:[^()]+|\([^()]*\))*\))*)\)/i',
                 $sql,
                 $matches
             ) === 1 ? $matches[1] : null;
@@ -65,7 +56,7 @@ class SQLiteProcessor extends Processor
     {
         $primaryCount = 0;
 
-        $indexes = array_map(function ($result) use (&$primaryCount): array {
+        $indexes = array_map(function ($result) use (&$primaryCount) {
             $result = (object) $result;
 
             if ($isPrimary = (bool) $result->primary) {
@@ -82,7 +73,7 @@ class SQLiteProcessor extends Processor
         }, $results);
 
         if ($primaryCount > 1) {
-            $indexes = array_filter($indexes, fn (array $index): bool => $index['name'] !== 'primary');
+            $indexes = array_filter($indexes, fn ($index) => $index['name'] !== 'primary');
         }
 
         return $indexes;
@@ -91,7 +82,7 @@ class SQLiteProcessor extends Processor
     /** @inheritDoc */
     public function processForeignKeys($results)
     {
-        return array_map(function ($result): array {
+        return array_map(function ($result) {
             $result = (object) $result;
 
             return [

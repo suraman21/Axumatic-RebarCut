@@ -5,7 +5,7 @@ namespace Illuminate\Database\Console;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Database\Events\DatabaseBusy;
-use Illuminate\Support\Stringable;
+use Illuminate\Support\Collection;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'db:monitor')]
@@ -43,6 +43,9 @@ class MonitorCommand extends DatabaseInspectionCommand
 
     /**
      * Create a new command instance.
+     *
+     * @param  \Illuminate\Database\ConnectionResolverInterface  $connection
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      */
     public function __construct(ConnectionResolverInterface $connection, Dispatcher $events)
     {
@@ -76,7 +79,7 @@ class MonitorCommand extends DatabaseInspectionCommand
      */
     protected function parseDatabases($databases)
     {
-        return (new Stringable($databases))->explode(',')->map(function ($database): array {
+        return (new Collection(explode(',', $databases)))->map(function ($database) {
             if (! $database) {
                 $database = $this->laravel['config']['database.default'];
             }
@@ -105,7 +108,7 @@ class MonitorCommand extends DatabaseInspectionCommand
 
         $this->components->twoColumnDetail('<fg=gray>Database name</>', '<fg=gray>Connections</>');
 
-        $databases->each(function ($database): void {
+        $databases->each(function ($database) {
             $status = '['.$database['connections'].'] '.$database['status'];
 
             $this->components->twoColumnDetail($database['database'], $status);
@@ -122,7 +125,7 @@ class MonitorCommand extends DatabaseInspectionCommand
      */
     protected function dispatchEvents($databases)
     {
-        $databases->each(function ($database): void {
+        $databases->each(function ($database) {
             if ($database['status'] === '<fg=green;options=bold>OK</>') {
                 return;
             }

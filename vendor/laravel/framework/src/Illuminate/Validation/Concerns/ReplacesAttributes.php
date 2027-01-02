@@ -5,10 +5,6 @@ namespace Illuminate\Validation\Concerns;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
-use function array_slice;
-use function is_array;
-use function is_null;
-
 trait ReplacesAttributes
 {
     /**
@@ -242,9 +238,9 @@ trait ReplacesAttributes
      */
     protected function replaceMissingUnless($message, $attribute, $rule, $parameters)
     {
-        return $this->replaceWhileKeepingCase($message, [
-            'other' => $this->getDisplayableAttribute($parameters[0]),
-            'value' => $this->getDisplayableValue($parameters[0], $parameters[1]),
+        return strtr($message, [
+            ':other' => $this->getDisplayableAttribute($parameters[0]),
+            ':value' => $this->getDisplayableValue($parameters[0], $parameters[1]),
         ]);
     }
 
@@ -358,33 +354,6 @@ trait ReplacesAttributes
     protected function replaceInArrayKeys($message, $attribute, $rule, $parameters)
     {
         return $this->replaceIn($message, $attribute, $rule, $parameters);
-    }
-
-    /**
-     * Replace all place-holders for the array_keys rule.
-     *
-     * @param  string  $message
-     * @param  string  $attribute
-     * @param  string  $rule
-     * @param  array<int,string>  $parameters
-     * @return string
-     */
-    protected function replaceArrayKeys($message, $attribute, $rule, $parameters)
-    {
-        $message = $this->replaceIn($message, $attribute, $rule, $parameters);
-
-        $value = $this->getValue($attribute);
-
-        $unexpected = is_array($value)
-            ? array_keys(array_diff_key($value, array_fill_keys($parameters, '')))
-            : [];
-
-        $unexpected = array_map(
-            fn ($key) => $this->getDisplayableValue($attribute, $key),
-            $unexpected,
-        );
-
-        return $this->replaceWhileKeepingCase($message, ['unexpected' => implode(', ', $unexpected)]);
     }
 
     /**
@@ -963,13 +932,13 @@ trait ReplacesAttributes
 
         $cases = array_reduce(
             array_keys($mapping),
-            fn (array $carry, string $placeholder): array => [...$carry, ...array_map(fn (callable $fn): string => ':'.$fn($placeholder), $fn)],
+            fn (array $carry, string $placeholder) => [...$carry, ...array_map(fn (callable $fn) => ':'.$fn($placeholder), $fn)],
             [],
         );
 
         $replacements = array_reduce(
             array_values($mapping),
-            fn (array $carry, string $parameter): array => [...$carry, ...array_map(fn (callable $fn) => $fn($parameter), $fn)],
+            fn (array $carry, string $parameter) => [...$carry, ...array_map(fn (callable $fn) => $fn($parameter), $fn)],
             [],
         );
 

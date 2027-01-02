@@ -11,40 +11,17 @@ use Illuminate\Database\Eloquent\Relations\Concerns\ComparesRelatedModels;
 use Illuminate\Database\Eloquent\Relations\Concerns\InteractsWithDictionary;
 use Illuminate\Database\Eloquent\Relations\Concerns\SupportsDefaultModels;
 use Illuminate\Database\Query\JoinClause;
-use Illuminate\Support\Str;
-
-use function is_null;
 
 /**
  * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
  * @template TIntermediateModel of \Illuminate\Database\Eloquent\Model
  * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
  *
- * @template-covariant TResult of TRelatedModel|null = TRelatedModel|null
- *
- * @extends \Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough<TRelatedModel, TIntermediateModel, TDeclaringModel, TResult>
+ * @extends \Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough<TRelatedModel, TIntermediateModel, TDeclaringModel, ?TRelatedModel>
  */
 class HasOneThrough extends HasOneOrManyThrough implements SupportsPartialRelations
 {
-    use ComparesRelatedModels, CanBeOneOfMany, InteractsWithDictionary;
-
-    /** @use SupportsDefaultModels<TRelatedModel, TDeclaringModel> */
-    use SupportsDefaultModels {
-        withDefault as protected withDefaultModel;
-    }
-
-    /**
-     * Return a new model instance in case the relationship does not exist.
-     *
-     * @param  \Closure|array|bool  $callback
-     * @return $this
-     *
-     * @phpstan-this-out static<TRelatedModel, TIntermediateModel, TDeclaringModel, ($callback is false|array{} ? TRelatedModel|null : TRelatedModel)>
-     */
-    public function withDefault($callback = true)
-    {
-        return $this->withDefaultModel($callback);
-    }
+    use ComparesRelatedModels, CanBeOneOfMany, InteractsWithDictionary, SupportsDefaultModels;
 
     /** @inheritDoc */
     public function getResults()
@@ -92,39 +69,11 @@ class HasOneThrough extends HasOneOrManyThrough implements SupportsPartialRelati
     /** @inheritDoc */
     public function getRelationExistenceQuery(Builder $query, Builder $parentQuery, $columns = ['*'])
     {
-        $query = parent::getRelationExistenceQuery($query, $parentQuery, $columns);
-
         if ($this->isOneOfMany()) {
             $this->mergeOneOfManyJoinsTo($query);
-
-            if ($parentQuery->getQuery()->from !== $query->getQuery()->from &&
-                $parentQuery->getQuery()->from === $this->throughParent->getTable()) {
-                $this->qualifyOneOfManyJoinWithThroughParentAlias($query);
-            }
         }
 
-        return $query;
-    }
-
-    /**
-     * Point the one-of-many join at the aliased intermediate table of a self-referencing existence query.
-     *
-     * @param  \Illuminate\Database\Eloquent\Builder<TRelatedModel>  $query
-     * @return void
-     */
-    protected function qualifyOneOfManyJoinWithThroughParentAlias(Builder $query)
-    {
-        $joins = $query->getQuery()->joins;
-
-        $alias = Str::afterLast($joins[0]->table, ' as ');
-
-        $join = last($joins);
-
-        foreach ($join->wheres as $key => $where) {
-            if (($where['second'] ?? null) === $this->getQualifiedFirstKeyName()) {
-                $join->wheres[$key]['second'] = $alias.'.'.$this->firstKey;
-            }
-        }
+        return parent::getRelationExistenceQuery($query, $parentQuery, $columns);
     }
 
     /** @inheritDoc */
@@ -159,16 +108,6 @@ class HasOneThrough extends HasOneOrManyThrough implements SupportsPartialRelati
     public function newRelatedInstanceFor(Model $parent)
     {
         return $this->related->newInstance();
-    }
-
-    /** @inheritDoc */
-    public function is($model)
-    {
-        return ! is_null($model) &&
-               ! is_null($this->getParentKey()) &&
-               $this->related->getTable() === $model->getTable() &&
-               $this->related->getConnectionName() === $model->getConnectionName() &&
-               (clone $this->query)->whereKey($model->getKey())->exists();
     }
 
     /** @inheritDoc */

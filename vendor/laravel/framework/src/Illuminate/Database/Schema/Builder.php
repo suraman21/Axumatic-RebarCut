@@ -11,12 +11,6 @@ use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 
-use function call_user_func;
-use function count;
-use function in_array;
-use function is_null;
-use function is_string;
-
 class Builder
 {
     use Macroable;
@@ -38,7 +32,7 @@ class Builder
     /**
      * The Blueprint resolver callback.
      *
-     * @var (\Closure(\Illuminate\Database\Connection, string, \Closure|null): \Illuminate\Database\Schema\Blueprint)|null
+     * @var \Closure(\Illuminate\Database\Connection, string, \Closure|null): \Illuminate\Database\Schema\Blueprint
      */
     protected $resolver;
 
@@ -63,6 +57,8 @@ class Builder
 
     /**
      * Create a new database Schema manager.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
      */
     public function __construct(Connection $connection)
     {
@@ -92,6 +88,7 @@ class Builder
     /**
      * Set the default morph key type for migrations.
      *
+     * @param  string  $type
      * @return void
      *
      * @throws \InvalidArgumentException
@@ -176,7 +173,7 @@ class Builder
         $table = $this->connection->getTablePrefix().$table;
 
         if ($sql = $this->grammar->compileTableExists($schema, $table)) {
-            return (bool) $this->connection->scalar($sql, [], false);
+            return (bool) $this->connection->scalar($sql);
         }
 
         foreach ($this->getTables($schema ?? $this->getCurrentSchemaName()) as $value) {
@@ -254,7 +251,7 @@ class Builder
      * Get the user-defined types that belong to the connection.
      *
      * @param  string|string[]|null  $schema
-     * @return list<array{name: string, schema: string, schema_qualified_name: string, type: string, category: string, implicit: bool}>
+     * @return list<array{name: string, schema: string, type: string, type: string, category: string, implicit: bool}>
      */
     public function getTypes($schema = null)
     {
@@ -288,12 +285,21 @@ class Builder
     {
         $tableColumns = array_map(strtolower(...), $this->getColumnListing($table));
 
-        return array_all($columns, fn (string $column) => in_array(strtolower($column), $tableColumns));
+        foreach ($columns as $column) {
+            if (! in_array(strtolower($column), $tableColumns)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
      * Execute a table builder callback if the given table has a given column.
      *
+     * @param  string  $table
+     * @param  string  $column
+     * @param  \Closure  $callback
      * @return void
      */
     public function whenTableHasColumn(string $table, string $column, Closure $callback)
@@ -306,6 +312,9 @@ class Builder
     /**
      * Execute a table builder callback if the given table doesn't have a given column.
      *
+     * @param  string  $table
+     * @param  string  $column
+     * @param  \Closure  $callback
      * @return void
      */
     public function whenTableDoesntHaveColumn(string $table, string $column, Closure $callback)
@@ -318,6 +327,10 @@ class Builder
     /**
      * Execute a table builder callback if the given table has a given index.
      *
+     * @param  string  $table
+     * @param  string|array  $index
+     * @param  \Closure  $callback
+     * @param  string|null  $type
      * @return void
      */
     public function whenTableHasIndex(string $table, string|array $index, Closure $callback, ?string $type = null)
@@ -330,6 +343,10 @@ class Builder
     /**
      * Execute a table builder callback if the given table doesn't have a given index.
      *
+     * @param  string  $table
+     * @param  string|array  $index
+     * @param  \Closure  $callback
+     * @param  string|null  $type
      * @return void
      */
     public function whenTableDoesntHaveIndex(string $table, string|array $index, Closure $callback, ?string $type = null)
@@ -346,8 +363,6 @@ class Builder
      * @param  string  $column
      * @param  bool  $fullDefinition
      * @return string
-     *
-     * @throws \InvalidArgumentException
      */
     public function getColumnType($table, $column, $fullDefinition = false)
     {
@@ -374,28 +389,10 @@ class Builder
     }
 
     /**
-     * Get the column for a given table.
-     *
-     * @param  string  $table
-     * @param  string  $column
-     * @return array{name: string, type: string, type_name: string, collation: string|null, nullable: bool, default: mixed, auto_increment: bool, comment: string|null, generation: array{type: string, expression: string|null}|null}
-     */
-    public function getColumn($table, $column)
-    {
-        foreach ($this->getColumns($table) as $value) {
-            if (strtolower($value['name']) === strtolower($column)) {
-                return $value;
-            }
-        }
-
-        return [];
-    }
-
-    /**
      * Get the columns for a given table.
      *
      * @param  string  $table
-     * @return list<array{name: string, type: string, type_name: string, collation: string|null, nullable: bool, default: mixed, auto_increment: bool, comment: string|null, generation: array{type: string, expression: string|null}|null}>
+     * @return list<array{name: string, type: string, type_name: string, nullable: bool, default: mixed, auto_increment: bool, comment: string|null, generation: array{type: string, expression: string|null}|null}>
      */
     public function getColumns($table)
     {
@@ -452,8 +449,6 @@ class Builder
     {
         $type = is_null($type) ? $type : strtolower($type);
 
-        $index = is_string($index) ? strtolower($index) : $index;
-
         foreach ($this->getIndexes($table) as $value) {
             $typeMatches = is_null($type)
                 || ($type === 'primary' && $value['primary'])
@@ -469,28 +464,10 @@ class Builder
     }
 
     /**
-     * Determine if the table has a given foreign key.
-     *
-     * @param  string  $table
-     * @param  array|string  $foreignKey
-     * @return bool
-     */
-    public function hasForeignKey($table, $foreignKey)
-    {
-        foreach ($this->getForeignKeys($table) as $value) {
-            if ($value['name'] === $foreignKey || $value['columns'] === $foreignKey) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Get the foreign keys for a given table.
      *
      * @param  string  $table
-     * @return list<array{name: string|null, columns: list<string>, foreign_schema: string|null, foreign_table: string, foreign_columns: list<string>, on_update: string|null, on_delete: string|null}>
+     * @return array
      */
     public function getForeignKeys($table)
     {
@@ -509,6 +486,7 @@ class Builder
      * Modify a table on the schema.
      *
      * @param  string  $table
+     * @param  \Closure  $callback
      * @return void
      */
     public function table($table, Closure $callback)
@@ -520,11 +498,12 @@ class Builder
      * Create a new table on the schema.
      *
      * @param  string  $table
+     * @param  \Closure  $callback
      * @return void
      */
     public function create($table, Closure $callback)
     {
-        $this->build(tap($this->createBlueprint($table), function ($blueprint) use ($callback): void {
+        $this->build(tap($this->createBlueprint($table), function ($blueprint) use ($callback) {
             $blueprint->create();
 
             $callback($blueprint);
@@ -539,7 +518,7 @@ class Builder
      */
     public function drop($table)
     {
-        $this->build(tap($this->createBlueprint($table), function ($blueprint): void {
+        $this->build(tap($this->createBlueprint($table), function ($blueprint) {
             $blueprint->drop();
         }));
     }
@@ -552,7 +531,7 @@ class Builder
      */
     public function dropIfExists($table)
     {
-        $this->build(tap($this->createBlueprint($table), function ($blueprint): void {
+        $this->build(tap($this->createBlueprint($table), function ($blueprint) {
             $blueprint->dropIfExists();
         }));
     }
@@ -566,7 +545,7 @@ class Builder
      */
     public function dropColumns($table, $columns)
     {
-        $this->table($table, function (Blueprint $blueprint) use ($columns): void {
+        $this->table($table, function (Blueprint $blueprint) use ($columns) {
             $blueprint->dropColumn($columns);
         });
     }
@@ -616,7 +595,7 @@ class Builder
      */
     public function rename($from, $to)
     {
-        $this->build(tap($this->createBlueprint($from), function ($blueprint) use ($to): void {
+        $this->build(tap($this->createBlueprint($from), function ($blueprint) use ($to) {
             $blueprint->rename($to);
         }));
     }
@@ -681,8 +660,6 @@ class Builder
      * @param  string  $name
      * @param  string|null  $schema
      * @return void
-     *
-     * @throws \RuntimeException
      */
     public function ensureExtensionExists($name, $schema = null)
     {
@@ -701,6 +678,7 @@ class Builder
     /**
      * Execute the blueprint to build / modify the table.
      *
+     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
      * @return void
      */
     protected function build(Blueprint $blueprint)
@@ -712,6 +690,7 @@ class Builder
      * Create a new command set with a Closure.
      *
      * @param  string  $table
+     * @param  \Closure|null  $callback
      * @return \Illuminate\Database\Schema\Blueprint
      */
     protected function createBlueprint($table, ?Closure $callback = null)
@@ -722,7 +701,7 @@ class Builder
             return call_user_func($this->resolver, $connection, $table, $callback);
         }
 
-        return Container::getInstance()->make(Blueprint::class, ['connection' => $connection, 'table' => $table, 'callback' => $callback]);
+        return Container::getInstance()->make(Blueprint::class, compact('connection', 'table', 'callback'));
     }
 
     /**
@@ -751,8 +730,6 @@ class Builder
      * @param  string  $reference
      * @param  string|bool|null  $withDefaultSchema
      * @return array{string|null, string}
-     *
-     * @throws \InvalidArgumentException
      */
     public function parseSchemaAndTable($reference, $withDefaultSchema = null)
     {

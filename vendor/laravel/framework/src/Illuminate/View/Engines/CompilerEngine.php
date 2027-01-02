@@ -6,7 +6,7 @@ use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Database\RecordsNotFoundException;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Support\Stringable;
+use Illuminate\Support\Str;
 use Illuminate\View\Compilers\CompilerInterface;
 use Illuminate\View\ViewException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -37,6 +37,9 @@ class CompilerEngine extends PhpEngine
 
     /**
      * Create a new compiler engine instance.
+     *
+     * @param  \Illuminate\View\Compilers\CompilerInterface  $compiler
+     * @param  \Illuminate\Filesystem\Filesystem|null  $files
      */
     public function __construct(CompilerInterface $compiler, ?Filesystem $files = null)
     {
@@ -49,6 +52,7 @@ class CompilerEngine extends PhpEngine
      * Get the evaluated contents of the view.
      *
      * @param  string  $path
+     * @param  array  $data
      * @return string
      *
      * @throws \Illuminate\View\ViewException
@@ -71,7 +75,7 @@ class CompilerEngine extends PhpEngine
         try {
             $results = $this->evaluatePath($this->compiler->getCompiledPath($path), $data);
         } catch (ViewException $e) {
-            if ((new Stringable($e->getMessage()))->doesntContain(['No such file or directory', 'File does not exist at path'])) {
+            if (! Str::of($e->getMessage())->contains(['No such file or directory', 'File does not exist at path'])) {
                 throw $e;
             }
 
@@ -94,6 +98,7 @@ class CompilerEngine extends PhpEngine
     /**
      * Handle a view exception.
      *
+     * @param  \Throwable  $e
      * @param  int  $obLevel
      * @return void
      *
@@ -116,6 +121,7 @@ class CompilerEngine extends PhpEngine
     /**
      * Get the exception message for an exception.
      *
+     * @param  \Throwable  $e
      * @return string
      */
     protected function getMessage(Throwable $e)

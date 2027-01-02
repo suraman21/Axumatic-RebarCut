@@ -58,7 +58,7 @@ trait ManagesStacks
             throw new InvalidArgumentException('Cannot end a push stack without first starting one.');
         }
 
-        return tap(array_pop($this->pushStack), function ($last): void {
+        return tap(array_pop($this->pushStack), function ($last) {
             $this->extendPush($last, ob_get_clean());
         });
     }
@@ -72,7 +72,9 @@ trait ManagesStacks
      */
     protected function extendPush($section, $content)
     {
-        $this->pushes[$section] ??= [];
+        if (! isset($this->pushes[$section])) {
+            $this->pushes[$section] = [];
+        }
 
         if (! isset($this->pushes[$section][$this->renderCount])) {
             $this->pushes[$section][$this->renderCount] = $content;
@@ -112,7 +114,7 @@ trait ManagesStacks
             throw new InvalidArgumentException('Cannot end a prepend operation without first starting one.');
         }
 
-        return tap(array_pop($this->pushStack), function ($last): void {
+        return tap(array_pop($this->pushStack), function ($last) {
             $this->extendPrepend($last, ob_get_clean());
         });
     }
@@ -126,7 +128,9 @@ trait ManagesStacks
      */
     protected function extendPrepend($section, $content)
     {
-        $this->prepends[$section] ??= [];
+        if (! isset($this->prepends[$section])) {
+            $this->prepends[$section] = [];
+        }
 
         if (! isset($this->prepends[$section][$this->renderCount])) {
             $this->prepends[$section][$this->renderCount] = $content;
@@ -151,11 +155,11 @@ trait ManagesStacks
         $output = '';
 
         if (isset($this->prepends[$section])) {
-            $output .= implode('', array_reverse($this->prepends[$section]));
+            $output .= implode(array_reverse($this->prepends[$section]));
         }
 
         if (isset($this->pushes[$section])) {
-            $output .= implode('', $this->pushes[$section]);
+            $output .= implode($this->pushes[$section]);
         }
 
         return $output;

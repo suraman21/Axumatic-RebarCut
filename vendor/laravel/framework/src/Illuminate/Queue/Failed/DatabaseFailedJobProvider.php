@@ -6,9 +6,6 @@ use DateTimeInterface;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Support\Facades\Date;
 
-use function is_int;
-use function is_null;
-
 class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJobProviderInterface, PrunableFailedJobProvider
 {
     /**
@@ -19,17 +16,31 @@ class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJob
     protected $resolver;
 
     /**
+     * The database connection name.
+     *
+     * @var string
+     */
+    protected $database;
+
+    /**
+     * The database table.
+     *
+     * @var string
+     */
+    protected $table;
+
+    /**
      * Create a new database failed job provider.
      *
-     * @param  string  $database  The database connection name.
-     * @param  string  $table  The database table.
+     * @param  \Illuminate\Database\ConnectionResolverInterface  $resolver
+     * @param  string  $database
+     * @param  string  $table
      */
-    public function __construct(
-        ConnectionResolverInterface $resolver,
-        protected $database,
-        protected $table,
-    ) {
+    public function __construct(ConnectionResolverInterface $resolver, $database, $table)
+    {
+        $this->table = $table;
         $this->resolver = $resolver;
+        $this->database = $database;
     }
 
     /**
@@ -39,7 +50,7 @@ class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJob
      * @param  string  $queue
      * @param  string  $payload
      * @param  \Throwable  $exception
-     * @return string|int|null
+     * @return int|null
      */
     public function log($connection, $queue, $payload, $exception)
     {
@@ -47,16 +58,16 @@ class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJob
 
         $exception = (string) mb_convert_encoding($exception, 'UTF-8');
 
-        return $this->getTable()->insertGetId([
-            'connection' => $connection, 'queue' => $queue, 'payload' => $payload, 'exception' => $exception, 'failed_at' => $failed_at,
-        ]);
+        return $this->getTable()->insertGetId(compact(
+            'connection', 'queue', 'payload', 'exception', 'failed_at'
+        ));
     }
 
     /**
      * Get the IDs of all of the failed jobs.
      *
      * @param  string|null  $queue
-     * @return list<string|int>
+     * @return array
      */
     public function ids($queue = null)
     {
@@ -64,14 +75,13 @@ class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJob
             ->when(! is_null($queue), fn ($query) => $query->where('queue', $queue))
             ->orderBy('id', 'desc')
             ->pluck('id')
-            ->map(fn ($id) => is_int($id) ? $id : (string) $id)
             ->all();
     }
 
     /**
      * Get a list of all of the failed jobs.
      *
-     * @return list<object>
+     * @return array
      */
     public function all()
     {
@@ -101,24 +111,22 @@ class DatabaseFailedJobProvider implements CountableFailedJobProvider, FailedJob
     }
 
     /**
-     * Flush the failed jobs from storage.
+     * Flush all of the failed jobs from storage.
      *
      * @param  int|null  $hours
-     * @param  string|null  $queue
      * @return void
      */
-    public function flush($hours = null, $queue = null)
+    public function flush($hours = null)
     {
-        $this->getTable()->when($hours, function ($query, $hours): void {
+        $this->getTable()->when($hours, function ($query, $hours) {
             $query->where('failed_at', '<=', Date::now()->subHours($hours));
-        })->when(! is_null($queue), function ($query) use ($queue): void {
-            $query->where('queue', $queue);
         })->delete();
     }
 
     /**
      * Prune all of the entries older than the given date.
      *
+     * @param  \DateTimeInterface  $before
      * @return int
      */
     public function prune(DateTimeInterface $before)

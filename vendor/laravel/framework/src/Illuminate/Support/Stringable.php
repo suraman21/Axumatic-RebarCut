@@ -12,11 +12,6 @@ use Illuminate\Support\Traits\Tappable;
 use JsonSerializable;
 use Stringable as BaseStringable;
 
-use function dirname;
-use function func_get_args;
-use function intval;
-use function is_null;
-
 class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 {
     use Conditionable, Dumpable, Macroable, Tappable;
@@ -242,22 +237,13 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Convert the case of a string.
      *
+     * @param  int  $mode
+     * @param  string|null  $encoding
      * @return static
      */
     public function convertCase(int $mode = MB_CASE_FOLD, ?string $encoding = 'UTF-8')
     {
         return new static(Str::convertCase($this->value, $mode, $encoding));
-    }
-
-    /**
-     * Get the plural form of an English word with the count prepended.
-     *
-     * @param  int|array|\Countable  $count
-     * @return static
-     */
-    public function counted($count)
-    {
-        return new static(Str::counted($this->value, $count));
     }
 
     /**
@@ -408,6 +394,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Determine if a given value is a valid URL.
      *
+     * @param  array  $protocols
      * @return bool
      */
     public function isUrl(array $protocols = [])
@@ -457,26 +444,6 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     }
 
     /**
-     * Determine if the given string is blank.
-     *
-     * @return bool
-     */
-    public function isBlank()
-    {
-        return blank($this->value);
-    }
-
-    /**
-     * Determine if the given string is not blank.
-     *
-     * @return bool
-     */
-    public function isNotBlank()
-    {
-        return ! $this->isBlank();
-    }
-
-    /**
      * Convert a string to kebab case.
      *
      * @return static
@@ -523,6 +490,8 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Convert GitHub flavored Markdown into HTML.
      *
+     * @param  array  $options
+     * @param  array  $extensions
      * @return static
      */
     public function markdown(array $options = [], array $extensions = [])
@@ -533,6 +502,8 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Convert inline Markdown into HTML.
      *
+     * @param  array  $options
+     * @param  array  $extensions
      * @return static
      */
     public function inlineMarkdown(array $options = [], array $extensions = [])
@@ -658,6 +629,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Call the given callback and return a new string.
      *
+     * @param  callable  $callback
      * @return static
      */
     public function pipe(callable $callback)
@@ -748,6 +720,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Repeat the string.
      *
+     * @param  int  $times
      * @return static
      */
     public function repeat(int $times)
@@ -1012,9 +985,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      *
      * @return static
      */
-    public function studly(bool $normalize = false)
+    public function studly()
     {
-        return new static(Str::studly($this->value, $normalize));
+        return new static(Str::studly($this->value));
     }
 
     /**
@@ -1022,9 +995,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      *
      * @return static
      */
-    public function pascal(bool $normalize = false)
+    public function pascal()
     {
-        return new static(Str::pascal($this->value, $normalize));
+        return new static(Str::pascal($this->value));
     }
 
     /**
@@ -1069,6 +1042,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Swap multiple keywords in a string with other keywords.
      *
+     * @param  array  $map
      * @return static
      */
     public function swap(array $map)
@@ -1079,6 +1053,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Take the first or last {$limit} characters.
      *
+     * @param  int  $limit
      * @return static
      */
     public function take(int $limit)
@@ -1167,12 +1142,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string contains a given substring.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenContains($needles, $callback, $default = null)
     {
@@ -1182,12 +1155,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string contains all array values.
      *
-     * @template TWhenReturnType
-     *
-     * @param  array<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  iterable<string>  $needles
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenContainsAll(array $needles, $callback, $default = null)
     {
@@ -1197,11 +1168,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is empty.
      *
-     * @template TWhenReturnType
-     *
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenEmpty($callback, $default = null)
     {
@@ -1211,11 +1180,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is not empty.
      *
-     * @template TWhenReturnType
-     *
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenNotEmpty($callback, $default = null)
     {
@@ -1225,12 +1192,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string ends with a given substring.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenEndsWith($needles, $callback, $default = null)
     {
@@ -1240,12 +1205,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string doesn't end with a given substring.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenDoesntEndWith($needles, $callback, $default = null)
     {
@@ -1255,12 +1218,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is an exact match with the given value.
      *
-     * @template TWhenReturnType
-     *
      * @param  string  $value
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenExactly($value, $callback, $default = null)
     {
@@ -1270,12 +1231,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is not an exact match with the given value.
      *
-     * @template TWhenReturnType
-     *
      * @param  string  $value
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenNotExactly($value, $callback, $default = null)
     {
@@ -1285,12 +1244,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string matches a given pattern.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $pattern
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenIs($pattern, $callback, $default = null)
     {
@@ -1300,11 +1257,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is 7 bit ASCII.
      *
-     * @template TWhenReturnType
-     *
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenIsAscii($callback, $default = null)
     {
@@ -1314,11 +1269,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is a valid UUID.
      *
-     * @template TWhenReturnType
-     *
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenIsUuid($callback, $default = null)
     {
@@ -1328,11 +1281,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is a valid ULID.
      *
-     * @template TWhenReturnType
-     *
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenIsUlid($callback, $default = null)
     {
@@ -1342,12 +1293,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string starts with a given substring.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenStartsWith($needles, $callback, $default = null)
     {
@@ -1357,12 +1306,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string doesn't start with a given substring.
      *
-     * @template TWhenReturnType
-     *
      * @param  string|iterable<string>  $needles
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenDoesntStartWith($needles, $callback, $default = null)
     {
@@ -1372,12 +1319,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string matches the given pattern.
      *
-     * @template TWhenReturnType
-     *
      * @param  string  $pattern
-     * @param  (callable($this, bool): TWhenReturnType)  $callback
-     * @param  (callable($this, bool): TWhenReturnType)|null  $default
-     * @return $this|TWhenReturnType
+     * @param  callable  $callback
+     * @param  callable|null  $default
+     * @return static
      */
     public function whenTest($pattern, $callback, $default = null)
     {
@@ -1478,6 +1423,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Hash the string using the given algorithm.
      *
+     * @param  string  $algorithm
      * @return static
      */
     public function hash(string $algorithm)
@@ -1488,6 +1434,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Encrypt the string.
      *
+     * @param  bool  $serialize
      * @return static
      */
     public function encrypt(bool $serialize = false)
@@ -1498,6 +1445,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Decrypt the string.
      *
+     * @param  bool  $serialize
      * @return static
      */
     public function decrypt(bool $serialize = false)
@@ -1601,6 +1549,8 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Convert the object to a string when JSON encoded.
+     *
+     * @return string
      */
     public function jsonSerialize(): string
     {
@@ -1609,6 +1559,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Determine if the given offset exists.
+     *
+     * @param  mixed  $offset
+     * @return bool
      */
     public function offsetExists(mixed $offset): bool
     {
@@ -1617,6 +1570,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Get the value at the given offset.
+     *
+     * @param  mixed  $offset
+     * @return string
      */
     public function offsetGet(mixed $offset): string
     {
@@ -1625,6 +1581,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Set the value at the given offset.
+     *
+     * @param  mixed  $offset
+     * @return void
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
@@ -1633,6 +1592,9 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Unset the value at the given offset.
+     *
+     * @param  mixed  $offset
+     * @return void
      */
     public function offsetUnset(mixed $offset): void
     {

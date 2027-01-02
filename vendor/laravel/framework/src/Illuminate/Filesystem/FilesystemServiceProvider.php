@@ -6,7 +6,6 @@ use Illuminate\Contracts\Foundation\CachesRoutes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
-use InvalidArgumentException;
 
 class FilesystemServiceProvider extends ServiceProvider
 {
@@ -38,7 +37,7 @@ class FilesystemServiceProvider extends ServiceProvider
      */
     protected function registerNativeFilesystem()
     {
-        $this->app->singleton('files', function (): Filesystem {
+        $this->app->singleton('files', function () {
             return new Filesystem;
         });
     }
@@ -68,7 +67,7 @@ class FilesystemServiceProvider extends ServiceProvider
      */
     protected function registerManager()
     {
-        $this->app->singleton('filesystem', function ($app): FilesystemManager {
+        $this->app->singleton('filesystem', function ($app) {
             return new FilesystemManager($app);
         });
     }
@@ -77,8 +76,6 @@ class FilesystemServiceProvider extends ServiceProvider
      * Register protected file serving.
      *
      * @return void
-     *
-     * @throws \InvalidArgumentException
      */
     protected function serveFiles()
     {
@@ -86,26 +83,10 @@ class FilesystemServiceProvider extends ServiceProvider
             return;
         }
 
-        $disks = collect($this->app['config']['filesystems.disks'] ?? [])
-            ->filter($this->shouldServeFiles(...));
-
-        $served = [];
-
-        foreach ($disks as $disk => $config) {
-            $uri = $this->serveFilesUri($config);
-
-            if (isset($served[$uri])) {
-                throw new InvalidArgumentException(
-                    "The [{$disk}] disk conflicts with the [{$served[$uri]}] disk at [{$uri}]. Each served disk must have a unique URL."
-                );
-            }
-
-            $served[$uri] = $disk;
-        }
-
-        $disks
+        collect($this->app['config']['filesystems.disks'] ?? [])
+            ->filter($this->shouldServeFiles(...))
             ->sort($this->uriComparator(...))
-            ->each(fn ($config, $disk) => $this->app->booted(function ($app) use ($disk, $config): void {
+            ->each(fn ($config, $disk) => $this->app->booted(function ($app) use ($disk, $config) {
                 $uri = $this->serveFilesUri($config);
 
                 $isProduction = $app->isProduction();
@@ -131,6 +112,7 @@ class FilesystemServiceProvider extends ServiceProvider
     /**
      * Determine if the disk is serveable.
      *
+     * @param  array  $config
      * @return bool
      */
     protected function shouldServeFiles(array $config)

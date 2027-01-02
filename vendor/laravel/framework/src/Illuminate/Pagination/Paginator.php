@@ -26,9 +26,9 @@ use JsonSerializable;
 class Paginator extends AbstractPaginator implements Arrayable, ArrayAccess, Countable, IteratorAggregate, Jsonable, JsonSerializable, PaginatorContract
 {
     /**
-     * Indicates if there are more items in the data source.
+     * Determine if there are more items in the data source.
      *
-     * @var bool
+     * @return bool
      */
     protected $hasMore;
 
@@ -58,12 +58,12 @@ class Paginator extends AbstractPaginator implements Arrayable, ArrayAccess, Cou
     /**
      * Get the current page for the request.
      *
-     * @param  int|null  $currentPage
+     * @param  int  $currentPage
      * @return int
      */
     protected function setCurrentPage($currentPage)
     {
-        $currentPage = $currentPage ?: static::resolveCurrentPage($this->pageName);
+        $currentPage = $currentPage ?: static::resolveCurrentPage();
 
         return $this->isValidPageNumber($currentPage) ? (int) $currentPage : 1;
     }
@@ -100,7 +100,7 @@ class Paginator extends AbstractPaginator implements Arrayable, ArrayAccess, Cou
      *
      * @param  string|null  $view
      * @param  array  $data
-     * @return \Illuminate\Contracts\Support\Htmlable
+     * @return string
      */
     public function links($view = null, $data = [])
     {
@@ -167,6 +167,8 @@ class Paginator extends AbstractPaginator implements Arrayable, ArrayAccess, Cou
 
     /**
      * Convert the object into something JSON serializable.
+     *
+     * @return array
      */
     public function jsonSerialize(): array
     {
@@ -186,6 +188,8 @@ class Paginator extends AbstractPaginator implements Arrayable, ArrayAccess, Cou
 
     /**
      * Convert the object to pretty print formatted JSON.
+     *
+     * @params int $options
      *
      * @return string
      */

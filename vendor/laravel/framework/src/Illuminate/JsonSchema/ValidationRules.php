@@ -11,11 +11,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
-use function count;
-use function in_array;
-use function is_array;
-use function is_null;
-
 class ValidationRules
 {
     /**
@@ -44,7 +39,7 @@ class ValidationRules
      */
     protected function properties(array $schema, ?string $prefix = null): array
     {
-        $required = array_map(strval(...), $schema['required'] ?? []);
+        $required = array_map('strval', $schema['required'] ?? []);
 
         $rules = [];
 
@@ -86,7 +81,7 @@ class ValidationRules
         $types = $this->types($schema);
 
         if (count($types) > 1) {
-            $branches = array_map(fn (string $type): array => [...$schema, 'type' => $type], $types);
+            $branches = array_map(fn (string $type) => [...$schema, 'type' => $type], $types);
 
             return [$attribute => [...$rules, $this->anyOf($branches)]];
         }
@@ -209,14 +204,6 @@ class ValidationRules
     {
         $rules = $this->bounds($schema, 'minimum', 'maximum');
 
-        if (isset($schema['exclusiveMinimum']) && is_numeric($schema['exclusiveMinimum'])) {
-            $rules[] = "gt:{$schema['exclusiveMinimum']}";
-        }
-
-        if (isset($schema['exclusiveMaximum']) && is_numeric($schema['exclusiveMaximum'])) {
-            $rules[] = "lt:{$schema['exclusiveMaximum']}";
-        }
-
         if (isset($schema['multipleOf'])) {
             $rules[] = "multiple_of:{$schema['multipleOf']}";
         }
@@ -252,13 +239,13 @@ class ValidationRules
         $rules = ['array'];
 
         if (($schema['additionalProperties'] ?? null) === false) {
-            $keys = array_map(strval(...), array_keys($schema['properties'] ?? []));
+            $keys = array_map('strval', array_keys($schema['properties'] ?? []));
 
             $rules = $keys === [] ? ['array', 'max:0'] : ['array:'.$this->parameters($keys)];
         }
 
         if (! empty($schema['required'])) {
-            $rules[] = 'required_array_keys:'.$this->parameters(array_map(strval(...), $schema['required']));
+            $rules[] = 'required_array_keys:'.$this->parameters(array_map('strval', $schema['required']));
         }
 
         return $rules;
@@ -288,7 +275,7 @@ class ValidationRules
      */
     protected function anyOf(array $schemas): MatchesAnyOf
     {
-        $schemas = array_filter($schemas, fn (array $schema): bool => ($schema['type'] ?? null) !== 'null');
+        $schemas = array_filter($schemas, fn (array $schema) => ($schema['type'] ?? null) !== 'null');
 
         return new MatchesAnyOf(array_values(array_map(
             fn (array $schema) => $this->rules($schema, 'value', true), $schemas,
@@ -345,7 +332,7 @@ class ValidationRules
      */
     protected function parameters(array $values): string
     {
-        return implode(',', array_map(fn (string $value): string => '"'.str_replace('"', '""', $value).'"', $values));
+        return implode(',', array_map(fn (string $value) => '"'.str_replace('"', '""', $value).'"', $values));
     }
 
     /**

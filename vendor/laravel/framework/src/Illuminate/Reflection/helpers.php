@@ -13,8 +13,6 @@ if (! function_exists('lazy')) {
      * @param  int  $options
      * @param  array<string, mixed>  $eager
      * @return TValue
-     *
-     * @throws \ReflectionException
      */
     function lazy($class, $callback = 0, $options = 0, $eager = [])
     {
@@ -36,7 +34,7 @@ if (! function_exists('lazy')) {
 
         $reflectionClass = new ReflectionClass($class);
 
-        $instance = $reflectionClass->newLazyGhost(function ($instance) use ($callback): void {
+        $instance = $reflectionClass->newLazyGhost(function ($instance) use ($callback) {
             $result = $callback($instance);
 
             if (is_array($result)) {
@@ -63,14 +61,12 @@ if (! function_exists('proxy')) {
      * @param  int  $options
      * @param  array<string, mixed>  $eager
      * @return TValue
-     *
-     * @throws \ReflectionException
      */
     function proxy($class, $callback = 0, $options = 0, $eager = [])
     {
         static $closureReflector;
 
-        $closureReflector ??= new class
+        $closureReflector = new class
         {
             use ReflectsClosures;
 
@@ -87,7 +83,9 @@ if (! function_exists('proxy')) {
         $reflectionClass = new ReflectionClass($class);
 
         $proxy = $reflectionClass->newLazyProxy(function () use ($callback, $eager, &$proxy) {
-            return $callback($proxy, $eager);
+            $instance = $callback($proxy, $eager);
+
+            return $instance;
         }, $options);
 
         foreach ($eager as $property => $value) {

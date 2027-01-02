@@ -4,8 +4,6 @@ namespace Illuminate\Http\Resources\JsonApi\Exceptions;
 
 use RuntimeException;
 
-use function sprintf;
-
 class ResourceIdentificationException extends RuntimeException
 {
     /**
@@ -16,7 +14,7 @@ class ResourceIdentificationException extends RuntimeException
      */
     public static function attemptingToDetermineIdFor($resource)
     {
-        $resourceType = get_debug_type($resource);
+        $resourceType = is_object($resource) ? $resource::class : gettype($resource);
 
         return new self(sprintf(
             'Unable to resolve resource object ID for [%s].', $resourceType
@@ -31,7 +29,7 @@ class ResourceIdentificationException extends RuntimeException
      */
     public static function attemptingToDetermineTypeFor($resource)
     {
-        $resourceType = get_debug_type($resource);
+        $resourceType = is_object($resource) ? $resource::class : gettype($resource);
 
         return new self(sprintf(
             'Unable to resolve resource object type for [%s].', $resourceType

@@ -15,7 +15,7 @@ class CacheServiceProvider extends ServiceProvider implements DeferrableProvider
      */
     public function register()
     {
-        $this->app->singleton('cache', function ($app): CacheManager {
+        $this->app->singleton('cache', function ($app) {
             return new CacheManager($app);
         });
 
@@ -23,15 +23,15 @@ class CacheServiceProvider extends ServiceProvider implements DeferrableProvider
             return $app['cache']->driver();
         });
 
-        $this->app->singleton('cache.psr6', function ($app): Psr16Adapter {
+        $this->app->singleton('cache.psr6', function ($app) {
             return new Psr16Adapter($app['cache.store']);
         });
 
-        $this->app->singleton('memcached.connector', function (): MemcachedConnector {
+        $this->app->singleton('memcached.connector', function () {
             return new MemcachedConnector;
         });
 
-        $this->app->singleton(RateLimiter::class, function ($app): RateLimiter {
+        $this->app->singleton(RateLimiter::class, function ($app) {
             return new RateLimiter($app->make('cache')->driver(
                 $app['config']->get('cache.limiter')
             ));

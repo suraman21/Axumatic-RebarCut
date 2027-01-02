@@ -4,9 +4,6 @@ namespace Illuminate\Http\Client;
 
 use GuzzleHttp\Psr7\Message;
 
-use function is_int;
-use function is_null;
-
 class RequestException extends HttpClientException
 {
     /**
@@ -40,6 +37,7 @@ class RequestException extends HttpClientException
     /**
      * Create a new exception instance.
      *
+     * @param  \Illuminate\Http\Client\Response  $response
      * @param  int|false|null  $truncateExceptionsAt
      */
     public function __construct(Response $response, $truncateExceptionsAt = null)
@@ -64,6 +62,7 @@ class RequestException extends HttpClientException
     /**
      * Set the truncation length for request exception messages.
      *
+     * @param  int  $length
      * @return void
      */
     public static function truncateAt(int $length)
@@ -100,6 +99,7 @@ class RequestException extends HttpClientException
     /**
      * Prepare the exception message.
      *
+     * @param  \Illuminate\Http\Client\Response  $response
      * @return string
      */
     protected function prepareMessage(Response $response)

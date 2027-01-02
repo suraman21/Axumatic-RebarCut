@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 use function Illuminate\Support\enum_value;
-use function is_null;
 
 class Authorize
 {
@@ -21,6 +20,8 @@ class Authorize
 
     /**
      * Create a new middleware instance.
+     *
+     * @param  \Illuminate\Contracts\Auth\Access\Gate  $gate
      */
     public function __construct(Gate $gate)
     {
@@ -43,6 +44,7 @@ class Authorize
      * Handle an incoming request.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Closure  $next
      * @param  string  $ability
      * @param  array|null  ...$models
      * @return mixed
@@ -80,7 +82,7 @@ class Authorize
      *
      * @param  \Illuminate\Http\Request  $request
      * @param  string  $model
-     * @return \Illuminate\Database\Eloquent\Model|string|null
+     * @return \Illuminate\Database\Eloquent\Model|string
      */
     protected function getModel($request, $model)
     {

@@ -4,7 +4,6 @@ namespace Illuminate\Testing\Concerns;
 
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\ParallelTesting;
-use UnexpectedValueException;
 
 trait TestViews
 {
@@ -13,7 +12,7 @@ trait TestViews
      *
      * @var string|null
      */
-    protected static $originalCompiledViewPath;
+    protected static $originalCompiledViewPath = null;
 
     /**
      * Boot test views for parallel testing.
@@ -22,25 +21,21 @@ trait TestViews
      */
     protected function bootTestViews()
     {
-        ParallelTesting::setUpProcess(function (): void {
+        ParallelTesting::setUpProcess(function () {
             if ($path = $this->parallelSafeCompiledViewPath()) {
-                File::makeDirectory($path, 0755, true, true);
+                File::ensureDirectoryExists($path);
             }
         });
 
-        ParallelTesting::setUpTestCase(function (): void {
+        ParallelTesting::setUpTestCase(function () {
             if ($path = $this->parallelSafeCompiledViewPath()) {
                 $this->switchToCompiledViewPath($path);
             }
         });
 
-        ParallelTesting::tearDownProcess(function (): void {
+        ParallelTesting::tearDownProcess(function () {
             if ($path = $this->parallelSafeCompiledViewPath()) {
-                try {
-                    File::deleteDirectory($path);
-                } catch (UnexpectedValueException) {
-                    // A concurrent parallel run removed the directory first, which is the state we want...
-                }
+                File::deleteDirectory($path);
             }
         });
     }
@@ -76,7 +71,7 @@ trait TestViews
         if ($this->app->resolved('blade.compiler')) {
             $compiler = $this->app['blade.compiler'];
 
-            (function () use ($path): void {
+            (function () use ($path) {
                 $this->cachePath = $path;
             })->bindTo($compiler, $compiler)();
         }

@@ -5,12 +5,6 @@ namespace Illuminate\Foundation\Concerns;
 use Illuminate\Support\Str;
 use Throwable;
 
-use function call_user_func;
-use function is_array;
-use function is_null;
-use function sprintf;
-use function strlen;
-
 trait ResolvesDumpSource
 {
     /**
@@ -184,7 +178,7 @@ trait ResolvesDumpSource
 
         return str_replace(
             ['{file}', '{line}'],
-            [$file, $line ?? 1],
+            [$file, is_null($line) ? 1 : $line],
             $href,
         );
     }

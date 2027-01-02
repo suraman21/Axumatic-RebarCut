@@ -14,6 +14,13 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     protected $resolver;
 
     /**
+     * The name of the migration table.
+     *
+     * @var string
+     */
+    protected $table;
+
+    /**
      * The name of the database connection to use.
      *
      * @var string
@@ -23,12 +30,12 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Create a new database migration repository instance.
      *
-     * @param  string  $table  The name of the migration table.
+     * @param  \Illuminate\Database\ConnectionResolverInterface  $resolver
+     * @param  string  $table
      */
-    public function __construct(
-        Resolver $resolver,
-        protected $table,
-    ) {
+    public function __construct(Resolver $resolver, $table)
+    {
+        $this->table = $table;
         $this->resolver = $resolver;
     }
 
@@ -49,7 +56,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
      * Get the list of migrations.
      *
      * @param  int  $steps
-     * @return object{id: int, migration: string, batch: int}[]
+     * @return array{id: int, migration: string, batch: int}[]
      */
     public function getMigrations($steps)
     {
@@ -66,7 +73,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
      * Get the list of the migrations by batch number.
      *
      * @param  int  $batch
-     * @return object{id: int, migration: string, batch: int}[]
+     * @return array{id: int, migration: string, batch: int}[]
      */
     public function getMigrationsByBatch($batch)
     {
@@ -80,7 +87,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     /**
      * Get the last migration batch.
      *
-     * @return object{id: int, migration: string, batch: int}[]
+     * @return array{id: int, migration: string, batch: int}[]
      */
     public function getLast()
     {
@@ -156,7 +163,7 @@ class DatabaseMigrationRepository implements MigrationRepositoryInterface
     {
         $schema = $this->getConnection()->getSchemaBuilder();
 
-        $schema->create($this->table, function ($table): void {
+        $schema->create($this->table, function ($table) {
             // The migrations table is responsible for keeping track of which of the
             // migrations have actually run for the application. We'll create the
             // table to hold the migration file's path as well as the batch ID.

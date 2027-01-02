@@ -4,8 +4,6 @@ namespace Illuminate\Database\Eloquent;
 
 use RuntimeException;
 
-use function is_null;
-
 class RelationNotFoundException extends RuntimeException
 {
     /**
@@ -32,7 +30,7 @@ class RelationNotFoundException extends RuntimeException
      */
     public static function make($model, $relation, $type = null)
     {
-        $class = $model::class;
+        $class = get_class($model);
 
         $instance = new static(
             is_null($type)

@@ -10,8 +10,6 @@ use Illuminate\Contracts\Routing\ResponseFactory;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Support\ServiceProvider;
 
-use function call_user_func;
-
 class AuthServiceProvider extends ServiceProvider
 {
     /**
@@ -36,7 +34,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected function registerAuthenticator()
     {
-        $this->app->singleton('auth', fn ($app): AuthManager => new AuthManager($app));
+        $this->app->singleton('auth', fn ($app) => new AuthManager($app));
 
         $this->app->singleton('auth.driver', fn ($app) => $app['auth']->guard());
     }
@@ -58,7 +56,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected function registerAccessGate()
     {
-        $this->app->singleton(GateContract::class, function ($app): Gate {
+        $this->app->singleton(GateContract::class, function ($app) {
             return new Gate($app, fn () => call_user_func($app['auth']->userResolver()));
         });
     }
@@ -70,7 +68,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected function registerRequirePassword()
     {
-        $this->app->bind(RequirePassword::class, function ($app): RequirePassword {
+        $this->app->bind(RequirePassword::class, function ($app) {
             return new RequirePassword(
                 $app[ResponseFactory::class],
                 $app[UrlGenerator::class],
@@ -86,7 +84,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected function registerRequestRebindHandler()
     {
-        $this->app->rebinding('request', function ($app, $request): void {
+        $this->app->rebinding('request', function ($app, $request) {
             $request->setUserResolver(function ($guard = null) use ($app) {
                 return call_user_func($app['auth']->userResolver(), $guard);
             });
@@ -100,7 +98,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected function registerEventRebindHandler()
     {
-        $this->app->rebinding('events', function ($app, $dispatcher): void {
+        $this->app->rebinding('events', function ($app, $dispatcher) {
             if (! $app->resolved('auth') ||
                 $app['auth']->hasResolvedGuards() === false) {
                 return;

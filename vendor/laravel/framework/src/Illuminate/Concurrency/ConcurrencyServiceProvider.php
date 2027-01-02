@@ -14,7 +14,7 @@ class ConcurrencyServiceProvider extends ServiceProvider implements DeferrablePr
      */
     public function register()
     {
-        $this->app->singleton(ConcurrencyManager::class, function ($app): ConcurrencyManager {
+        $this->app->singleton(ConcurrencyManager::class, function ($app) {
             return new ConcurrencyManager($app);
         });
     }

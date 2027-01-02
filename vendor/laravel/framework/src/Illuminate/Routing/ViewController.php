@@ -4,8 +4,6 @@ namespace Illuminate\Routing;
 
 use Illuminate\Contracts\Routing\ResponseFactory;
 
-use function in_array;
-
 class ViewController extends Controller
 {
     /**
@@ -17,6 +15,8 @@ class ViewController extends Controller
 
     /**
      * Create a new controller instance.
+     *
+     * @param  \Illuminate\Contracts\Routing\ResponseFactory  $response
      */
     public function __construct(ResponseFactory $response)
     {
@@ -31,7 +31,7 @@ class ViewController extends Controller
      */
     public function __invoke(...$args)
     {
-        $routeParameters = array_filter($args, function ($key): bool {
+        $routeParameters = array_filter($args, function ($key) {
             return ! in_array($key, ['view', 'data', 'status', 'headers']);
         }, ARRAY_FILTER_USE_KEY);
 

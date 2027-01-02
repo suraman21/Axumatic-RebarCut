@@ -2,15 +2,10 @@
 
 namespace Illuminate\Process;
 
-use ArrayIterator;
 use Countable;
 use Illuminate\Support\Collection;
-use IteratorAggregate;
-use Traversable;
 
-use function count;
-
-class InvokedProcessPool implements Countable, IteratorAggregate
+class InvokedProcessPool implements Countable
 {
     /**
      * The array of invoked processes.
@@ -21,6 +16,8 @@ class InvokedProcessPool implements Countable, IteratorAggregate
 
     /**
      * Create a new invoked process pool.
+     *
+     * @param  array  $invokedProcesses
      */
     public function __construct(array $invokedProcesses)
     {
@@ -30,6 +27,7 @@ class InvokedProcessPool implements Countable, IteratorAggregate
     /**
      * Send a signal to each running process in the pool, returning the processes that were signalled.
      *
+     * @param  int  $signal
      * @return \Illuminate\Support\Collection
      */
     public function signal(int $signal)
@@ -40,6 +38,8 @@ class InvokedProcessPool implements Countable, IteratorAggregate
     /**
      * Stop all processes that are still running.
      *
+     * @param  float  $timeout
+     * @param  int|null  $signal
      * @return \Illuminate\Support\Collection
      */
     public function stop(float $timeout = 10, ?int $signal = null)
@@ -69,19 +69,11 @@ class InvokedProcessPool implements Countable, IteratorAggregate
 
     /**
      * Get the total number of processes.
+     *
+     * @return int
      */
     public function count(): int
     {
         return count($this->invokedProcesses);
-    }
-
-    /**
-     * Get an iterator for the invoked processes.
-     *
-     * @return \ArrayIterator
-     */
-    public function getIterator(): Traversable
-    {
-        return new ArrayIterator($this->invokedProcesses);
     }
 }

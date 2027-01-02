@@ -38,13 +38,13 @@ class ServeFile
 
             return tap(
                 Storage::disk($this->disk)->serve($request, $path, headers: $headers),
-                function ($response) use ($headers): void {
+                function ($response) use ($headers) {
                     if (! $response->headers->has('Content-Security-Policy')) {
                         $response->headers->replace($headers);
                     }
                 }
             );
-        } catch (PathTraversalDetected) {
+        } catch (PathTraversalDetected $e) {
             abort(404);
         }
     }

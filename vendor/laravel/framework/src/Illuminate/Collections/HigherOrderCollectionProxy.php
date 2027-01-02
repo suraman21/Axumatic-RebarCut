@@ -2,14 +2,12 @@
 
 namespace Illuminate\Support;
 
-use function is_array;
-use function is_string;
-
 /**
- * @template TMethod of string
- * @template TValue
- * @template TCollection of \Illuminate\Support\Enumerable<array-key, TValue>
+ * @template TKey of array-key
  *
+ * @template-covariant TValue
+ *
+ * @mixin \Illuminate\Support\Enumerable<TKey, TValue>
  * @mixin TValue
  */
 class HigherOrderCollectionProxy
@@ -17,20 +15,26 @@ class HigherOrderCollectionProxy
     /**
      * The collection being operated on.
      *
-     * @var TCollection
+     * @var \Illuminate\Support\Enumerable<TKey, TValue>
      */
     protected $collection;
 
     /**
+     * The method being proxied.
+     *
+     * @var string
+     */
+    protected $method;
+
+    /**
      * Create a new proxy instance.
      *
-     * @param  TCollection  $collection
-     * @param  TMethod  $method  The method being proxied.
+     * @param  \Illuminate\Support\Enumerable<TKey, TValue>  $collection
+     * @param  string  $method
      */
-    public function __construct(
-        Enumerable $collection,
-        protected $method,
-    ) {
+    public function __construct(Enumerable $collection, $method)
+    {
+        $this->method = $method;
         $this->collection = $collection;
     }
 

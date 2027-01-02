@@ -3,25 +3,20 @@
 namespace Illuminate\Foundation\Console;
 
 use Illuminate\Console\Command;
-use Illuminate\Container\Container;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernelContract;
 use Illuminate\Filesystem\Filesystem;
-use Illuminate\Routing\CompiledRouteCollection;
 use Illuminate\Routing\RouteCollection;
-use Illuminate\Support\Facades\Facade;
 use Symfony\Component\Console\Attribute\AsCommand;
-
-use function count;
 
 #[AsCommand(name: 'route:cache')]
 class RouteCacheCommand extends Command
 {
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'route:cache';
+    protected $name = 'route:cache';
 
     /**
      * The console command description.
@@ -39,6 +34,8 @@ class RouteCacheCommand extends Command
 
     /**
      * Create a new route command instance.
+     *
+     * @param  \Illuminate\Filesystem\Filesystem  $files
      */
     public function __construct(Filesystem $files)
     {
@@ -58,14 +55,6 @@ class RouteCacheCommand extends Command
 
         $routes = $this->getFreshApplicationRoutes();
 
-        if ($routes instanceof CompiledRouteCollection) {
-            $routes = tap(new RouteCollection, function ($collection) use ($routes): void {
-                foreach ($routes->getRoutes() as $route) {
-                    $collection->add($route);
-                }
-            });
-        }
-
         if (count($routes) === 0) {
             return $this->components->error("Your application doesn't have any routes.");
         }
@@ -74,7 +63,7 @@ class RouteCacheCommand extends Command
             $route->prepareForSerialization();
         }
 
-        $this->files->replace(
+        $this->files->put(
             $this->laravel->getCachedRoutesPath(), $this->buildRouteCacheFile($routes)
         );
 
@@ -88,7 +77,7 @@ class RouteCacheCommand extends Command
      */
     protected function getFreshApplicationRoutes()
     {
-        return tap($this->getFreshApplication()['router']->getRoutes(), function ($routes): void {
+        return tap($this->getFreshApplication()['router']->getRoutes(), function ($routes) {
             $routes->refreshNameLookups();
             $routes->refreshActionLookups();
         });
@@ -101,19 +90,15 @@ class RouteCacheCommand extends Command
      */
     protected function getFreshApplication()
     {
-        return tap(require $this->laravel->bootstrapPath('app.php'), function ($app): void {
+        return tap(require $this->laravel->bootstrapPath('app.php'), function ($app) {
             $app->make(ConsoleKernelContract::class)->bootstrap();
-
-            Facade::clearResolvedInstances();
-
-            Facade::setFacadeApplication($this->laravel);
-            Container::setInstance($this->laravel);
         });
     }
 
     /**
      * Build the route cache file.
      *
+     * @param  \Illuminate\Routing\RouteCollection  $routes
      * @return string
      */
     protected function buildRouteCacheFile(RouteCollection $routes)

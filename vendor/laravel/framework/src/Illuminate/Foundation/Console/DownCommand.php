@@ -3,6 +3,7 @@
 namespace Illuminate\Foundation\Console;
 
 use App\Http\Middleware\PreventRequestsDuringMaintenance as AppPreventRequestsDuringMaintenance;
+use DateTimeInterface;
 use Exception;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Events\MaintenanceModeEnabled;
@@ -12,10 +13,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Throwable;
-
-use function is_null;
-use function is_string;
-use function sprintf;
 
 #[AsCommand(name: 'down')]
 class DownCommand extends Command
@@ -70,14 +67,12 @@ class DownCommand extends Command
                 $this->components->info('You may bypass maintenance mode via ['.config('app.url')."/{$downFilePayload['secret']}].");
             }
         } catch (Exception $e) {
-            report($e);
-
             $this->components->error(sprintf(
                 'Failed to enter maintenance mode: %s.',
                 $e->getMessage(),
             ));
 
-            return self::FAILURE;
+            return 1;
         }
     }
 
@@ -160,7 +155,9 @@ class DownCommand extends Command
 
         if (is_string($retry) && ! empty($retry)) {
             try {
-                return Carbon::parse($retry)->toRfc7231String();
+                $date = Carbon::parse($retry);
+
+                return $date->format(DateTimeInterface::RFC7231);
             } catch (Exception) {
                 return null;
             }

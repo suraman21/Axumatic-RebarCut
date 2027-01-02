@@ -4,8 +4,6 @@ namespace Illuminate\Support\Testing\Fakes;
 
 use Closure;
 
-use function call_user_func;
-
 class ChainedBatchTruthTest
 {
     /**

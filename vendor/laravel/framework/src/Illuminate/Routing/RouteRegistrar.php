@@ -10,13 +10,6 @@ use Illuminate\Support\Reflector;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 
-use function array_key_exists;
-use function in_array;
-use function is_array;
-use function is_null;
-use function is_string;
-use function sprintf;
-
 /**
  * @method \Illuminate\Routing\Route any(string $uri, \Closure|array|string|null $action = null)
  * @method \Illuminate\Routing\Route delete(string $uri, \Closure|array|string|null $action = null)
@@ -25,12 +18,10 @@ use function sprintf;
  * @method \Illuminate\Routing\Route patch(string $uri, \Closure|array|string|null $action = null)
  * @method \Illuminate\Routing\Route post(string $uri, \Closure|array|string|null $action = null)
  * @method \Illuminate\Routing\Route put(string $uri, \Closure|array|string|null $action = null)
- * @method \Illuminate\Routing\Route query(string $uri, \Closure|array|string|null $action = null)
  * @method \Illuminate\Routing\RouteRegistrar as(string $value)
  * @method \Illuminate\Routing\RouteRegistrar can(\UnitEnum|string  $ability, array|string $models = [])
  * @method \Illuminate\Routing\RouteRegistrar controller(string $controller)
  * @method \Illuminate\Routing\RouteRegistrar domain(\BackedEnum|string $value)
- * @method \Illuminate\Routing\RouteRegistrar metadata(array $metadata)
  * @method \Illuminate\Routing\RouteRegistrar middleware(array|string|null $middleware)
  * @method \Illuminate\Routing\RouteRegistrar missing(\Closure $missing)
  * @method \Illuminate\Routing\RouteRegistrar name(\BackedEnum|string $value)
@@ -68,7 +59,7 @@ class RouteRegistrar
      * @var string[]
      */
     protected $passthru = [
-        'get', 'post', 'put', 'patch', 'delete', 'options', 'query', 'any',
+        'get', 'post', 'put', 'patch', 'delete', 'options', 'any',
     ];
 
     /**
@@ -81,7 +72,6 @@ class RouteRegistrar
         'can',
         'controller',
         'domain',
-        'metadata',
         'middleware',
         'missing',
         'name',
@@ -107,6 +97,8 @@ class RouteRegistrar
 
     /**
      * Create a new route registrar instance.
+     *
+     * @param  \Illuminate\Routing\Router  $router
      */
     public function __construct(Router $router)
     {
@@ -136,16 +128,6 @@ class RouteRegistrar
             }
         }
 
-        if ($key === 'metadata') {
-            if (! is_array($value)) {
-                throw new InvalidArgumentException('Attribute [metadata] expects an array.');
-            }
-
-            $value = RouteGroup::mergeMetadata(
-                $this->attributes['metadata'] ?? [], $value
-            );
-        }
-
         $attributeKey = Arr::get($this->aliases, $key, $key);
 
         if ($key === 'withoutMiddleware') {
@@ -172,6 +154,7 @@ class RouteRegistrar
      *
      * @param  string  $name
      * @param  string  $controller
+     * @param  array  $options
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function resource($name, $controller, array $options = [])
@@ -184,6 +167,7 @@ class RouteRegistrar
      *
      * @param  string  $name
      * @param  string  $controller
+     * @param  array  $options
      * @return \Illuminate\Routing\PendingResourceRegistration
      */
     public function apiResource($name, $controller, array $options = [])
@@ -196,6 +180,7 @@ class RouteRegistrar
      *
      * @param  string  $name
      * @param  string  $controller
+     * @param  array  $options
      * @return \Illuminate\Routing\PendingSingletonResourceRegistration
      */
     public function singleton($name, $controller, array $options = [])
@@ -208,6 +193,7 @@ class RouteRegistrar
      *
      * @param  string  $name
      * @param  string  $controller
+     * @param  array  $options
      * @return \Illuminate\Routing\PendingSingletonResourceRegistration
      */
     public function apiSingleton($name, $controller, array $options = [])
@@ -239,16 +225,6 @@ class RouteRegistrar
     public function match($methods, $uri, $action = null)
     {
         return $this->router->match($methods, $uri, $this->compileAction($action));
-    }
-
-    /**
-     * Add metadata to routes registered by the registrar.
-     *
-     * @return $this
-     */
-    public function metadata(array $metadata)
-    {
-        return $this->attribute('metadata', $metadata);
     }
 
     /**
@@ -286,7 +262,7 @@ class RouteRegistrar
 
         if (is_array($action) &&
             array_is_list($action) &&
-            Reflector::isCallable($action, true)) {
+            Reflector::isCallable($action)) {
             if (strncmp($action[0], '\\', 1)) {
                 $action[0] = '\\'.$action[0];
             }
@@ -296,18 +272,7 @@ class RouteRegistrar
             ];
         }
 
-        $metadata = RouteGroup::mergeMetadata(
-            $this->attributes['metadata'] ?? [],
-            $action['metadata'] ?? []
-        );
-
-        $action = array_merge($this->attributes, $action);
-
-        if ($metadata !== []) {
-            $action['metadata'] = $metadata;
-        }
-
-        return $action;
+        return array_merge($this->attributes, $action);
     }
 
     /**

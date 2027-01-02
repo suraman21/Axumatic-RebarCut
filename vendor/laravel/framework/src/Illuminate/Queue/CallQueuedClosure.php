@@ -11,18 +11,23 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Laravel\SerializableClosure\SerializableClosure;
 use ReflectionFunction;
 
-use function is_null;
-
 class CallQueuedClosure implements ShouldQueue
 {
     use Batchable, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /**
+     * The serializable Closure instance.
+     *
+     * @var \Laravel\SerializableClosure\SerializableClosure
+     */
+    public $closure;
 
     /**
      * The name assigned to the job.
      *
      * @var string|null
      */
-    public $name;
+    public $name = null;
 
     /**
      * The callbacks that should be executed on failure.
@@ -41,15 +46,17 @@ class CallQueuedClosure implements ShouldQueue
     /**
      * Create a new job instance.
      *
-     * @param  \Laravel\SerializableClosure\SerializableClosure  $closure  The serializable Closure instance.
+     * @param  \Laravel\SerializableClosure\SerializableClosure  $closure
      */
-    public function __construct(public $closure)
+    public function __construct($closure)
     {
+        $this->closure = $closure;
     }
 
     /**
      * Create a new job instance.
      *
+     * @param  \Closure  $job
      * @return self
      */
     public static function create(Closure $job)
@@ -60,6 +67,7 @@ class CallQueuedClosure implements ShouldQueue
     /**
      * Execute the job.
      *
+     * @param  \Illuminate\Contracts\Container\Container  $container
      * @return void
      */
     public function handle(Container $container)

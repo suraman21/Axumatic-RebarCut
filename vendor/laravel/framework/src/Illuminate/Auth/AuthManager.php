@@ -4,14 +4,7 @@ namespace Illuminate\Auth;
 
 use Closure;
 use Illuminate\Contracts\Auth\Factory as FactoryContract;
-use Illuminate\Support\RebindsCallbacksToSelf;
 use InvalidArgumentException;
-use ReflectionException;
-use RuntimeException;
-
-use function count;
-use function Illuminate\Support\enum_value;
-use function is_null;
 
 /**
  * @mixin \Illuminate\Contracts\Auth\Guard
@@ -19,7 +12,7 @@ use function is_null;
  */
 class AuthManager implements FactoryContract
 {
-    use CreatesUserProviders, RebindsCallbacksToSelf;
+    use CreatesUserProviders;
 
     /**
      * The application instance.
@@ -66,12 +59,12 @@ class AuthManager implements FactoryContract
     /**
      * Attempt to get the guard from the local cache.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return \Illuminate\Contracts\Auth\Guard|\Illuminate\Contracts\Auth\StatefulGuard
      */
     public function guard($name = null)
     {
-        $name = enum_value($name) ?: $this->getDefaultDriver();
+        $name = $name ?: $this->getDefaultDriver();
 
         return $this->guards[$name] ??= $this->resolve($name);
     }
@@ -111,6 +104,7 @@ class AuthManager implements FactoryContract
      * Call a custom driver creator.
      *
      * @param  string  $name
+     * @param  array  $config
      * @return mixed
      */
     protected function callCustomCreator($name, array $config)
@@ -181,7 +175,7 @@ class AuthManager implements FactoryContract
      * Get the guard configuration.
      *
      * @param  string  $name
-     * @return array|null
+     * @return array
      */
     protected function getConfig($name)
     {
@@ -201,12 +195,12 @@ class AuthManager implements FactoryContract
     /**
      * Set the default guard driver the factory should serve.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string  $name
      * @return void
      */
     public function shouldUse($name)
     {
-        $name = enum_value($name) ?: $this->getDefaultDriver();
+        $name = $name ?: $this->getDefaultDriver();
 
         $this->setDefaultDriver($name);
 
@@ -216,18 +210,19 @@ class AuthManager implements FactoryContract
     /**
      * Set the default authentication driver name.
      *
-     * @param  \UnitEnum|string  $name
+     * @param  string  $name
      * @return void
      */
     public function setDefaultDriver($name)
     {
-        $this->app['config']['auth.defaults.guard'] = enum_value($name);
+        $this->app['config']['auth.defaults.guard'] = $name;
     }
 
     /**
      * Register a new callback based request guard.
      *
      * @param  string  $driver
+     * @param  callable  $callback
      * @return $this
      */
     public function viaRequest($driver, callable $callback)
@@ -254,6 +249,7 @@ class AuthManager implements FactoryContract
     /**
      * Set the callback to be used to resolve users.
      *
+     * @param  \Closure  $userResolver
      * @return $this
      */
     public function resolveUsersUsing(Closure $userResolver)
@@ -267,19 +263,11 @@ class AuthManager implements FactoryContract
      * Register a custom driver creator Closure.
      *
      * @param  string  $driver
-     *
-     * @param-closure-this  $this  $callback
-     *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function extend($driver, Closure $callback)
     {
-        try {
-            $callback = $this->bindCallbackToSelf($callback) ?? throw new RuntimeException('Unable to bind custom driver callback');
-        } catch (ReflectionException $e) {
-            throw new RuntimeException('Unable to bind custom driver callback', previous: $e);
-        }
-
         $this->customCreators[$driver] = $callback;
 
         return $this;
@@ -289,6 +277,7 @@ class AuthManager implements FactoryContract
      * Register a custom provider creator Closure.
      *
      * @param  string  $name
+     * @param  \Closure  $callback
      * @return $this
      */
     public function provider($name, Closure $callback)

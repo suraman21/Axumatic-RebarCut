@@ -7,10 +7,7 @@ use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
-use function array_key_exists;
 use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_null;
 
 trait DatabaseRule
 {
@@ -86,7 +83,7 @@ trait DatabaseRule
      * Set a "where" constraint on the query.
      *
      * @param  \Closure|string  $column
-     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|\Closure|array|string|int|float|bool|null  $value
+     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|\Closure|array|string|int|bool|null  $value
      * @return $this
      */
     public function where($column, $value = null)
@@ -105,10 +102,6 @@ trait DatabaseRule
 
         $value = enum_value($value);
 
-        if ($value === false) {
-            $value = 0;
-        }
-
         $this->wheres[] = ['column' => $column, 'operator' => '=', 'value' => (string) $value];
 
         return $this;
@@ -118,7 +111,7 @@ trait DatabaseRule
      * Set a "where not" constraint on the query.
      *
      * @param  string  $column
-     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|array|string|int|bool  $value
+     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|array|string|int  $value
      * @return $this
      */
     public function whereNot($column, $value)
@@ -128,10 +121,6 @@ trait DatabaseRule
         }
 
         $value = enum_value($value);
-
-        if ($value === false) {
-            $value = 0;
-        }
 
         $this->wheres[] = ['column' => $column, 'operator' => '!=', 'value' => (string) $value];
 
@@ -173,7 +162,7 @@ trait DatabaseRule
      */
     public function whereIn($column, $values)
     {
-        return $this->where(function ($query) use ($column, $values): void {
+        return $this->where(function ($query) use ($column, $values) {
             $query->whereIn($column, $values);
         });
     }
@@ -187,7 +176,7 @@ trait DatabaseRule
      */
     public function whereNotIn($column, $values)
     {
-        return $this->where(function ($query) use ($column, $values): void {
+        return $this->where(function ($query) use ($column, $values) {
             $query->whereNotIn($column, $values);
         });
     }
@@ -221,6 +210,7 @@ trait DatabaseRule
     /**
      * Register a custom query callback.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function using(Closure $callback)
@@ -290,7 +280,7 @@ trait DatabaseRule
     protected function formatWheres()
     {
         return (new Collection($this->wheres))
-            ->map(fn ($where): string => $where['column'].','.'"'.str_replace('"', '""', $this->formatWhereValue($where['operator'], $where['value'])).'"')
+            ->map(fn ($where) => $where['column'].','.'"'.str_replace('"', '""', $this->formatWhereValue($where['operator'], $where['value'])).'"')
             ->implode(',');
     }
 }

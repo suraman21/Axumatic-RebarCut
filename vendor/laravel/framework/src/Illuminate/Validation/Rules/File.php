@@ -12,12 +12,6 @@ use Illuminate\Support\Traits\Conditionable;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 
-use function call_user_func;
-use function count;
-use function is_callable;
-use function is_null;
-use function is_string;
-
 class File implements Rule, DataAwareRule, ValidatorAwareRule
 {
     use Conditionable, Macroable;
@@ -39,23 +33,23 @@ class File implements Rule, DataAwareRule, ValidatorAwareRule
     /**
      * The minimum size in kilobytes that the file can be.
      *
-     * @var null|int|float
+     * @var null|int
      */
-    protected $minimumFileSize;
+    protected $minimumFileSize = null;
 
     /**
      * The maximum size in kilobytes that the file can be.
      *
-     * @var null|int|float
+     * @var null|int
      */
-    protected $maximumFileSize;
+    protected $maximumFileSize = null;
 
     /**
      * The required file encoding.
      *
      * @var string|null
      */
-    protected $encoding;
+    protected $encoding = null;
 
     /**
      * An array of custom rules that will be merged into the validation rules.
@@ -98,7 +92,7 @@ class File implements Rule, DataAwareRule, ValidatorAwareRule
      * If no arguments are passed, the default file rule configuration will be returned.
      *
      * @param  static|callable|null  $callback
-     * @return ($callback is null ? static : void)
+     * @return static|void
      *
      * @throws \InvalidArgumentException
      */
@@ -126,7 +120,7 @@ class File implements Rule, DataAwareRule, ValidatorAwareRule
             ? call_user_func(static::$defaultCallback)
             : static::$defaultCallback;
 
-        return $file instanceof Rule ? $file : new static;
+        return $file instanceof Rule ? $file : new self();
     }
 
     /**
@@ -251,7 +245,7 @@ class File implements Rule, DataAwareRule, ValidatorAwareRule
         $value = (float) $size;
 
         return round(match (true) {
-            Str::endsWith($size, 'kb') => $value,
+            Str::endsWith($size, 'kb') => $value * 1,
             Str::endsWith($size, 'mb') => $value * 1_000,
             Str::endsWith($size, 'gb') => $value * 1_000_000,
             Str::endsWith($size, 'tb') => $value * 1_000_000_000,
@@ -347,11 +341,11 @@ class File implements Rule, DataAwareRule, ValidatorAwareRule
 
         $mimes = array_diff($this->allowedMimetypes, $mimetypes);
 
-        if ($mimetypes !== []) {
+        if (count($mimetypes) > 0) {
             $rules[] = 'mimetypes:'.implode(',', $mimetypes);
         }
 
-        if ($mimes !== []) {
+        if (count($mimes) > 0) {
             $rules[] = 'mimes:'.implode(',', $mimes);
         }
 

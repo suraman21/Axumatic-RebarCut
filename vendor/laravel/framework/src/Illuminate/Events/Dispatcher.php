@@ -4,7 +4,6 @@ namespace Illuminate\Events;
 
 use Closure;
 use Exception;
-use Illuminate\Bus\DebounceLock;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Broadcasting\Factory as BroadcastFactory;
@@ -19,44 +18,18 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
-use Illuminate\Queue\Attributes\Backoff;
-use Illuminate\Queue\Attributes\Connection;
-use Illuminate\Queue\Attributes\CountCrashesAsExceptions;
-use Illuminate\Queue\Attributes\DebounceFor;
-use Illuminate\Queue\Attributes\Delay;
-use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
-use Illuminate\Queue\Attributes\FailOnTimeout;
-use Illuminate\Queue\Attributes\MaxExceptions;
-use Illuminate\Queue\Attributes\Queue as QueueAttribute;
-use Illuminate\Queue\Attributes\RetryFor;
-use Illuminate\Queue\Attributes\Timeout;
-use Illuminate\Queue\Attributes\Tries;
-use Illuminate\Queue\Attributes\UniqueFor;
-use Illuminate\Queue\Events\UniqueJobSkipped;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Queue\Concerns\ResolvesQueueRoutes;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
-use Illuminate\Support\Traits\ReadsClassAttributes;
 use Illuminate\Support\Traits\ReflectsClosures;
-use LogicException;
 use ReflectionClass;
-use Throwable;
 
-use function call_user_func;
-use function func_get_args;
 use function Illuminate\Support\enum_value;
-use function in_array;
-use function is_array;
-use function is_null;
-use function is_object;
-use function is_string;
 
 class Dispatcher implements DispatcherContract
 {
-    use Macroable, ReadsClassAttributes, ReflectsClosures, ResolvesQueueRoutes;
+    use Macroable, ReflectsClosures;
 
     /**
      * The IoC container instance.
@@ -119,10 +92,12 @@ class Dispatcher implements DispatcherContract
      *
      * @var string[]|null
      */
-    protected $eventsToDefer;
+    protected $eventsToDefer = null;
 
     /**
      * Create a new event dispatcher instance.
+     *
+     * @param  \Illuminate\Contracts\Container\Container|null  $container
      */
     public function __construct(?ContainerContract $container = null)
     {
@@ -140,12 +115,12 @@ class Dispatcher implements DispatcherContract
     {
         if ($events instanceof Closure) {
             return (new Collection($this->firstClosureParameterTypes($events)))
-                ->each(function ($event) use ($events): void {
+                ->each(function ($event) use ($events) {
                     $this->listen($event, $events);
                 });
         } elseif ($events instanceof QueuedClosure) {
             return (new Collection($this->firstClosureParameterTypes($events->closure)))
-                ->each(function ($event) use ($events): void {
+                ->each(function ($event) use ($events) {
                     $this->listen($event, $events->resolve());
                 });
         } elseif ($listener instanceof QueuedClosure) {
@@ -196,11 +171,13 @@ class Dispatcher implements DispatcherContract
      */
     public function hasWildcardListeners($eventName)
     {
-        if ($this->wildcards === []) {
-            return false;
+        foreach ($this->wildcards as $key => $listeners) {
+            if (Str::is($key, $eventName)) {
+                return true;
+            }
         }
 
-        return array_any($this->wildcards, fn ($listeners, $key) => Str::is($key, $eventName));
+        return false;
     }
 
     /**
@@ -212,7 +189,7 @@ class Dispatcher implements DispatcherContract
      */
     public function push($event, $payload = [])
     {
-        $this->listen($event.'_pushed', function () use ($event, $payload): void {
+        $this->listen($event.'_pushed', function () use ($event, $payload) {
             $this->dispatch($event, $payload);
         });
     }
@@ -244,7 +221,7 @@ class Dispatcher implements DispatcherContract
             foreach ($events as $event => $listeners) {
                 foreach (Arr::wrap($listeners) as $listener) {
                     if (is_string($listener) && method_exists($subscriber, $listener)) {
-                        $this->listen($event, [$subscriber::class, $listener]);
+                        $this->listen($event, [get_class($subscriber), $listener]);
 
                         continue;
                     }
@@ -371,7 +348,7 @@ class Dispatcher implements DispatcherContract
     protected function parseEventAndPayload($event, $payload)
     {
         if (is_object($event)) {
-            [$payload, $event] = [[$event], $event::class];
+            [$payload, $event] = [[$event], get_class($event)];
         }
 
         return [$event, Arr::wrap($payload)];
@@ -380,6 +357,7 @@ class Dispatcher implements DispatcherContract
     /**
      * Determine if the payload has a broadcastable event.
      *
+     * @param  array  $payload
      * @return bool
      */
     protected function shouldBroadcast(array $payload)
@@ -456,6 +434,7 @@ class Dispatcher implements DispatcherContract
      * Add the listeners for the event's interfaces to the given array.
      *
      * @param  string  $eventName
+     * @param  array  $listeners
      * @return array
      */
     protected function addInterfaceListeners($eventName, array $listeners = [])
@@ -474,6 +453,7 @@ class Dispatcher implements DispatcherContract
     /**
      * Prepare the listeners for a given event.
      *
+     * @param  string  $eventName
      * @return \Closure[]
      */
     protected function prepareListeners(string $eventName)
@@ -600,7 +580,7 @@ class Dispatcher implements DispatcherContract
      */
     protected function createQueuedHandlerCallable($class, $method)
     {
-        return function () use ($class, $method): void {
+        return function () use ($class, $method) {
             $arguments = array_map(function ($a) {
                 return is_object($a) ? clone $a : $a;
             }, func_get_args());
@@ -633,9 +613,11 @@ class Dispatcher implements DispatcherContract
      */
     protected function createCallbackForListenerRunningAfterCommits($listener, $method)
     {
-        return function (...$payload) use ($method, $listener): void {
+        return function () use ($method, $listener) {
+            $payload = func_get_args();
+
             $this->resolveTransactionManager()->addCallback(
-                function () use ($listener, $method, $payload): void {
+                function () use ($listener, $method, $payload) {
                     $listener->$method(...$payload);
                 }
             );
@@ -667,65 +649,31 @@ class Dispatcher implements DispatcherContract
      * @param  string  $method
      * @param  array  $arguments
      * @return void
-     *
-     * @throws \LogicException
      */
     protected function queueHandler($class, $method, $arguments)
     {
         [$listener, $job] = $this->createListenerAndJob($class, $method, $arguments);
 
-        $debounceFor = $this->getAttributeValue($listener, DebounceFor::class, 'debounceFor');
-
-        if (! is_null($debounceFor) && $job->shouldBeUnique) {
-            throw new LogicException('A debounced listener cannot also implement ShouldBeUnique.');
-        }
-
         if ($job->shouldBeUnique &&
             ! (new UniqueLock($this->container->make(Cache::class)))->acquire($job)) {
-            $this->dispatch(new UniqueJobSkipped($job));
-
             return;
         }
 
-        try {
-            $connectionName = method_exists($listener, 'viaConnection')
-                ? (isset($arguments[0]) ? $listener->viaConnection($arguments[0]) : $listener->viaConnection())
-                : $this->getAttributeValue($listener, Connection::class, 'connection');
+        $connection = $this->resolveQueue()->connection(method_exists($listener, 'viaConnection')
+            ? (isset($arguments[0]) ? $listener->viaConnection($arguments[0]) : $listener->viaConnection())
+            : $listener->connection ?? null);
 
-            $connection = $this->resolveQueue()->connection(
-                $connectionName ?? $this->resolveConnectionFromQueueRoute($listener) ?? null
-            );
+        $queue = method_exists($listener, 'viaQueue')
+            ? (isset($arguments[0]) ? $listener->viaQueue($arguments[0]) : $listener->viaQueue())
+            : $listener->queue ?? null;
 
-            $queue = method_exists($listener, 'viaQueue')
-                ? (isset($arguments[0]) ? $listener->viaQueue($arguments[0]) : $listener->viaQueue())
-                : $this->getAttributeValue($listener, QueueAttribute::class, 'queue');
+        $delay = method_exists($listener, 'withDelay')
+            ? (isset($arguments[0]) ? $listener->withDelay($arguments[0]) : $listener->withDelay())
+            : $listener->delay ?? null;
 
-            $delay = method_exists($listener, 'withDelay')
-                ? (isset($arguments[0]) ? $listener->withDelay($arguments[0]) : $listener->withDelay())
-                : $this->getAttributeValue($listener, Delay::class, 'delay');
-
-            $queue ??= $this->resolveQueueFromQueueRoute($listener) ?? null;
-
-            if (! is_null($debounceFor)) {
-                $debounce = (new DebounceLock($this->container->make(Cache::class)))->acquire(
-                    $job, $debounceFor, $this->getAttributeInstance($listener, DebounceFor::class)?->maxWait
-                );
-
-                $job->debounceOwner = $debounce['owner'];
-
-                $delay ??= $debounce['maxWaitExceeded'] ? 0 : $debounceFor;
-            }
-
-            is_null($delay)
-                ? $connection->pushOn(enum_value($queue), $job)
-                : $connection->laterOn(enum_value($queue), $delay, $job);
-        } catch (Throwable $e) {
-            if ($job->shouldBeUnique) {
-                (new UniqueLock($this->container->make(Cache::class)))->release($job);
-            }
-
-            throw $e;
-        }
+        is_null($delay)
+            ? $connection->pushOn(enum_value($queue), $job)
+            : $connection->laterOn(enum_value($queue), $delay, $job);
     }
 
     /**
@@ -737,8 +685,6 @@ class Dispatcher implements DispatcherContract
      * @param  string  $method
      * @param  array  $arguments
      * @return array{TListener, mixed}
-     *
-     * @throws \ReflectionException
      */
     protected function createListenerAndJob($class, $method, $arguments)
     {
@@ -758,7 +704,7 @@ class Dispatcher implements DispatcherContract
      */
     protected function propagateListenerOptions($listener, $job)
     {
-        return tap($job, function ($job) use ($listener): void {
+        return tap($job, function ($job) use ($listener) {
             $data = array_values($job->data);
 
             if ($listener instanceof ShouldQueueAfterCommit) {
@@ -767,19 +713,13 @@ class Dispatcher implements DispatcherContract
                 $job->afterCommit = property_exists($listener, 'afterCommit') ? $listener->afterCommit : null;
             }
 
-            $job->backoff = method_exists($listener, 'backoff') ? $listener->backoff(...$data) : $this->getAttributeValue($listener, Backoff::class, 'backoff');
-            $job->maxExceptions = $this->getAttributeValue($listener, MaxExceptions::class, 'maxExceptions');
-            $job->retryUntil = match (true) {
-                method_exists($listener, 'retryUntil') => $listener->retryUntil(...$data),
-                ! is_null($retryFor = $this->getAttributeValue($listener, RetryFor::class)) => Carbon::now()->addSeconds($retryFor),
-                default => null,
-            };
+            $job->backoff = method_exists($listener, 'backoff') ? $listener->backoff(...$data) : ($listener->backoff ?? null);
+            $job->maxExceptions = $listener->maxExceptions ?? null;
+            $job->retryUntil = method_exists($listener, 'retryUntil') ? $listener->retryUntil(...$data) : null;
             $job->shouldBeEncrypted = $listener instanceof ShouldBeEncrypted;
-            $job->timeout = $this->getAttributeValue($listener, Timeout::class, 'timeout');
-            $job->failOnTimeout = $this->getAttributeValue($listener, FailOnTimeout::class, 'failOnTimeout') ?? false;
-            $job->countCrashesAsExceptions = $this->getAttributeValue($listener, CountCrashesAsExceptions::class, 'countCrashesAsExceptions') ?? false;
-            $job->deleteWhenMissingModels = $this->getAttributeValue($listener, DeleteWhenMissingModels::class, 'deleteWhenMissingModels') ?? false;
-            $job->tries = method_exists($listener, 'tries') ? $listener->tries(...$data) : $this->getAttributeValue($listener, Tries::class, 'tries');
+            $job->timeout = $listener->timeout ?? null;
+            $job->failOnTimeout = $listener->failOnTimeout ?? false;
+            $job->tries = method_exists($listener, 'tries') ? $listener->tries(...$data) : ($listener->tries ?? null);
             $job->messageGroup = method_exists($listener, 'messageGroup') ? $listener->messageGroup(...$data) : ($listener->messageGroup ?? null);
             $job->withDeduplicator(method_exists($listener, 'deduplicator')
                 ? $listener->deduplicator(...$data)
@@ -801,13 +741,7 @@ class Dispatcher implements DispatcherContract
 
                 $job->uniqueFor = method_exists($listener, 'uniqueFor')
                     ? $listener->uniqueFor(...$data)
-                    : ($this->getAttributeValue($listener, UniqueFor::class, 'uniqueFor') ?? 0);
-            }
-
-            if (! is_null($this->getAttributeValue($listener, DebounceFor::class, 'debounceFor'))) {
-                $job->debounceId = method_exists($listener, 'debounceId')
-                    ? $listener->debounceId(...$data)
-                    : ($listener->debounceId ?? null);
+                    : ($listener->uniqueFor ?? 0);
             }
         });
     }
@@ -932,6 +866,7 @@ class Dispatcher implements DispatcherContract
     /**
      * Determine if the given event should be deferred.
      *
+     * @param  string  $event
      * @return bool
      */
     protected function shouldDeferEvent(string $event)
@@ -942,30 +877,10 @@ class Dispatcher implements DispatcherContract
     /**
      * Gets the raw, unprepared listeners.
      *
-     * @return array<string, callable|array|class-string|null>
+     * @return array
      */
     public function getRawListeners()
     {
         return $this->listeners;
-    }
-
-    /**
-     * Get the container instance used by the dispatcher.
-     */
-    public function getContainer(): ContainerContract
-    {
-        return $this->container;
-    }
-
-    /**
-     * Set the container instance used by the dispatcher.
-     *
-     * @return $this
-     */
-    public function setContainer(ContainerContract $container): static
-    {
-        $this->container = $container;
-
-        return $this;
     }
 }

@@ -11,9 +11,6 @@ use Illuminate\Support\Traits\Macroable;
 use Illuminate\View\Engines\EngineResolver;
 use InvalidArgumentException;
 
-use function count;
-use function is_array;
-
 class Factory implements FactoryContract
 {
     use Macroable,
@@ -109,6 +106,10 @@ class Factory implements FactoryContract
 
     /**
      * Create a new view factory instance.
+     *
+     * @param  \Illuminate\View\Engines\EngineResolver  $engines
+     * @param  \Illuminate\View\ViewFinderInterface  $finder
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      */
     public function __construct(EngineResolver $engines, ViewFinderInterface $finder, Dispatcher $events)
     {
@@ -131,11 +132,9 @@ class Factory implements FactoryContract
     {
         $data = array_merge($mergeData, $this->parseData($data));
 
-        $view = $this->viewInstance($path, $path, $data);
-
-        $this->callCreator($view);
-
-        return $view;
+        return tap($this->viewInstance($path, $path, $data), function ($view) {
+            $this->callCreator($view);
+        });
     }
 
     /**
@@ -157,16 +156,15 @@ class Factory implements FactoryContract
         // the caller for rendering or performing other view manipulations on this.
         $data = array_merge($mergeData, $this->parseData($data));
 
-        $view = $this->viewInstance($view, $path, $data);
-
-        $this->callCreator($view);
-
-        return $view;
+        return tap($this->viewInstance($view, $path, $data), function ($view) {
+            $this->callCreator($view);
+        });
     }
 
     /**
      * Get the first view that actually exists from the given list.
      *
+     * @param  array  $views
      * @param  \Illuminate\Contracts\Support\Arrayable|array  $data
      * @param  array  $mergeData
      * @return \Illuminate\Contracts\View\View
@@ -339,7 +337,7 @@ class Factory implements FactoryContract
     {
         $extensions = array_keys($this->extensions);
 
-        return Arr::first($extensions, function ($value) use ($path): bool {
+        return Arr::first($extensions, function ($value) use ($path) {
             return str_ends_with($path, '.'.$value);
         });
     }
@@ -389,12 +387,13 @@ class Factory implements FactoryContract
      */
     public function doneRendering()
     {
-        return $this->renderCount === 0;
+        return $this->renderCount == 0;
     }
 
     /**
      * Determine if the given once token has been rendered.
      *
+     * @param  string  $id
      * @return bool
      */
     public function hasRenderedOnce(string $id)
@@ -405,6 +404,7 @@ class Factory implements FactoryContract
     /**
      * Mark the given once token as having been rendered.
      *
+     * @param  string  $id
      * @return void
      */
     public function markAsRenderedOnce(string $id)
@@ -560,6 +560,7 @@ class Factory implements FactoryContract
     /**
      * Set the view finder instance.
      *
+     * @param  \Illuminate\View\ViewFinderInterface  $finder
      * @return void
      */
     public function setFinder(ViewFinderInterface $finder)
@@ -590,6 +591,7 @@ class Factory implements FactoryContract
     /**
      * Set the event dispatcher instance.
      *
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      * @return void
      */
     public function setDispatcher(Dispatcher $events)
@@ -610,6 +612,7 @@ class Factory implements FactoryContract
     /**
      * Set the IoC container instance.
      *
+     * @param  \Illuminate\Contracts\Container\Container  $container
      * @return void
      */
     public function setContainer(Container $container)

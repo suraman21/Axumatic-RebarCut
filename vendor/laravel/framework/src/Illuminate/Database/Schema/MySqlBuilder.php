@@ -37,7 +37,7 @@ class MySqlBuilder extends Builder
     {
         $views = array_column($this->getViews($this->getCurrentSchemaListing()), 'schema_qualified_name');
 
-        if ($views === []) {
+        if (empty($views)) {
             return;
         }
 
@@ -49,7 +49,7 @@ class MySqlBuilder extends Builder
     /**
      * Get the names of current schemas for the connection.
      *
-     * @return string[]
+     * @return string[]|null
      */
     public function getCurrentSchemaListing()
     {

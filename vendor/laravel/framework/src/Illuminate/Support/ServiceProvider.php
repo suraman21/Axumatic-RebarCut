@@ -10,20 +10,19 @@ use Illuminate\Contracts\Support\DeferrableProvider;
 use Illuminate\Database\Eloquent\Factory as ModelFactory;
 use Illuminate\View\Compilers\BladeCompiler;
 
-use function array_key_exists;
-use function count;
-use function func_get_args;
-use function function_exists;
-use function is_array;
-use function is_null;
-use function is_string;
-
 /**
  * @property array<string, string> $bindings All of the container bindings that should be registered.
  * @property array<array-key, string> $singletons All of the singletons that should be registered.
  */
 abstract class ServiceProvider
 {
+    /**
+     * The application instance.
+     *
+     * @var \Illuminate\Contracts\Foundation\Application
+     */
+    protected $app;
+
     /**
      * All of the registered booting callbacks.
      *
@@ -83,10 +82,11 @@ abstract class ServiceProvider
     /**
      * Create a new service provider instance.
      *
-     * @param  \Illuminate\Contracts\Foundation\Application  $app  The application instance.
+     * @param  \Illuminate\Contracts\Foundation\Application  $app
      */
-    public function __construct(protected $app)
+    public function __construct($app)
     {
+        $this->app = $app;
     }
 
     /**
@@ -102,6 +102,7 @@ abstract class ServiceProvider
     /**
      * Register a booting callback to be run before the "boot" method is called.
      *
+     * @param  \Closure  $callback
      * @return void
      */
     public function booting(Closure $callback)
@@ -112,6 +113,7 @@ abstract class ServiceProvider
     /**
      * Register a booted callback to be run after the "boot" method is called.
      *
+     * @param  \Closure  $callback
      * @return void
      */
     public function booted(Closure $callback)
@@ -209,7 +211,7 @@ abstract class ServiceProvider
      */
     protected function loadViewsFrom($path, $namespace)
     {
-        $this->callAfterResolving('view', function ($view) use ($path, $namespace): void {
+        $this->callAfterResolving('view', function ($view) use ($path, $namespace) {
             if (isset($this->app->config['view']['paths']) &&
                 is_array($this->app->config['view']['paths'])) {
                 foreach ($this->app->config['view']['paths'] as $viewPath) {
@@ -227,11 +229,12 @@ abstract class ServiceProvider
      * Register the given view components with a custom prefix.
      *
      * @param  string  $prefix
+     * @param  array  $components
      * @return void
      */
     protected function loadViewComponentsAs($prefix, array $components)
     {
-        $this->callAfterResolving(BladeCompiler::class, function ($blade) use ($prefix, $components): void {
+        $this->callAfterResolving(BladeCompiler::class, function ($blade) use ($prefix, $components) {
             foreach ($components as $alias => $component) {
                 $blade->component($component, is_string($alias) ? $alias : null, $prefix);
             }
@@ -260,7 +263,7 @@ abstract class ServiceProvider
      */
     protected function loadJsonTranslationsFrom($path)
     {
-        $this->callAfterResolving('translator', function ($translator) use ($path): void {
+        $this->callAfterResolving('translator', function ($translator) use ($path) {
             $translator->addJsonPath($path);
         });
     }
@@ -273,7 +276,7 @@ abstract class ServiceProvider
      */
     protected function loadMigrationsFrom($paths)
     {
-        $this->callAfterResolving('migrator', function ($migrator) use ($paths): void {
+        $this->callAfterResolving('migrator', function ($migrator) use ($paths) {
             foreach ((array) $paths as $path) {
                 $migrator->path($path);
             }
@@ -290,7 +293,7 @@ abstract class ServiceProvider
      */
     protected function loadFactoriesFrom($paths)
     {
-        $this->callAfterResolving(ModelFactory::class, function ($factory) use ($paths): void {
+        $this->callAfterResolving(ModelFactory::class, function ($factory) use ($paths) {
             foreach ((array) $paths as $path) {
                 $factory->load($path);
             }
@@ -316,6 +319,7 @@ abstract class ServiceProvider
     /**
      * Register migration paths to be published by the publish command.
      *
+     * @param  array  $paths
      * @param  mixed  $groups
      * @return void
      */
@@ -331,6 +335,7 @@ abstract class ServiceProvider
     /**
      * Register paths to be published by the publish command.
      *
+     * @param  array  $paths
      * @param  mixed  $groups
      * @return void
      */
@@ -470,7 +475,7 @@ abstract class ServiceProvider
     {
         $commands = is_array($commands) ? $commands : func_get_args();
 
-        Artisan::starting(function ($artisan) use ($commands): void {
+        Artisan::starting(function ($artisan) use ($commands) {
             $artisan->resolveCommands($commands);
         });
     }
@@ -478,6 +483,9 @@ abstract class ServiceProvider
     /**
      * Register commands that should run on "optimize" or "optimize:clear".
      *
+     * @param  string|null  $optimize
+     * @param  string|null  $clear
+     * @param  string|null  $key
      * @return void
      */
     protected function optimizes(?string $optimize = null, ?string $clear = null, ?string $key = null)
@@ -496,6 +504,8 @@ abstract class ServiceProvider
     /**
      * Register commands that should run on "reload".
      *
+     * @param  string|null  $reload
+     * @param  string|null  $key
      * @return void
      */
     protected function reloads(string $reload, ?string $key = null)
@@ -507,19 +517,21 @@ abstract class ServiceProvider
 
     /**
      * Get a short descriptive key for the current service provider.
+     *
+     * @param  string|null  $key
+     * @return string
      */
     protected function getProviderKey(?string $key = null): string
     {
-        $key ??= (new Stringable(static::class))
+        $key ??= (string) Str::of(get_class($this))
             ->classBasename()
             ->before('ServiceProvider')
             ->kebab()
             ->lower()
-            ->trim()
-            ->value();
+            ->trim();
 
         if (empty($key)) {
-            $key = class_basename(static::class);
+            $key = class_basename(get_class($this));
         }
 
         return $key;
@@ -568,6 +580,8 @@ abstract class ServiceProvider
     /**
      * Add the given provider to the application's provider bootstrap file.
      *
+     * @param  string  $provider
+     * @param  string|null  $path
      * @return bool
      */
     public static function addProviderToBootstrapFile(string $provider, ?string $path = null)
@@ -587,7 +601,7 @@ abstract class ServiceProvider
             ->unique()
             ->sort()
             ->values()
-            ->map(fn ($p): string => '    '.$p.'::class,')
+            ->map(fn ($p) => '    '.$p.'::class,')
             ->implode(PHP_EOL);
 
         $content = '<?php
@@ -604,6 +618,9 @@ return [
     /**
      * Remove a provider from the application's provider bootstrap file.
      *
+     * @param  string|array  $providersToRemove
+     * @param  string|null  $path
+     * @param  bool  $strict
      * @return bool
      */
     public static function removeProviderFromBootstrapFile(string|array $providersToRemove, ?string $path = null, bool $strict = false)
@@ -626,10 +643,10 @@ return [
             ->values()
             ->when(
                 $strict,
-                static fn (Collection $providerCollection) => $providerCollection->diff($providersToRemove),
+                static fn (Collection $providerCollection) => $providerCollection->reject(fn (string $p) => in_array($p, $providersToRemove, true)),
                 static fn (Collection $providerCollection) => $providerCollection->reject(fn (string $p) => Str::contains($p, $providersToRemove))
             )
-            ->map(fn ($p): string => '    '.$p.'::class,')
+            ->map(fn ($p) => '    '.$p.'::class,')
             ->implode(PHP_EOL);
 
         $content = '<?php

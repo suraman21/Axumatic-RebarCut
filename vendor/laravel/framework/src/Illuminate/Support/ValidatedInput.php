@@ -8,10 +8,6 @@ use Illuminate\Support\Traits\Dumpable;
 use Illuminate\Support\Traits\InteractsWithData;
 use Traversable;
 
-use function func_get_args;
-use function is_array;
-use function is_null;
-
 class ValidatedInput implements ValidatedData
 {
     use Dumpable, InteractsWithData;
@@ -25,6 +21,8 @@ class ValidatedInput implements ValidatedData
 
     /**
      * Create a new validated input container.
+     *
+     * @param  array  $input
      */
     public function __construct(array $input)
     {
@@ -34,6 +32,7 @@ class ValidatedInput implements ValidatedData
     /**
      * Merge the validated input with the given array of additional data.
      *
+     * @param  array  $items
      * @return static
      */
     public function merge(array $items)
@@ -99,20 +98,6 @@ class ValidatedInput implements ValidatedData
     }
 
     /**
-     * Retrieve a file from the validated inputs.
-     *
-     * @param  string  $key
-     * @param  mixed  $default
-     * @return \Illuminate\Http\UploadedFile|null
-     */
-    public function file($key, $default = null)
-    {
-        $value = $this->input($key, $default);
-
-        return $value instanceof \Illuminate\Http\UploadedFile ? $value : $default;
-    }
-
-    /**
      * Dump the items.
      *
      * @param  mixed  ...$keys
@@ -120,7 +105,7 @@ class ValidatedInput implements ValidatedData
      */
     public function dump(...$keys)
     {
-        dump($keys !== [] ? $this->only($keys) : $this->all());
+        dump(count($keys) > 0 ? $this->only($keys) : $this->all());
 
         return $this;
     }
@@ -184,6 +169,7 @@ class ValidatedInput implements ValidatedData
      * Determine if an item exists at an offset.
      *
      * @param  mixed  $key
+     * @return bool
      */
     public function offsetExists($key): bool
     {
@@ -194,6 +180,7 @@ class ValidatedInput implements ValidatedData
      * Get an item at a given offset.
      *
      * @param  mixed  $key
+     * @return mixed
      */
     public function offsetGet($key): mixed
     {
@@ -205,6 +192,7 @@ class ValidatedInput implements ValidatedData
      *
      * @param  mixed  $key
      * @param  mixed  $value
+     * @return void
      */
     public function offsetSet($key, $value): void
     {
@@ -219,6 +207,7 @@ class ValidatedInput implements ValidatedData
      * Unset the item at a given offset.
      *
      * @param  string  $key
+     * @return void
      */
     public function offsetUnset($key): void
     {

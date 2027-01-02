@@ -12,19 +12,18 @@ trait Prunable
     /**
      * Prune all prunable models in the database.
      *
+     * @param  int  $chunkSize
      * @return int
-     *
-     * @throws \Throwable
      */
     public function pruneAll(int $chunkSize = 1000)
     {
         $total = 0;
 
         $this->prunable()
-            ->when(static::isSoftDeletable(), function ($query): void {
+            ->when(static::isSoftDeletable(), function ($query) {
                 $query->withTrashed();
-            })->chunkById($chunkSize, function ($models) use (&$total): void {
-                $models->each(function ($model) use (&$total): void {
+            })->chunkById($chunkSize, function ($models) use (&$total) {
+                $models->each(function ($model) use (&$total) {
                     try {
                         $model->prune();
 
@@ -50,8 +49,6 @@ trait Prunable
      * Get the prunable model query.
      *
      * @return \Illuminate\Database\Eloquent\Builder<static>
-     *
-     * @throws \LogicException
      */
     public function prunable()
     {

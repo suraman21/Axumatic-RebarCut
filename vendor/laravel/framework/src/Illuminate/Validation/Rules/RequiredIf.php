@@ -6,10 +6,6 @@ use Closure;
 use InvalidArgumentException;
 use Stringable;
 
-use function call_user_func;
-use function is_bool;
-use function is_callable;
-
 class RequiredIf implements Stringable
 {
     /**
@@ -28,7 +24,9 @@ class RequiredIf implements Stringable
      */
     public function __construct($condition)
     {
-        $condition ??= false;
+        if (is_null($condition)) {
+            $condition = false;
+        }
 
         if ($condition instanceof Closure || is_bool($condition)) {
             $this->condition = $condition;

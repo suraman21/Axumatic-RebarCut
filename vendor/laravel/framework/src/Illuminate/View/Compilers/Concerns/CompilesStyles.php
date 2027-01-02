@@ -7,12 +7,12 @@ trait CompilesStyles
     /**
      * Compile the conditional style statement into valid PHP.
      *
-     * @param  string|null  $expression
+     * @param  string  $expression
      * @return string
      */
     protected function compileStyle($expression)
     {
-        $expression ??= '([])';
+        $expression = is_null($expression) ? '([])' : $expression;
 
         return "style=\"<?php echo e(\Illuminate\Support\Arr::toCssStyles{$expression}, false); ?>\"";
     }

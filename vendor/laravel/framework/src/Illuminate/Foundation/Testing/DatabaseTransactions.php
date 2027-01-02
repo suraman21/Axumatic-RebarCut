@@ -27,7 +27,7 @@ trait DatabaseTransactions
             $connection->setEventDispatcher($dispatcher);
         }
 
-        $this->beforeApplicationDestroyed(function () use ($database): void {
+        $this->beforeApplicationDestroyed(function () use ($database) {
             foreach ($this->connectionsToTransact() as $name) {
                 $connection = $database->connection($name);
                 $dispatcher = $connection->getEventDispatcher();

@@ -9,16 +9,6 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
-use function array_slice;
-use function extension_loaded;
-use function func_get_args;
-use function in_array;
-use function is_array;
-use function is_bool;
-use function is_null;
-use function is_scalar;
-use function is_string;
-
 trait FormatsMessages
 {
     use ReplacesAttributes;
@@ -276,7 +266,7 @@ trait FormatsMessages
 
         $nonce = random_int(100000000, PHP_INT_MAX);
 
-        $tokens = array_map(fn ($index): string => "\0{$nonce}{$index}\0", array_flip(array_keys($values)));
+        $tokens = array_map(fn ($index) => "\0{$nonce}{$index}\0", array_flip(array_keys($values)));
 
         $message = strtr($message, $tokens);
 
@@ -446,6 +436,7 @@ trait FormatsMessages
      * @param  string  $message
      * @param  string  $attribute
      * @param  string  $placeholder
+     * @param  \Closure|null  $modifier
      * @return string
      */
     protected function replaceIndexOrPositionPlaceholder($message, $attribute, $placeholder, ?Closure $modifier = null)
@@ -483,6 +474,7 @@ trait FormatsMessages
     /**
      * Get the word for a index or position segment.
      *
+     * @param  int  $value
      * @return string
      */
     protected function numberToIndexOrPositionWord(int $value)
@@ -498,7 +490,7 @@ trait FormatsMessages
             8 => 'eighth',
             9 => 'ninth',
             10 => 'tenth',
-        ][$value] ?? 'other';
+        ][(int) $value] ?? 'other';
     }
 
     /**
@@ -560,6 +552,7 @@ trait FormatsMessages
     /**
      * Transform an array of attributes to their displayable form.
      *
+     * @param  array  $values
      * @return array
      */
     protected function getAttributeList(array $values)

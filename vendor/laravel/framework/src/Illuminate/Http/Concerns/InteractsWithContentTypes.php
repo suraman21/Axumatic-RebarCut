@@ -4,10 +4,6 @@ namespace Illuminate\Http\Concerns;
 
 use Illuminate\Support\Str;
 
-use function count;
-use function in_array;
-use function is_null;
-
 trait InteractsWithContentTypes
 {
     /**
@@ -17,7 +13,7 @@ trait InteractsWithContentTypes
      */
     public function isJson()
     {
-        return Str::contains($this->header('CONTENT_TYPE') ?? '', ['/json', '+json'], ignoreCase: true);
+        return Str::contains($this->header('CONTENT_TYPE') ?? '', ['/json', '+json']);
     }
 
     /**
@@ -84,7 +80,7 @@ trait InteractsWithContentTypes
 
                 $type = strtolower($type);
 
-                if (self::matchesType($accept, $type) || $accept === strtok($type, '/').'/*') {
+                if ($this->matchesType($accept, $type) || $accept === strtok($type, '/').'/*') {
                     return true;
                 }
             }
@@ -125,7 +121,7 @@ trait InteractsWithContentTypes
 
                 $type = strtolower($type);
 
-                if (self::matchesType($type, $accept) || $accept === strtok($type, '/').'/*') {
+                if ($this->matchesType($type, $accept) || $accept === strtok($type, '/').'/*') {
                     return $contentType;
                 }
             }

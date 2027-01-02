@@ -10,13 +10,6 @@ use IteratorAggregate;
 use Stringable;
 use Traversable;
 
-use function call_user_func;
-
-/**
- * @template-covariant TValue = mixed
- *
- * @mixin TValue
- */
 class InvokableComponentVariable implements DeferringDisplayableValue, IteratorAggregate, Stringable
 {
     /**
@@ -29,7 +22,7 @@ class InvokableComponentVariable implements DeferringDisplayableValue, IteratorA
     /**
      * Create a new variable instance.
      *
-     * @param  \Closure(): TValue  $callable
+     * @param  \Closure  $callable
      */
     public function __construct(Closure $callable)
     {
@@ -84,7 +77,7 @@ class InvokableComponentVariable implements DeferringDisplayableValue, IteratorA
     /**
      * Resolve the variable.
      *
-     * @return TValue
+     * @return mixed
      */
     public function __invoke()
     {

@@ -9,7 +9,6 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
-use Illuminate\Console\View\TaskResult;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -18,8 +17,6 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Throwable;
-
-use function sprintf;
 
 #[AsCommand(name: 'schedule:run')]
 class ScheduleRunCommand extends Command
@@ -100,6 +97,10 @@ class ScheduleRunCommand extends Command
     /**
      * Execute the console command.
      *
+     * @param  \Illuminate\Console\Scheduling\Schedule  $schedule
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $dispatcher
+     * @param  \Illuminate\Contracts\Cache\Repository  $cache
+     * @param  \Illuminate\Contracts\Debug\ExceptionHandler  $handler
      * @return void
      */
     public function handle(Schedule $schedule, Dispatcher $dispatcher, Cache $cache, ExceptionHandler $handler)
@@ -112,17 +113,13 @@ class ScheduleRunCommand extends Command
 
         $events = $this->schedule->dueEvents($this->laravel);
 
-        $paused = $this->isPaused();
+        if ($events->contains->isRepeatable()) {
+            $this->clearInterruptSignal();
+        }
 
         foreach ($events as $event) {
-            if ($paused && ! $event->runsWhenPaused()) {
-                $this->dispatcher->dispatch(new ScheduledTaskSkipped($event, ScheduledTaskSkipReason::Paused));
-
-                continue;
-            }
-
             if (! $event->filtersPass($this->laravel)) {
-                $this->dispatcher->dispatch(new ScheduledTaskSkipped($event, ScheduledTaskSkipReason::ConditionNotMet));
+                $this->dispatcher->dispatch(new ScheduledTaskSkipped($event));
 
                 continue;
             }
@@ -164,8 +161,6 @@ class ScheduleRunCommand extends Command
         if ($this->schedule->serverShouldRun($event, $this->startedAt)) {
             $this->runEvent($event);
         } else {
-            $this->dispatcher->dispatch(new ScheduledTaskSkipped($event, ScheduledTaskSkipReason::RanOnAnotherServer));
-
             $this->components->info(sprintf(
                 'Skipping [%s] because the command already ran on another server.', $event->getSummaryForDisplay()
             ));
@@ -193,7 +188,7 @@ class ScheduleRunCommand extends Command
             $event->runInBackground ? ' in background' : '',
         );
 
-        $this->components->task($description, function () use ($event): int {
+        $this->components->task($description, function () use ($event) {
             $this->dispatcher->dispatch(new ScheduledTaskStarting($event));
 
             $start = microtime(true);
@@ -212,18 +207,12 @@ class ScheduleRunCommand extends Command
                     throw new Exception("Scheduled command [{$event->command}] failed with exit code [{$event->exitCode}].");
                 }
             } catch (Throwable $e) {
-                $this->dispatcher->dispatch(new ScheduledTaskFailed(
-                    $event,
-                    $e,
-                    round(microtime(true) - $start, 2)
-                ));
+                $this->dispatcher->dispatch(new ScheduledTaskFailed($event, $e));
 
                 $this->handler->report($e);
-
-                return TaskResult::Failure->value;
             }
 
-            return TaskResult::Success->value;
+            return $event->exitCode == 0;
         });
 
         if (! $event instanceof CallbackEvent) {
@@ -243,11 +232,7 @@ class ScheduleRunCommand extends Command
     {
         $hasEnteredMaintenanceMode = false;
 
-        $endOfMinute = $this->startedAt->copy()->endOfMinute();
-
-        while (Date::now()->lte($endOfMinute)) {
-            $paused = $this->isPaused();
-
+        while (Date::now()->lte($this->startedAt->endOfMinute())) {
             foreach ($events as $event) {
                 if ($this->shouldInterrupt()) {
                     return;
@@ -257,24 +242,14 @@ class ScheduleRunCommand extends Command
                     continue;
                 }
 
-                if (Date::now()->gt($endOfMinute)) {
-                    return;
-                }
-
                 $hasEnteredMaintenanceMode = $hasEnteredMaintenanceMode || $this->laravel->isDownForMaintenance();
 
                 if ($hasEnteredMaintenanceMode && ! $event->runsInMaintenanceMode()) {
                     continue;
                 }
 
-                if ($paused && ! $event->runsWhenPaused()) {
-                    $this->dispatcher->dispatch(new ScheduledTaskSkipped($event, ScheduledTaskSkipReason::Paused));
-
-                    continue;
-                }
-
                 if (! $event->filtersPass($this->laravel)) {
-                    $this->dispatcher->dispatch(new ScheduledTaskSkipped($event, ScheduledTaskSkipReason::ConditionNotMet));
+                    $this->dispatcher->dispatch(new ScheduledTaskSkipped($event));
 
                     continue;
                 }
@@ -293,26 +268,22 @@ class ScheduleRunCommand extends Command
     }
 
     /**
-     * Determine if the schedule is paused.
-     *
-     * @return bool
-     */
-    protected function isPaused()
-    {
-        if (! Schedule::$pausable) {
-            return false;
-        }
-
-        return $this->cache->get('illuminate:schedule:paused', false);
-    }
-
-    /**
      * Determine if the schedule run should be interrupted.
      *
      * @return bool
      */
     protected function shouldInterrupt()
     {
-        return $this->schedule->hasBeenInterruptedSince($this->startedAt);
+        return $this->cache->get('illuminate:schedule:interrupt', false);
+    }
+
+    /**
+     * Ensure the interrupt signal is cleared.
+     *
+     * @return void
+     */
+    protected function clearInterruptSignal()
+    {
+        $this->cache->forget('illuminate:schedule:interrupt');
     }
 }

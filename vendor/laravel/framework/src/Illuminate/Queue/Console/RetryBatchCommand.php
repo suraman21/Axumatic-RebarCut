@@ -7,8 +7,6 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Isolatable;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function count;
-
 #[AsCommand(name: 'queue:retry-batch')]
 class RetryBatchCommand extends Command implements Isolatable
 {
@@ -30,7 +28,7 @@ class RetryBatchCommand extends Command implements Isolatable
     /**
      * Execute the console command.
      *
-     * @return int
+     * @return void
      */
     public function handle()
     {
@@ -40,25 +38,13 @@ class RetryBatchCommand extends Command implements Isolatable
             $this->components->info('Pushing failed batch jobs back onto the queue.');
         }
 
-        $exitCode = self::SUCCESS;
-
         foreach ($ids as $batchId) {
             $batch = $this->laravel[BatchRepository::class]->find($batchId);
 
             if (! $batch) {
                 $this->components->error("Unable to find a batch with ID [{$batchId}].");
-
-                $exitCode = self::FAILURE;
-
-                continue;
-            }
-
-            if (empty($batch->failedJobIds)) {
-                $this->components->error("The batch with ID [{$batchId}] does not contain any failed jobs.");
-
-                $exitCode = self::FAILURE;
-
-                continue;
+            } elseif (empty($batch->failedJobIds)) {
+                $this->components->error('The given batch does not contain any failed jobs.');
             }
 
             $this->components->info("Pushing failed queue jobs of the batch [$batchId] back onto the queue.");
@@ -66,14 +52,12 @@ class RetryBatchCommand extends Command implements Isolatable
             foreach ($batch->failedJobIds as $failedJobId) {
                 $this->components->task(
                     $failedJobId,
-                    fn (): bool => $this->callSilent('queue:retry', ['id' => $failedJobId]) === 0
+                    fn () => $this->callSilent('queue:retry', ['id' => $failedJobId]) == 0
                 );
             }
 
             $this->newLine();
         }
-
-        return $exitCode;
     }
 
     /**
@@ -83,7 +67,7 @@ class RetryBatchCommand extends Command implements Isolatable
      */
     public function isolatableId()
     {
-        return implode(',', $this->getBatchJobIds());
+        return $this->argument('id');
     }
 
     /**

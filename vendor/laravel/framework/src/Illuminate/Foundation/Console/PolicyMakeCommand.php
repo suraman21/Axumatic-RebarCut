@@ -7,24 +7,20 @@ use Illuminate\Support\Str;
 use LogicException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
-use function is_null;
 use function Laravel\Prompts\suggest;
 
 #[AsCommand(name: 'make:policy')]
 class PolicyMakeCommand extends GeneratorCommand
 {
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'make:policy
-                    {name : The name of the policy}
-                    {--f|force : Create the class even if the policy already exists}
-                    {--m|model= : The model that the policy applies to}
-                    {--g|guard= : The guard that the policy relies on}';
+    protected $name = 'make:policy';
 
     /**
      * The console command description.
@@ -194,8 +190,24 @@ class PolicyMakeCommand extends GeneratorCommand
     }
 
     /**
+     * Get the console command arguments.
+     *
+     * @return array
+     */
+    protected function getOptions()
+    {
+        return [
+            ['force', 'f', InputOption::VALUE_NONE, 'Create the class even if the policy already exists'],
+            ['model', 'm', InputOption::VALUE_OPTIONAL, 'The model that the policy applies to'],
+            ['guard', 'g', InputOption::VALUE_OPTIONAL, 'The guard that the policy relies on'],
+        ];
+    }
+
+    /**
      * Interact further with the user if they were prompted for missing arguments.
      *
+     * @param  \Symfony\Component\Console\Input\InputInterface  $input
+     * @param  \Symfony\Component\Console\Output\OutputInterface  $output
      * @return void
      */
     protected function afterPromptingForMissingArguments(InputInterface $input, OutputInterface $output)

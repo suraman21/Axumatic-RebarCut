@@ -13,9 +13,6 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function dirname;
-use function is_array;
-
 #[AsCommand(name: 'schema:dump')]
 class DumpCommand extends Command
 {
@@ -29,8 +26,7 @@ class DumpCommand extends Command
     protected $signature = 'schema:dump
                 {--database= : The database connection to use}
                 {--path= : The path where the schema dump file should be stored}
-                {--prune : Delete all existing migration files}
-                {--without-migration-data : Dump the schema without the migration data}';
+                {--prune : Delete all existing migration files}';
 
     /**
      * The console command description.
@@ -42,12 +38,14 @@ class DumpCommand extends Command
     /**
      * Execute the console command.
      *
-     * @return int
+     * @param  \Illuminate\Database\ConnectionResolverInterface  $connections
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $dispatcher
+     * @return void
      */
     public function handle(ConnectionResolverInterface $connections, Dispatcher $dispatcher)
     {
         if ($this->isProhibited()) {
-            return self::FAILURE;
+            return Command::FAILURE;
         }
 
         $connection = $connections->connection($database = $this->input->getOption('database'));
@@ -71,13 +69,12 @@ class DumpCommand extends Command
         }
 
         $this->components->info($info.' successfully.');
-
-        return Command::SUCCESS;
     }
 
     /**
      * Create a schema state instance for the given connection.
      *
+     * @param  \Illuminate\Database\Connection  $connection
      * @return mixed
      */
     protected function schemaState(Connection $connection)
@@ -86,23 +83,21 @@ class DumpCommand extends Command
 
         $migrationTable = is_array($migrations) ? ($migrations['table'] ?? 'migrations') : $migrations;
 
-        if ($this->option('without-migration-data')) {
-            $migrationTable = null;
-        }
-
         return $connection->getSchemaState()
             ->withMigrationTable($migrationTable)
-            ->handleOutputUsing(function ($type, $buffer): void {
+            ->handleOutputUsing(function ($type, $buffer) {
                 $this->output->write($buffer);
             });
     }
 
     /**
      * Get the path that the dump should be written to.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
      */
     protected function path(Connection $connection)
     {
-        return tap($this->option('path') ?: database_path('schema/'.$connection->getName().'-schema.sql'), function ($path): void {
+        return tap($this->option('path') ?: database_path('schema/'.$connection->getName().'-schema.sql'), function ($path) {
             (new Filesystem)->ensureDirectoryExists(dirname($path));
         });
     }

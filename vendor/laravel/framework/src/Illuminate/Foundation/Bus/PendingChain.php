@@ -10,13 +10,25 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Traits\Conditionable;
 use Laravel\SerializableClosure\SerializableClosure;
 
-use function func_get_args;
 use function Illuminate\Support\enum_value;
-use function is_string;
 
 class PendingChain
 {
     use Conditionable;
+
+    /**
+     * The class name of the job being dispatched.
+     *
+     * @var mixed
+     */
+    public $job;
+
+    /**
+     * The jobs to be chained.
+     *
+     * @var array
+     */
+    public $chain;
 
     /**
      * The name of the connection the chain should be sent to.
@@ -49,13 +61,13 @@ class PendingChain
     /**
      * Create a new PendingChain instance.
      *
-     * @param  mixed  $job  The class name of the job being dispatched.
-     * @param  array  $chain  The jobs to be chained.
+     * @param  mixed  $job
+     * @param  array  $chain
      */
-    public function __construct(
-        public $job,
-        public $chain,
-    ) {
+    public function __construct($job, $chain)
+    {
+        $this->job = $job;
+        $this->chain = $chain;
     }
 
     /**
@@ -192,7 +204,7 @@ class PendingChain
         }
 
         if ($this->delay) {
-            $firstJob->delay ??= $this->delay;
+            $firstJob->delay = ! is_null($firstJob->delay) ? $firstJob->delay : $this->delay;
         }
 
         $firstJob->chain($this->chain);

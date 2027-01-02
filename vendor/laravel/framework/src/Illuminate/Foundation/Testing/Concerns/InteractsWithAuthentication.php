@@ -9,6 +9,7 @@ trait InteractsWithAuthentication
     /**
      * Set the currently logged in user for the application.
      *
+     * @param  \Illuminate\Contracts\Auth\Authenticatable  $user
      * @param  string|null  $guard
      * @return $this
      */
@@ -35,6 +36,7 @@ trait InteractsWithAuthentication
     /**
      * Set the currently logged in user for the application.
      *
+     * @param  \Illuminate\Contracts\Auth\Authenticatable  $user
      * @param  string|null  $guard
      * @return $this
      */
@@ -102,7 +104,7 @@ trait InteractsWithAuthentication
         $this->assertNotNull($expected, 'The current user is not authenticated.');
 
         $this->assertInstanceOf(
-            $expected::class, $user,
+            get_class($expected), $user,
             'The currently authenticated user is not who was expected'
         );
 
@@ -117,6 +119,7 @@ trait InteractsWithAuthentication
     /**
      * Assert that the given credentials are valid.
      *
+     * @param  array  $credentials
      * @param  string|null  $guard
      * @return $this
      */
@@ -132,6 +135,7 @@ trait InteractsWithAuthentication
     /**
      * Assert that the given credentials are invalid.
      *
+     * @param  array  $credentials
      * @param  string|null  $guard
      * @return $this
      */
@@ -147,6 +151,7 @@ trait InteractsWithAuthentication
     /**
      * Return true if the credentials are valid, false otherwise.
      *
+     * @param  array  $credentials
      * @param  string|null  $guard
      * @return bool
      */

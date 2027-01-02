@@ -3,43 +3,70 @@
 namespace Illuminate\Queue;
 
 use Illuminate\Contracts\Queue\Queue as QueueContract;
-use Illuminate\Queue\Attributes\Delay;
 use Illuminate\Queue\Jobs\BeanstalkdJob;
-use Illuminate\Support\Collection;
 use Pheanstalk\Contract\JobIdInterface;
 use Pheanstalk\Pheanstalk;
 use Pheanstalk\Values\Job;
 use Pheanstalk\Values\JobId;
 use Pheanstalk\Values\TubeName;
 
-use function Illuminate\Support\enum_value;
-use function is_object;
-
 class BeanstalkdQueue extends Queue implements QueueContract
 {
     /**
+     * The Pheanstalk instance.
+     *
+     * @var \Pheanstalk\Contract\PheanstalkManagerInterface&\Pheanstalk\Contract\PheanstalkPublisherInterface&\Pheanstalk\Contract\PheanstalkSubscriberInterface
+     */
+    protected $pheanstalk;
+
+    /**
+     * The name of the default tube.
+     *
+     * @var string
+     */
+    protected $default;
+
+    /**
+     * The "time to run" for all pushed jobs.
+     *
+     * @var int
+     */
+    protected $timeToRun;
+
+    /**
+     * The maximum number of seconds to block for a job.
+     *
+     * @var int
+     */
+    protected $blockFor;
+
+    /**
      * Create a new Beanstalkd queue instance.
      *
-     * @param  \Pheanstalk\Contract\PheanstalkManagerInterface&\Pheanstalk\Contract\PheanstalkPublisherInterface&\Pheanstalk\Contract\PheanstalkSubscriberInterface  $pheanstalk  The Pheanstalk instance.
-     * @param  string  $default  The name of the default tube.
-     * @param  int  $timeToRun  The "time to run" for all pushed jobs.
-     * @param  int  $blockFor  The maximum number of seconds to block for a job.
+     * @param  \Pheanstalk\Contract\PheanstalkManagerInterface&\Pheanstalk\Contract\PheanstalkPublisherInterface&\Pheanstalk\Contract\PheanstalkSubscriberInterface  $pheanstalk
+     * @param  string  $default
+     * @param  int  $timeToRun
+     * @param  int  $blockFor
      * @param  bool  $dispatchAfterCommit
      */
     public function __construct(
-        protected $pheanstalk,
-        protected $default,
-        protected $timeToRun,
-        protected $blockFor = 0,
+        $pheanstalk,
+        $default,
+        $timeToRun,
+        $blockFor = 0,
         $dispatchAfterCommit = false,
     ) {
+        $this->default = $default;
+        $this->blockFor = $blockFor;
+        $this->timeToRun = $timeToRun;
+        $this->pheanstalk = $pheanstalk;
         $this->dispatchAfterCommit = $dispatchAfterCommit;
     }
 
     /**
      * Get the size of the queue.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function size($queue = null)
@@ -54,7 +81,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Get the number of pending jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function pendingSize($queue = null)
@@ -65,7 +92,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Get the number of delayed jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function delayedSize($queue = null)
@@ -76,7 +103,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Get the number of reserved jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function reservedSize($queue = null)
@@ -85,103 +112,9 @@ class BeanstalkdQueue extends Queue implements QueueContract
     }
 
     /**
-     * Get the number of jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalSize()
-    {
-        return 0;
-    }
-
-    /**
-     * Get the number of pending jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalPendingSize()
-    {
-        return 0;
-    }
-
-    /**
-     * Get the number of delayed jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalDelayedSize()
-    {
-        return 0;
-    }
-
-    /**
-     * Get the number of reserved jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalReservedSize()
-    {
-        return 0;
-    }
-
-    /**
-     * Get the pending jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     */
-    public function pendingJobs($queue = null): Collection
-    {
-        return new Collection;
-    }
-
-    /**
-     * Get the delayed jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     */
-    public function delayedJobs($queue = null): Collection
-    {
-        return new Collection;
-    }
-
-    /**
-     * Get the reserved jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     */
-    public function reservedJobs($queue = null): Collection
-    {
-        return new Collection;
-    }
-
-    /**
-     * Get all pending jobs across every queue.
-     */
-    public function allPendingJobs(): Collection
-    {
-        return new Collection;
-    }
-
-    /**
-     * Get all delayed jobs across every queue.
-     */
-    public function allDelayedJobs(): Collection
-    {
-        return new Collection;
-    }
-
-    /**
-     * Get all reserved jobs across every queue.
-     */
-    public function allReservedJobs(): Collection
-    {
-        return new Collection;
-    }
-
-    /**
      * Get the creation timestamp of the oldest pending job, excluding delayed jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int|null
      */
     public function creationTimeOfOldestPendingJob($queue = null)
@@ -195,7 +128,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
      *
      * @param  string  $job
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return mixed
      */
     public function push($job, $data = '', $queue = null)
@@ -215,7 +148,8 @@ class BeanstalkdQueue extends Queue implements QueueContract
      * Push a raw payload onto the queue.
      *
      * @param  string  $payload
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
+     * @param  array  $options
      * @return mixed
      */
     public function pushRaw($payload, $queue = null, array $options = [])
@@ -233,7 +167,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
      * @param  \DateTimeInterface|\DateInterval|int  $delay
      * @param  string  $job
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return mixed
      */
     public function later($delay, $job, $data = '', $queue = null)
@@ -261,16 +195,14 @@ class BeanstalkdQueue extends Queue implements QueueContract
      *
      * @param  array  $jobs
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return void
      */
     public function bulk($jobs, $data = '', $queue = null)
     {
         foreach ((array) $jobs as $job) {
-            $delay = is_object($job) ? $this->getAttributeValue($job, Delay::class, 'delay') : null;
-
-            if (isset($delay)) {
-                $this->later($delay, $job, $data, $queue);
+            if (isset($job->delay)) {
+                $this->later($job->delay, $job, $data, $queue);
             } else {
                 $this->push($job, $data, $queue);
             }
@@ -280,7 +212,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Pop the next job off of the queue.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return \Illuminate\Contracts\Queue\Job|null
      */
     public function pop($queue = null)
@@ -307,7 +239,7 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Delete a message from the Beanstalk queue.
      *
-     * @param  \UnitEnum|string  $queue
+     * @param  string  $queue
      * @param  string|int  $id
      * @return void
      */
@@ -321,12 +253,12 @@ class BeanstalkdQueue extends Queue implements QueueContract
     /**
      * Get the queue or return the default.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return string
      */
     public function getQueue($queue)
     {
-        return $this->resolveQueue(enum_value($queue) ?: $this->default);
+        return $queue ?: $this->default;
     }
 
     /**

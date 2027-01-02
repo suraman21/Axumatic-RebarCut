@@ -5,11 +5,6 @@ namespace Illuminate\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 
-use function is_array;
-use function is_int;
-use function is_null;
-use function is_string;
-
 class TrustProxies
 {
     /**
@@ -48,6 +43,8 @@ class TrustProxies
     /**
      * Handle an incoming request.
      *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \Closure  $next
      * @return mixed
      *
      * @throws \Symfony\Component\HttpKernel\Exception\HttpException
@@ -66,6 +63,7 @@ class TrustProxies
     /**
      * Ensure the X-Forwarded-Prefix header only contains valid URL paths.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @return void
      */
     protected function normalizeForwardedPrefix(Request $request)
@@ -98,6 +96,7 @@ class TrustProxies
     /**
      * Sets the trusted proxies on the request.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @return void
      */
     protected function setTrustedProxyIpAddresses(Request $request)
@@ -131,6 +130,8 @@ class TrustProxies
     /**
      * Specify the IP addresses to trust explicitly.
      *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  array  $trustedIps
      * @return void
      */
     protected function setTrustedProxyIpAddressesToSpecificIps(Request $request, array $trustedIps)
@@ -145,8 +146,9 @@ class TrustProxies
     }
 
     /**
-     * Set the trusted proxy to be the IP address calling this server.
+     * Set the trusted proxy to be the IP address calling this servers.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @return void
      */
     protected function setTrustedProxyIpAddressesToTheCallingIp(Request $request)
@@ -202,6 +204,7 @@ class TrustProxies
     /**
      * Specify the IP addresses of proxies that should always be trusted.
      *
+     * @param  array|string  $proxies
      * @return void
      */
     public static function at(array|string $proxies)
@@ -212,6 +215,7 @@ class TrustProxies
     /**
      * Specify the proxy headers that should always be trusted.
      *
+     * @param  int  $headers
      * @return void
      */
     public static function withHeaders(int $headers)

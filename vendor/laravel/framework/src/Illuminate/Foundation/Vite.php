@@ -2,25 +2,12 @@
 
 namespace Illuminate\Foundation;
 
-use Closure;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
-use InvalidArgumentException;
-
-use function array_key_exists;
-use function in_array;
-use function is_callable;
-use function is_int;
-use function is_string;
-use function sprintf;
 
 class Vite implements Htmlable
 {
@@ -73,7 +60,7 @@ class Vite implements Htmlable
      *
      * @var callable|null
      */
-    protected $assetPathResolver;
+    protected $assetPathResolver = null;
 
     /**
      * The script tag attributes resolvers.
@@ -111,32 +98,11 @@ class Vite implements Htmlable
     protected static $manifests = [];
 
     /**
-     * The cached manifest file hashes.
-     *
-     * @var array<string, string>
-     */
-    protected static $manifestHashes = [];
-
-    /**
-     * The ViteFonts instance.
-     *
-     * @var \Illuminate\Foundation\ViteFonts|null
-     */
-    protected $fonts;
-
-    /**
-     * The name of the font manifest file.
-     *
-     * @var string
-     */
-    protected $fontsManifestFilename = 'fonts-manifest.json';
-
-    /**
      * The prefetching strategy to use.
      *
      * @var null|'waterfall'|'aggressive'
      */
-    protected $prefetchStrategy;
+    protected $prefetchStrategy = null;
 
     /**
      * The number of assets to load concurrently when using the "waterfall" strategy.
@@ -151,27 +117,6 @@ class Vite implements Htmlable
      * @var string
      */
     protected $prefetchEvent = 'load';
-
-    /**
-     * The URI that serves the assets to prefetch, instead of writing them to the HTML.
-     *
-     * @var string|null
-     */
-    protected $prefetchRoute;
-
-    /**
-     * The name of the route that serves the assets to prefetch.
-     *
-     * @var string
-     */
-    protected $prefetchRouteName = 'vite.prefetch';
-
-    /**
-     * The callback that resolves the entrypoints whose assets the prefetch route serves.
-     *
-     * @var (\Closure(\Illuminate\Http\Request, string[]): (string|string[]))|null
-     */
-    protected $prefetchRouteEntrypoints;
 
     /**
      * Get the preloaded assets.
@@ -414,56 +359,6 @@ class Vite implements Htmlable
     }
 
     /**
-     * Fetch the assets to prefetch for the given entrypoints from a route instead of writing them to the HTML.
-     *
-     * @param  string|string[]|(\Closure(\Illuminate\Http\Request, string[]): (string|string[]))  $entrypoints
-     * @param  string  $uri
-     * @param  string  $name
-     * @return $this
-     *
-     * @throws \InvalidArgumentException
-     */
-    public function usePrefetchRoute(string|array|Closure $entrypoints, string $uri = '_vite/prefetch', string $name = 'vite.prefetch')
-    {
-        if ($entrypoints === []) {
-            throw new InvalidArgumentException('At least one entrypoint must be given to prefetch from the route.');
-        }
-
-        $this->prefetchRouteEntrypoints = $entrypoints instanceof Closure
-            ? $entrypoints
-            : fn () => $entrypoints;
-
-        $this->prefetchRoute = $uri;
-        $this->prefetchRouteName = $name;
-
-        return $this;
-    }
-
-    /**
-     * Get the URI that serves the assets to prefetch.
-     *
-     * @return string|null
-     *
-     * @internal
-     */
-    public function prefetchRoute()
-    {
-        return $this->prefetchRoute;
-    }
-
-    /**
-     * Get the name of the route that serves the assets to prefetch.
-     *
-     * @return string
-     *
-     * @internal
-     */
-    public function prefetchRouteName()
-    {
-        return $this->prefetchRouteName;
-    }
-
-    /**
      * Generate Vite tags for an entrypoint.
      *
      * @param  string|string[]  $entrypoints
@@ -501,7 +396,7 @@ class Vite implements Htmlable
                 $manifest,
             ]);
 
-            foreach ($this->resolveImports($manifest, $chunk) as $import) {
+            foreach ($chunk['imports'] ?? [] as $import) {
                 $preloads->push([
                     $import,
                     $this->assetPath("{$buildDirectory}/{$manifest[$import]['file']}"),
@@ -566,42 +461,15 @@ class Vite implements Htmlable
             return new HtmlString($base);
         }
 
-        if ($this->prefetchRoute !== null) {
-            return new HtmlString($base.$this->makePrefetchRouteScript(
-                (array) ($this->prefetchRouteEntrypoints)(request(), $entrypoints->all()),
-                $buildDirectory,
-            ));
-        }
-
-        return $this->makePrefetchScript((new Collection($this->prefetchAssets($entrypoints->all(), $buildDirectory)))
-            ->reject(fn ($attributes): bool => isset($this->preloadedAssets[$attributes['href']]))
-            ->values()
-            ->all(), $base);
-    }
-
-    /**
-     * Get the attributes of the assets to prefetch for the given entrypoints.
-     *
-     * @param  string[]  $entrypoints
-     * @param  string|null  $buildDirectory
-     * @return array<int, array<string, string>>
-     *
-     * @internal
-     */
-    public function prefetchAssets($entrypoints, $buildDirectory = null)
-    {
-        $buildDirectory ??= $this->buildDirectory;
-        $manifest = $this->manifest($buildDirectory);
-
         $discoveredImports = [];
 
         return (new Collection($entrypoints))
             ->flatMap(fn ($entrypoint) => (new Collection($manifest[$entrypoint]['dynamicImports'] ?? []))
                 ->map(fn ($import) => $manifest[$import])
-                ->filter(fn ($chunk): bool => str_ends_with($chunk['file'], '.js') || str_ends_with($chunk['file'], '.css'))
+                ->filter(fn ($chunk) => str_ends_with($chunk['file'], '.js') || str_ends_with($chunk['file'], '.css'))
                 ->flatMap($f = function ($chunk) use (&$f, $manifest, &$discoveredImports) {
                     return (new Collection([...$chunk['imports'] ?? [], ...$chunk['dynamicImports'] ?? []]))
-                        ->reject(function ($import) use (&$discoveredImports): bool {
+                        ->reject(function ($import) use (&$discoveredImports) {
                             if (isset($discoveredImports[$import])) {
                                 return true;
                             }
@@ -613,7 +481,7 @@ class Vite implements Htmlable
                                 $f($manifest[$import])
                             ), new Collection([$chunk]))
                         ->merge((new Collection($chunk['css'] ?? []))->map(
-                            fn ($css) => (new Collection($manifest))->first(fn ($chunk): bool => $chunk['file'] === $css) ?? [
+                            fn ($css) => (new Collection($manifest))->first(fn ($chunk) => $chunk['file'] === $css) ?? [
                                 'file' => $css,
                             ],
                         ));
@@ -631,25 +499,13 @@ class Vite implements Htmlable
                         'href' => $url,
                     ]))->reject(
                         fn ($value) => in_array($value, [null, false], true)
-                    )->mapWithKeys(fn ($value, $key): array => [
+                    )->mapWithKeys(fn ($value, $key) => [
                         $key = (is_int($key) ? $value : $key) => $value === true ? $key : $value,
                     ])->all();
-                }))
+                })
+                ->reject(fn ($attributes) => isset($this->preloadedAssets[$attributes['href']])))
             ->unique('href')
             ->values()
-            ->all();
-    }
-
-    /**
-     * Make the script that prefetches the given assets.
-     *
-     * @param  array<int, array<string, string>>  $assets
-     * @param  string  $base
-     * @return \Illuminate\Support\HtmlString
-     */
-    protected function makePrefetchScript($assets, $base)
-    {
-        return (new Collection($assets))
             ->pipe(fn ($assets) => with(Js::from($assets), fn ($assets) => match ($this->prefetchStrategy) {
                 'waterfall' => new HtmlString($base.<<<HTML
 
@@ -715,103 +571,6 @@ class Vite implements Htmlable
                     </script>
                     HTML),
             }));
-    }
-
-    /**
-     * Respond with the assets to prefetch for a signed prefetch route request.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
-     *
-     * @internal
-     */
-    public function handlePrefetchRequest(Request $request)
-    {
-        abort_unless($request->hasValidSignature(), 403);
-
-        if ($request->query('v') !== $this->manifestHash($request->query('build'))) {
-            return new JsonResponse([], 404, ['Cache-Control' => 'no-store']);
-        }
-
-        return new JsonResponse(array_map(fn ($asset) => Arr::except($asset, 'nonce'), $this->prefetchAssets(
-            (array) $request->query('entrypoints', []),
-            $request->query('build'),
-        )), 200, ['Cache-Control' => 'public, max-age=31536000, immutable']);
-    }
-
-    /**
-     * Make the script that fetches the assets to prefetch from the prefetch route.
-     *
-     * @param  string[]  $entrypoints
-     * @param  string  $buildDirectory
-     * @return string
-     */
-    protected function makePrefetchRouteScript($entrypoints, $buildDirectory)
-    {
-        $url = Js::from(URL::signedRoute($this->prefetchRouteName, [
-            'entrypoints' => $entrypoints,
-            'build' => $buildDirectory,
-            'v' => $this->manifestHash($buildDirectory),
-        ]));
-
-        $concurrency = $this->prefetchStrategy === 'waterfall' ? $this->prefetchConcurrently : 'Infinity';
-
-        $nonce = Js::from($this->cspNonce());
-
-        return <<<HTML
-
-            <script{$this->nonceAttribute()}>
-                 window.addEventListener('{$this->prefetchEvent}', () => window.setTimeout(() => {
-                    const nonce = {$nonce}
-
-                    const makeLink = (asset) => {
-                        const link = document.createElement('link')
-
-                        Object.keys(asset).forEach((attribute) => {
-                            link.setAttribute(attribute, asset[attribute])
-                        })
-
-                        if (nonce !== null) {
-                            link.setAttribute('nonce', nonce)
-                        }
-
-                        return link
-                    }
-
-                    const isntAlreadyLoaded = (asset) => document.querySelector(`link[href="\${CSS.escape(asset.href)}"]`) === null
-
-                    const loadNext = (assets, count) => window.setTimeout(() => {
-                        if (count > assets.length) {
-                            count = assets.length
-
-                            if (count === 0) {
-                                return
-                            }
-                        }
-
-                        const fragment = new DocumentFragment
-
-                        while (count > 0) {
-                            const link = makeLink(assets.shift())
-                            fragment.append(link)
-                            count--
-
-                            if (assets.length) {
-                                link.onload = () => loadNext(assets, 1)
-                                link.onerror = () => loadNext(assets, 1)
-                            }
-                        }
-
-                        document.head.append(fragment)
-                    })
-
-                    fetch({$url}, { priority: 'low' })
-                        .then((response) => response.json())
-                        .then((assets) => loadNext(assets.filter(isntAlreadyLoaded), {$concurrency}))
-                        .catch(() => {})
-                }))
-            </script>
-            HTML;
     }
 
     /**
@@ -1055,7 +814,7 @@ class Vite implements Htmlable
     {
         return (new Collection($attributes))
             ->reject(fn ($value, $key) => in_array($value, [false, null], true))
-            ->flatMap(fn ($value, $key): array => $value === true ? [$key] : [$key => $value])
+            ->flatMap(fn ($value, $key) => $value === true ? [$key] : [$key => $value])
             ->map(fn ($value, $key) => is_int($key) ? $value : $key.'="'.$value.'"')
             ->values()
             ->all();
@@ -1100,21 +859,7 @@ class Vite implements Htmlable
      */
     protected function hotAsset($asset)
     {
-        return $this->devServerUrl().'/'.$asset;
-    }
-
-    /**
-     * Get the URL of the running Vite development server.
-     *
-     * @return string|null
-     */
-    public function devServerUrl()
-    {
-        if (! $this->isRunningHot()) {
-            return null;
-        }
-
-        return rtrim(file_get_contents($this->hotFile()));
+        return rtrim(file_get_contents($this->hotFile())).'/'.$asset;
     }
 
     /**
@@ -1232,59 +977,11 @@ class Vite implements Htmlable
             return null;
         }
 
-        $path = $this->manifestPath($buildDirectory);
-
-        if (isset(static::$manifestHashes[$path])) {
-            return static::$manifestHashes[$path];
-        }
-
-        if (! is_file($path) || ! $hash = hash_file('xxh128', $path)) {
+        if (! is_file($path = $this->manifestPath($buildDirectory))) {
             return null;
         }
 
-        return static::$manifestHashes[$path] = $hash;
-    }
-
-    /**
-     * Recursively resolve all imports for the given chunk.
-     *
-     * @param  array  $manifest
-     * @param  array  $chunk
-     * @param  array  $seen
-     * @return array
-     */
-    protected function resolveImports($manifest, $chunk, $seen = [])
-    {
-        return $this->collectImports($manifest, $chunk, $seen);
-    }
-
-    /**
-     * Recursively collect the imports for the given chunk, visiting each chunk only once.
-     *
-     * @param  array  $manifest
-     * @param  array  $chunk
-     * @param  array  $seen
-     * @return array
-     */
-    protected function collectImports($manifest, $chunk, &$seen)
-    {
-        $imports = [];
-
-        foreach ($chunk['imports'] ?? [] as $import) {
-            if (isset($seen[$import])) {
-                continue;
-            }
-
-            $seen[$import] = true;
-
-            $imports[] = $import;
-
-            if (isset($manifest[$import])) {
-                $imports = array_merge($imports, $this->collectImports($manifest, $manifest[$import], $seen));
-            }
-        }
-
-        return $imports;
+        return md5_file($path) ?: null;
     }
 
     /**
@@ -1320,160 +1017,6 @@ class Vite implements Htmlable
     }
 
     /**
-     * Render font preload links and inline styles.
-     *
-     * @param  list<string>|string|null  $aliases
-     * @return \Illuminate\Support\HtmlString
-     *
-     * @throws \Illuminate\Foundation\ViteException
-     */
-    public function fonts($aliases = null)
-    {
-        $isHot = $this->isRunningHot();
-
-        $fonts = $this->viteFonts();
-
-        $manifest = $fonts->manifest($isHot, $this->buildDirectory, $this->fontsManifestFilename, $this->hotFile());
-
-        if ($manifest === null) {
-            return new HtmlString('');
-        }
-
-        $fonts->ensureValidManifest($manifest);
-
-        $preloads = $manifest['preloads'] ?? [];
-
-        if ($aliases !== null) {
-            $aliases = is_string($aliases)
-                ? [$aliases]
-                : $aliases;
-
-            $fonts->ensureValidFamilies($aliases, $manifest);
-
-            $preloads = array_filter($preloads, fn (array $preload) => in_array($preload['alias'] ?? null, $aliases, true));
-        }
-
-        $fonts->ensureValidPreloads($preloads, $isHot);
-
-        $preloadsHtml = $this->renderFontPreloads($preloads);
-        $styleHtml = $this->renderFontStyle($manifest, $aliases);
-
-        return new HtmlString(match (true) {
-            $preloadsHtml !== '' && $styleHtml !== '' => $preloadsHtml."\n".$styleHtml,
-            default => $preloadsHtml.$styleHtml,
-        });
-    }
-
-    /**
-     * Render preload link tags for font entries.
-     *
-     * @param  list<array<string, string>>  $preloads
-     * @return string
-     */
-    protected function renderFontPreloads($preloads)
-    {
-        $tags = [];
-
-        foreach ($preloads as $preload) {
-            $url = $preload['url'] ?? $this->assetPath($this->buildDirectory.'/'.$preload['file']);
-
-            if (isset($this->preloadedAssets[$url])) {
-                continue;
-            }
-
-            $attributes = $this->resolveFontPreloadAttributes($url, $preload);
-
-            if ($attributes === false) {
-                continue;
-            }
-
-            $this->preloadedAssets[$url] = $this->parseAttributes(
-                (new Collection($attributes))->forget('href')->all()
-            );
-
-            $tags[] = '<link '.implode(' ', $this->parseAttributes($attributes)).' />';
-        }
-
-        return implode("\n", $tags);
-    }
-
-    /**
-     * Resolve the attributes for a font preload tag.
-     *
-     * @param  string  $url
-     * @param  array<string, string>  $preload
-     * @return array<string, string|false>|false
-     */
-    protected function resolveFontPreloadAttributes($url, $preload)
-    {
-        $attributes = [
-            'rel' => 'preload',
-            'as' => $preload['as'] ?? 'font',
-            'href' => $url,
-            'type' => $preload['type'] ?? false,
-            'crossorigin' => $preload['crossorigin'] ?? false,
-            'nonce' => $this->nonce ?? false,
-        ];
-
-        foreach ($this->preloadTagAttributesResolvers as $resolver) {
-            if (false === ($resolved = $resolver('fonts', $url, [], []))) {
-                return false;
-            }
-
-            $attributes = array_merge($attributes, $resolved);
-        }
-
-        return $attributes;
-    }
-
-    /**
-     * Render the inline style block for the font manifest.
-     *
-     * @param  array<string, mixed>  $manifest
-     * @param  list<string>|null  $aliases
-     * @return string
-     */
-    protected function renderFontStyle($manifest, $aliases)
-    {
-        $css = $this->viteFonts()->resolveStyleContent($manifest, $aliases, $this->buildDirectory);
-
-        if ($css === '') {
-            return '';
-        }
-
-        $attributes = $this->parseAttributes([
-            'nonce' => $this->nonce ?? false,
-        ]);
-
-        $attributeString = $attributes ? ' '.implode(' ', $attributes) : '';
-
-        return "<style{$attributeString}>\n".trim($css, "\n")."\n</style>";
-    }
-
-    /**
-     * Get the ViteFonts instance.
-     *
-     * @return \Illuminate\Foundation\ViteFonts
-     */
-    protected function viteFonts()
-    {
-        return $this->fonts ??= new ViteFonts;
-    }
-
-    /**
-     * Set the font manifest filename.
-     *
-     * @param  string  $filename
-     * @return $this
-     */
-    public function useFontsManifestFilename($filename)
-    {
-        $this->fontsManifestFilename = $filename;
-
-        return $this;
-    }
-
-    /**
      * Determine if the HMR server is running.
      *
      * @return bool
@@ -1501,9 +1044,5 @@ class Vite implements Htmlable
     public function flush()
     {
         $this->preloadedAssets = [];
-
-        $this->fonts?->flush();
-
-        $this->fonts = null;
     }
 }

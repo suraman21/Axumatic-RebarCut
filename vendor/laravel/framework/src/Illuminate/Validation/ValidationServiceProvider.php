@@ -49,7 +49,7 @@ class ValidationServiceProvider extends ServiceProvider implements DeferrablePro
      */
     protected function registerPresenceVerifier()
     {
-        $this->app->singleton('validation.presence', function ($app): DatabasePresenceVerifier {
+        $this->app->singleton('validation.presence', function ($app) {
             return new DatabasePresenceVerifier($app['db']);
         });
     }
@@ -61,7 +61,7 @@ class ValidationServiceProvider extends ServiceProvider implements DeferrablePro
      */
     protected function registerUncompromisedVerifier()
     {
-        $this->app->singleton(UncompromisedVerifier::class, function ($app): NotPwnedVerifier {
+        $this->app->singleton(UncompromisedVerifier::class, function ($app) {
             return new NotPwnedVerifier($app[HttpFactory::class]);
         });
     }

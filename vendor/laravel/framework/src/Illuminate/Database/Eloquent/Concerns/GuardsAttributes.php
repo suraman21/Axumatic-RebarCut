@@ -2,15 +2,7 @@
 
 namespace Illuminate\Database\Eloquent\Concerns;
 
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Guarded;
-use Illuminate\Database\Eloquent\Attributes\Initialize;
-use Illuminate\Database\Eloquent\Attributes\Unguarded;
-use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Str;
-
-use function count;
-use function in_array;
 
 trait GuardsAttributes
 {
@@ -43,27 +35,6 @@ trait GuardsAttributes
     protected static $guardableColumns = [];
 
     /**
-     * Initialize the GuardsAttributes trait.
-     *
-     * @return void
-     */
-    #[Initialize]
-    public function initializeGuardsAttributes()
-    {
-        $this->mergeFillable(static::resolveClassAttribute(Fillable::class, 'columns') ?? []);
-
-        $default = $this instanceof Pivot ? [] : ['*'];
-
-        if ($this->guarded === $default) {
-            if (static::resolveClassAttribute(Unguarded::class) !== null) {
-                $this->guarded = [];
-            } else {
-                $this->guarded = static::resolveClassAttribute(Guarded::class, 'columns') ?? $default;
-            }
-        }
-    }
-
-    /**
      * Get the fillable attributes for the model.
      *
      * @return array<string>
@@ -94,10 +65,6 @@ trait GuardsAttributes
      */
     public function mergeFillable(array $fillable)
     {
-        if ($fillable === []) {
-            return $this;
-        }
-
         $this->fillable = array_values(array_unique(array_merge($this->fillable, $fillable)));
 
         return $this;
@@ -271,7 +238,7 @@ trait GuardsAttributes
             return true;
         }
 
-        if (! isset(static::$guardableColumns[$this::class])) {
+        if (! isset(static::$guardableColumns[get_class($this)])) {
             $columns = $this->getConnection()
                 ->getSchemaBuilder()
                 ->getColumnListing($this->getTable());
@@ -280,10 +247,10 @@ trait GuardsAttributes
                 return true;
             }
 
-            static::$guardableColumns[$this::class] = $columns;
+            static::$guardableColumns[get_class($this)] = $columns;
         }
 
-        return in_array($key, static::$guardableColumns[$this::class]);
+        return in_array($key, static::$guardableColumns[get_class($this)]);
     }
 
     /**

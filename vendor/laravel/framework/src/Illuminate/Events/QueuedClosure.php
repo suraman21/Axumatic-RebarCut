@@ -41,7 +41,7 @@ class QueuedClosure
     /**
      * The job deduplicator callback the job should use to generate the deduplication ID.
      *
-     * @var \Laravel\SerializableClosure\SerializableClosure|callable|null
+     * @var \Laravel\SerializableClosure\SerializableClosure|null
      */
     public $deduplicator;
 
@@ -61,6 +61,8 @@ class QueuedClosure
 
     /**
      * Create a new queued closure event listener resolver.
+     *
+     * @param  \Closure  $closure
      */
     public function __construct(Closure $closure)
     {
@@ -141,6 +143,7 @@ class QueuedClosure
     /**
      * Specify a callback that should be invoked if the queued listener job fails.
      *
+     * @param  \Closure  $closure
      * @return $this
      */
     public function catch(Closure $closure)
@@ -157,12 +160,12 @@ class QueuedClosure
      */
     public function resolve()
     {
-        return function (...$arguments): void {
+        return function (...$arguments) {
             dispatch(new CallQueuedListener(InvokeQueuedClosure::class, 'handle', [
                 'closure' => new SerializableClosure($this->closure),
                 'arguments' => $arguments,
                 'catch' => (new Collection($this->catchCallbacks))
-                    ->map(fn ($callback): SerializableClosure => new SerializableClosure($callback))
+                    ->map(fn ($callback) => new SerializableClosure($callback))
                     ->all(),
             ]))
                 ->onConnection($this->connection)

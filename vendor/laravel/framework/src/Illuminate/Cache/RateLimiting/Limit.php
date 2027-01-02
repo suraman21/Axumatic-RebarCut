@@ -30,7 +30,7 @@ class Limit
      *
      * @var ?callable
      */
-    public $afterCallback;
+    public $afterCallback = null;
 
     /**
      * The response generator callback.
@@ -43,6 +43,8 @@ class Limit
      * Create a new limit instance.
      *
      * @param  mixed  $key
+     * @param  int  $maxAttempts
+     * @param  int  $decaySeconds
      */
     public function __construct($key = '', int $maxAttempts = 60, int $decaySeconds = 60)
     {
@@ -114,7 +116,7 @@ class Limit
     /**
      * Create a new unlimited rate limit.
      *
-     * @return \Illuminate\Cache\RateLimiting\Unlimited
+     * @return static
      */
     public static function none()
     {
@@ -150,6 +152,7 @@ class Limit
     /**
      * Set the callback that should generate the response when the limit is exceeded.
      *
+     * @param  callable  $callback
      * @return $this
      */
     public function response(callable $callback)

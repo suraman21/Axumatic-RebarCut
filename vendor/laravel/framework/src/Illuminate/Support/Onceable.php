@@ -6,15 +6,13 @@ use Closure;
 use Illuminate\Contracts\Support\HasOnceHash;
 use Laravel\SerializableClosure\Support\ReflectionClosure;
 
-use function is_null;
-use function is_object;
-use function sprintf;
-
 class Onceable
 {
     /**
      * Create a new onceable instance.
      *
+     * @param  string  $hash
+     * @param  object|null  $object
      * @param  callable  $callable
      */
     public function __construct(
@@ -38,28 +36,6 @@ class Onceable
 
             return new static($hash, $object, $callable);
         }
-    }
-
-    /**
-     * Get the objects used by the callable, which are hashed by their identity.
-     *
-     * @return array<int, object>
-     */
-    public function objects()
-    {
-        if (! $this->callable instanceof Closure) {
-            return [];
-        }
-
-        $objects = [];
-
-        foreach ((new ReflectionClosure($this->callable))->getClosureUsedVariables() as $argument) {
-            if (is_object($argument) && ! $argument instanceof HasOnceHash) {
-                $objects[] = $argument;
-            }
-        }
-
-        return $objects;
     }
 
     /**
@@ -92,7 +68,7 @@ class Onceable
                 }
 
                 if (is_object($argument)) {
-                    return spl_object_id($argument);
+                    return spl_object_hash($argument);
                 }
 
                 return $argument;
@@ -102,7 +78,7 @@ class Onceable
 
         $class = $callable instanceof Closure ? (new ReflectionClosure($callable))->getClosureCalledClass()?->getName() : null;
 
-        $class ??= $trace[1]['class'] ?? null;
+        $class ??= isset($trace[1]['class']) ? $trace[1]['class'] : null;
 
         return hash('xxh128', sprintf(
             '%s@%s%s:%s (%s)',

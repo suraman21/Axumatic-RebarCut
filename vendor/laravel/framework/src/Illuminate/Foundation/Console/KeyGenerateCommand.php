@@ -4,16 +4,13 @@ namespace Illuminate\Foundation\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
-use Illuminate\Console\Prohibitable;
 use Illuminate\Encryption\Encrypter;
 use Symfony\Component\Console\Attribute\AsCommand;
-
-use function strlen;
 
 #[AsCommand(name: 'key:generate')]
 class KeyGenerateCommand extends Command
 {
-    use ConfirmableTrait, Prohibitable;
+    use ConfirmableTrait;
 
     /**
      * The name and signature of the console command.
@@ -21,7 +18,7 @@ class KeyGenerateCommand extends Command
      * @var string
      */
     protected $signature = 'key:generate
-                    {--show : Display a new key instead of modifying files}
+                    {--show : Display the key instead of modifying files}
                     {--force : Force the operation to run when in production}';
 
     /**
@@ -38,10 +35,6 @@ class KeyGenerateCommand extends Command
      */
     public function handle()
     {
-        if ($this->isProhibited()) {
-            return;
-        }
-
         $key = $this->generateRandomKey();
 
         if ($this->option('show')) {
@@ -86,7 +79,11 @@ class KeyGenerateCommand extends Command
             return false;
         }
 
-        return (bool) $this->writeNewEnvironmentFileWith($key);
+        if (! $this->writeNewEnvironmentFileWith($key)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

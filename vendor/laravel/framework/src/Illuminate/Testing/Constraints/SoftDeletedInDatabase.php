@@ -5,8 +5,6 @@ namespace Illuminate\Testing\Constraints;
 use Illuminate\Database\Connection;
 use PHPUnit\Framework\Constraint\Constraint;
 
-use function sprintf;
-
 class SoftDeletedInDatabase extends Constraint
 {
     /**
@@ -39,6 +37,10 @@ class SoftDeletedInDatabase extends Constraint
 
     /**
      * Create a new constraint instance.
+     *
+     * @param  \Illuminate\Database\Connection  $database
+     * @param  array  $data
+     * @param  string  $deletedAtColumn
      */
     public function __construct(Connection $database, array $data, string $deletedAtColumn)
     {
@@ -53,6 +55,7 @@ class SoftDeletedInDatabase extends Constraint
      * Check if the data is found in the given table.
      *
      * @param  string  $table
+     * @return bool
      */
     public function matches($table): bool
     {
@@ -66,6 +69,7 @@ class SoftDeletedInDatabase extends Constraint
      * Get the description of the failure.
      *
      * @param  string  $table
+     * @return string
      */
     public function failureDescription($table): string
     {
@@ -102,6 +106,8 @@ class SoftDeletedInDatabase extends Constraint
 
     /**
      * Get a string representation of the object.
+     *
+     * @return string
      */
     public function toString(): string
     {

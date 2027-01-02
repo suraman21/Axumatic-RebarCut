@@ -8,12 +8,6 @@ use Illuminate\Contracts\Encryption\EncryptException;
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use RuntimeException;
 
-use function is_array;
-use function is_string;
-use function openssl_decrypt;
-use function openssl_encrypt;
-use function strlen;
-
 class Encrypter implements EncrypterContract, StringEncrypter
 {
     /**
@@ -39,8 +33,10 @@ class Encrypter implements EncrypterContract, StringEncrypter
 
     /**
      * The supported cipher algorithms and their properties.
+     *
+     * @var array
      */
-    private static array $supportedCiphers = [
+    private static $supportedCiphers = [
         'aes-128-cbc' => ['size' => 16, 'aead' => false],
         'aes-256-cbc' => ['size' => 32, 'aead' => false],
         'aes-128-gcm' => ['size' => 16, 'aead' => true],
@@ -55,7 +51,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
      *
      * @throws \RuntimeException
      */
-    public function __construct(#[\SensitiveParameter] $key, $cipher = 'aes-128-cbc')
+    public function __construct($key, $cipher = 'aes-128-cbc')
     {
         $key = (string) $key;
 
@@ -76,7 +72,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
      * @param  string  $cipher
      * @return bool
      */
-    public static function supported(#[\SensitiveParameter] $key, $cipher)
+    public static function supported($key, $cipher)
     {
         if (! isset(self::$supportedCiphers[strtolower($cipher)])) {
             return false;
@@ -109,7 +105,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
     {
         $iv = random_bytes(openssl_cipher_iv_length(strtolower($this->cipher)));
 
-        $value = openssl_encrypt(
+        $value = \openssl_encrypt(
             $serialize ? serialize($value) : $value,
             strtolower($this->cipher), $this->key, 0, $iv, $tag
         );
@@ -125,7 +121,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
             ? '' // For AEAD-algorithms, the tag / MAC is returned by openssl_encrypt...
             : $this->hash($iv, $value, $this->key);
 
-        $json = json_encode(['iv' => $iv, 'value' => $value, 'mac' => $mac, 'tag' => $tag], JSON_UNESCAPED_SLASHES);
+        $json = json_encode(compact('iv', 'value', 'mac', 'tag'), JSON_UNESCAPED_SLASHES);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
             throw new EncryptException('Could not encrypt the data.');
@@ -182,7 +178,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
                 continue;
             }
 
-            $decrypted = openssl_decrypt(
+            $decrypted = \openssl_decrypt(
                 $payload['value'], strtolower($this->cipher), $key, 0, $iv, $tag ?? ''
             );
 
@@ -196,7 +192,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
         }
 
         if ($this->shouldValidateMac()) {
-            $decrypted = openssl_decrypt(
+            $decrypted = \openssl_decrypt(
                 $payload['value'], strtolower($this->cipher), $validKey, 0, $iv, $tag ?? ''
             );
         }
@@ -288,6 +284,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
     /**
      * Determine if the MAC for the given payload is valid for the primary key.
      *
+     * @param  array  $payload
      * @return bool
      */
     protected function validMac(array $payload)
@@ -302,7 +299,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
      * @param  string  $key
      * @return bool
      */
-    protected function validMacForKey(#[\SensitiveParameter] $payload, #[\SensitiveParameter] $key)
+    protected function validMacForKey(#[\SensitiveParameter] $payload, $key)
     {
         return hash_equals(
             $this->hash($payload['iv'], $payload['value'], $key), $payload['mac']
@@ -312,7 +309,7 @@ class Encrypter implements EncrypterContract, StringEncrypter
     /**
      * Ensure the given tag is a valid tag given the selected cipher.
      *
-     * @param  string|null  $tag
+     * @param  string  $tag
      * @return void
      *
      * @throws \Illuminate\Contracts\Encryption\DecryptException
@@ -395,11 +392,12 @@ class Encrypter implements EncrypterContract, StringEncrypter
     /**
      * Set the previous / legacy encryption keys that should be utilized if decryption fails.
      *
+     * @param  array  $keys
      * @return $this
      *
      * @throws \RuntimeException
      */
-    public function previousKeys(#[\SensitiveParameter] array $keys)
+    public function previousKeys(array $keys)
     {
         foreach ($keys as $key) {
             if (! static::supported($key, $this->cipher)) {

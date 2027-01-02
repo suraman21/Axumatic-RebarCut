@@ -24,6 +24,8 @@ class CacheEventMutex implements EventMutex, CacheAware
 
     /**
      * Create a new overlapping strategy.
+     *
+     * @param  \Illuminate\Contracts\Cache\Factory  $cache
      */
     public function __construct(Cache $cache)
     {
@@ -33,6 +35,7 @@ class CacheEventMutex implements EventMutex, CacheAware
     /**
      * Attempt to obtain an event mutex for the given event.
      *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
      * @return bool
      */
     public function create(Event $event)
@@ -51,17 +54,15 @@ class CacheEventMutex implements EventMutex, CacheAware
     /**
      * Determine if an event mutex exists for the given event.
      *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
      * @return bool
      */
     public function exists(Event $event)
     {
         if ($this->shouldUseLocks($this->cache->store($this->store)->getStore())) {
-            $lock = $this->cache->store($this->store)->getStore()
-                ->lock($event->mutexName(), $event->expiresAt * 60);
-
-            return method_exists($lock, 'isLocked')
-                ? $lock->isLocked()
-                : ! $lock->get(fn (): bool => true);
+            return ! $this->cache->store($this->store)->getStore()
+                ->lock($event->mutexName(), $event->expiresAt * 60)
+                ->get(fn () => true);
         }
 
         return $this->cache->store($this->store)->has($event->mutexName());
@@ -70,6 +71,7 @@ class CacheEventMutex implements EventMutex, CacheAware
     /**
      * Clear the event mutex for the given event.
      *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
      * @return void
      */
     public function forget(Event $event)

@@ -4,7 +4,6 @@ namespace Illuminate\Queue\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\Repository as Cache;
-use Illuminate\Queue\Worker;
 use Illuminate\Support\InteractsWithTime;
 use Symfony\Component\Console\Attribute\AsCommand;
 
@@ -14,11 +13,11 @@ class RestartCommand extends Command
     use InteractsWithTime;
 
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'queue:restart';
+    protected $name = 'queue:restart';
 
     /**
      * The console command description.
@@ -36,6 +35,8 @@ class RestartCommand extends Command
 
     /**
      * Create a new queue restart command.
+     *
+     * @param  \Illuminate\Contracts\Cache\Repository  $cache
      */
     public function __construct(Cache $cache)
     {
@@ -47,20 +48,12 @@ class RestartCommand extends Command
     /**
      * Execute the console command.
      *
-     * @return int
+     * @return void
      */
     public function handle()
     {
-        if (! Worker::$restartable) {
-            $this->components->error('Queue restarting is currently disabled.');
-
-            return self::FAILURE;
-        }
-
         $this->cache->forever('illuminate:queue:restart', $this->currentTime());
 
         $this->components->info('Broadcasting queue restart signal.');
-
-        return self::SUCCESS;
     }
 }

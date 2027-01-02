@@ -16,14 +16,21 @@ class PendingBroadcast
     protected $events;
 
     /**
+     * The event instance.
+     *
+     * @var mixed
+     */
+    protected $event;
+
+    /**
      * Create a new pending broadcast instance.
      *
-     * @param  mixed  $event  The event instance.
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
+     * @param  mixed  $event
      */
-    public function __construct(
-        Dispatcher $events,
-        protected $event,
-    ) {
+    public function __construct(Dispatcher $events, $event)
+    {
+        $this->event = $event;
         $this->events = $events;
     }
 
@@ -58,6 +65,8 @@ class PendingBroadcast
 
     /**
      * Handle the object's destruction.
+     *
+     * @return void
      */
     public function __destruct()
     {

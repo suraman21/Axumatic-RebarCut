@@ -9,13 +9,12 @@ use Illuminate\Testing\TestComponent;
 use Illuminate\Testing\TestView;
 use Illuminate\View\View;
 
-use function in_array;
-
 trait InteractsWithViews
 {
     /**
      * Create a new TestView from the given view.
      *
+     * @param  string  $view
      * @param  \Illuminate\Contracts\Support\Arrayable|array  $data
      * @return \Illuminate\Testing\TestView
      */
@@ -27,6 +26,7 @@ trait InteractsWithViews
     /**
      * Render the contents of the given Blade template string.
      *
+     * @param  string  $template
      * @param  \Illuminate\Contracts\Support\Arrayable|array  $data
      * @return \Illuminate\Testing\TestView
      */
@@ -44,17 +44,13 @@ trait InteractsWithViews
 
         file_put_contents($tempFile, $template);
 
-        try {
-            return new TestView(view($tempFileInfo['filename'], $data));
-        } finally {
-            @unlink($tempFile);
-            @unlink($tempFileInfo['dirname'].'/'.$tempFileInfo['basename']);
-        }
+        return new TestView(view($tempFileInfo['filename'], $data));
     }
 
     /**
      * Render the given view component.
      *
+     * @param  string  $componentClass
      * @param  \Illuminate\Contracts\Support\Arrayable|array  $data
      * @return \Illuminate\Testing\TestComponent
      */
@@ -74,6 +70,7 @@ trait InteractsWithViews
     /**
      * Populate the shared view error bag with the given errors.
      *
+     * @param  array  $errors
      * @param  string  $key
      * @return $this
      */

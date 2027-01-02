@@ -11,9 +11,6 @@ use Illuminate\Support\Traits\Tappable;
 use LogicException;
 use Stringable;
 
-use function is_callable;
-use function is_null;
-
 /**
  * @mixin \Psr\Http\Message\ResponseInterface
  */
@@ -36,11 +33,6 @@ class Response implements ArrayAccess, Stringable
      * @var array
      */
     protected $decoded;
-
-    /**
-     * Indicates if the JSON response has been decoded.
-     */
-    protected bool $decodedJson = false;
 
     /**
      * The flags that were used when decoding the JSON response.
@@ -68,7 +60,7 @@ class Response implements ArrayAccess, Stringable
      *
      * @var int<1, max>|false|null
      */
-    protected $truncateExceptionsAt;
+    protected $truncateExceptionsAt = null;
 
     /**
      * The flags passed to `json_decode` by default.
@@ -107,15 +99,14 @@ class Response implements ArrayAccess, Stringable
      */
     public function json($key = null, $default = null, $flags = null)
     {
-        $flags ??= self::$defaultJsonDecodingFlags;
+        $flags = $flags ?? self::$defaultJsonDecodingFlags;
 
-        if (! $this->decodedJson || $this->decodingFlags !== $flags) {
+        if (! $this->decoded || (isset($this->decodingFlags) && $this->decodingFlags !== $flags)) {
             $this->decoded = json_decode(
                 $this->body(), true, flags: $flags
             );
 
             $this->decodingFlags = $flags;
-            $this->decodedJson = true;
         }
 
         if (is_null($key)) {
@@ -175,6 +166,7 @@ class Response implements ArrayAccess, Stringable
     /**
      * Get a header from the response.
      *
+     * @param  string  $header
      * @return string
      */
     public function header(string $header)
@@ -344,15 +336,16 @@ class Response implements ArrayAccess, Stringable
     /**
      * Throw an exception if a server or client error occurred.
      *
-     * @param  null|(\Closure(\Illuminate\Http\Client\Response, \Illuminate\Http\Client\RequestException): mixed)  $callback
      * @return $this
      *
      * @throws \Illuminate\Http\Client\RequestException
      */
-    public function throw($callback = null)
+    public function throw()
     {
+        $callback = func_get_args()[0] ?? null;
+
         if ($this->failed()) {
-            throw tap($this->toException(), function ($exception) use ($callback): void {
+            throw tap($this->toException(), function ($exception) use ($callback) {
                 if ($callback && is_callable($callback)) {
                     $callback($this, $exception);
                 }
@@ -366,14 +359,13 @@ class Response implements ArrayAccess, Stringable
      * Throw an exception if a server or client error occurred and the given condition evaluates to true.
      *
      * @param  \Closure|bool  $condition
-     * @param  null|(\Closure(\Illuminate\Http\Client\Response, \Illuminate\Http\Client\RequestException): mixed)  $callback
      * @return $this
      *
      * @throws \Illuminate\Http\Client\RequestException
      */
-    public function throwIf($condition, $callback = null)
+    public function throwIf($condition)
     {
-        return value($condition, $this) ? $this->throw($callback) : $this;
+        return value($condition, $this) ? $this->throw(func_get_args()[1] ?? null) : $this;
     }
 
     /**
@@ -386,7 +378,7 @@ class Response implements ArrayAccess, Stringable
      */
     public function throwUnless($condition)
     {
-        return $this->throwIf(! value($condition, $this));
+        return $this->throwIf(! $condition);
     }
 
     /**
@@ -539,6 +531,7 @@ class Response implements ArrayAccess, Stringable
      * Determine if the given offset exists.
      *
      * @param  string  $offset
+     * @return bool
      */
     public function offsetExists($offset): bool
     {
@@ -549,6 +542,7 @@ class Response implements ArrayAccess, Stringable
      * Get the value for a given offset.
      *
      * @param  string  $offset
+     * @return mixed
      */
     public function offsetGet($offset): mixed
     {
@@ -560,6 +554,7 @@ class Response implements ArrayAccess, Stringable
      *
      * @param  string  $offset
      * @param  mixed  $value
+     * @return void
      *
      * @throws \LogicException
      */
@@ -572,6 +567,7 @@ class Response implements ArrayAccess, Stringable
      * Unset the value at the given offset.
      *
      * @param  string  $offset
+     * @return void
      *
      * @throws \LogicException
      */

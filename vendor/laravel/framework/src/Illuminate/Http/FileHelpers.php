@@ -11,7 +11,7 @@ trait FileHelpers
      *
      * @var string|null
      */
-    protected $hashName;
+    protected $hashName = null;
 
     /**
      * Get the fully-qualified path to the file.
@@ -26,7 +26,7 @@ trait FileHelpers
     /**
      * Get the file's extension.
      *
-     * @return string|null
+     * @return string
      */
     public function extension()
     {

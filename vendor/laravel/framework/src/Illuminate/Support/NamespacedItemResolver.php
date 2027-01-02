@@ -2,9 +2,6 @@
 
 namespace Illuminate\Support;
 
-use function array_slice;
-use function count;
-
 class NamespacedItemResolver
 {
     /**
@@ -49,6 +46,7 @@ class NamespacedItemResolver
     /**
      * Parse an array of basic segments.
      *
+     * @param  array  $segments
      * @return array
      */
     protected function parseBasicSegments(array $segments)

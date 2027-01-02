@@ -5,8 +5,6 @@ namespace Illuminate\Support\Traits;
 use BadMethodCallException;
 use Error;
 
-use function sprintf;
-
 trait ForwardsCalls
 {
     /**
@@ -30,7 +28,7 @@ trait ForwardsCalls
                 throw $e;
             }
 
-            if ($matches['class'] != $object::class ||
+            if ($matches['class'] != get_class($object) ||
                 $matches['method'] != $method) {
                 throw $e;
             }

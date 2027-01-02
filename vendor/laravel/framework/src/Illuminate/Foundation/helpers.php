@@ -662,11 +662,11 @@ if (! function_exists('precognitive')) {
      */
     function precognitive($callable = null)
     {
-        $callable ??= function (): void {
+        $callable ??= function () {
             //
         };
 
-        $payload = $callable(function ($default, $precognition = null): void {
+        $payload = $callable(function ($default, $precognition = null) {
             $response = request()->isPrecognitive()
                 ? ($precognition ?? $default)
                 : $default;
@@ -698,7 +698,7 @@ if (! function_exists('redirect')) {
     /**
      * Get an instance of the redirector.
      *
-     * @param  \Illuminate\Support\Uri|string|null  $to
+     * @param  string|null  $to
      * @param  int  $status
      * @param  array  $headers
      * @param  bool|null  $secure
@@ -780,7 +780,7 @@ if (! function_exists('request')) {
 
         $value = app('request')->__get($key);
 
-        return $value ?? value($default);
+        return is_null($value) ? value($default) : $value;
     }
 }
 
@@ -1018,7 +1018,6 @@ if (! function_exists('__')) {
      * @param  string|null  $key
      * @param  array  $replace
      * @param  string|null  $locale
-     * @return ($key is null ? null : array|string)
      */
     function __($key = null, $replace = [], $locale = null): string|array|null
     {

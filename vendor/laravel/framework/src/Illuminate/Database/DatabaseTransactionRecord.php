@@ -21,7 +21,7 @@ class DatabaseTransactionRecord
     /**
      * The parent instance of this transaction.
      *
-     * @var \Illuminate\Database\DatabaseTransactionRecord|null
+     * @var \Illuminate\Database\DatabaseTransactionRecord
      */
     public $parent;
 
@@ -44,6 +44,7 @@ class DatabaseTransactionRecord
      *
      * @param  string  $connection
      * @param  int  $level
+     * @param  \Illuminate\Database\DatabaseTransactionRecord|null  $parent
      */
     public function __construct($connection, $level, ?DatabaseTransactionRecord $parent = null)
     {

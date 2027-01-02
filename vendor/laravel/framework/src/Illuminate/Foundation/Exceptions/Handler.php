@@ -17,11 +17,11 @@ use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Contracts\Foundation\ExceptionRenderer;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\MultipleRecordsFoundException;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Database\RecordsNotFoundException;
 use Illuminate\Foundation\Exceptions\Renderer\Renderer;
 use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Http\Exceptions\OriginMismatchException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
@@ -32,7 +32,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Lottery;
 use Illuminate\Support\Reflector;
-use Illuminate\Support\Stringable;
+use Illuminate\Support\Str;
 use Illuminate\Support\Traits\ReflectsClosures;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
@@ -52,11 +52,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 use WeakMap;
-
-use function call_user_func;
-use function is_callable;
-use function is_null;
-use function is_string;
 
 class Handler implements ExceptionHandlerContract
 {
@@ -82,20 +77,6 @@ class Handler implements ExceptionHandlerContract
      * @var array
      */
     protected $dontReportCallbacks = [];
-
-    /**
-     * A list of the exception types that should stop job retries.
-     *
-     * @var array<int, class-string<\Throwable>>
-     */
-    protected $dontRetry = [];
-
-    /**
-     * The callbacks that inspect exceptions to determine if they should stop job retries.
-     *
-     * @var array
-     */
-    protected $dontRetryCallbacks = [];
 
     /**
      * The callbacks that should be used during reporting.
@@ -124,11 +105,6 @@ class Handler implements ExceptionHandlerContract
      * @var array
      */
     protected $contextCallbacks = [];
-
-    /**
-     * The exception currently being reported.
-     */
-    protected ?Throwable $currentlyReporting = null;
 
     /**
      * The callbacks that should be used during rendering.
@@ -177,7 +153,7 @@ class Handler implements ExceptionHandlerContract
         HttpException::class,
         HttpResponseException::class,
         ModelNotFoundException::class,
-        OriginMismatchException::class,
+        MultipleRecordsFoundException::class,
         RecordNotFoundException::class,
         RecordsNotFoundException::class,
         RequestExceptionInterface::class,
@@ -212,6 +188,8 @@ class Handler implements ExceptionHandlerContract
 
     /**
      * Create a new exception handler instance.
+     *
+     * @param  \Illuminate\Contracts\Container\Container  $container
      */
     public function __construct(Container $container)
     {
@@ -235,6 +213,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Register a reportable callback.
      *
+     * @param  callable  $reportUsing
      * @return \Illuminate\Foundation\Exceptions\ReportableHandler
      */
     public function reportable(callable $reportUsing)
@@ -243,7 +222,7 @@ class Handler implements ExceptionHandlerContract
             $reportUsing = Closure::fromCallable($reportUsing);
         }
 
-        return tap(new ReportableHandler($reportUsing), function ($callback): void {
+        return tap(new ReportableHandler($reportUsing), function ($callback) {
             $this->reportCallbacks[] = $callback;
         });
     }
@@ -251,6 +230,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Register a renderable callback.
      *
+     * @param  callable  $renderUsing
      * @return $this
      */
     public function renderable(callable $renderUsing)
@@ -297,6 +277,7 @@ class Handler implements ExceptionHandlerContract
      *
      * Alias of "ignore".
      *
+     * @param  array|string  $exceptions
      * @return $this
      */
     public function dontReport(array|string $exceptions)
@@ -324,6 +305,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Indicate that the given exception type should not be reported.
      *
+     * @param  array|string  $exceptions
      * @return $this
      */
     public function ignore(array|string $exceptions)
@@ -336,53 +318,9 @@ class Handler implements ExceptionHandlerContract
     }
 
     /**
-     * Indicate that the given exception type should stop job retries.
-     *
-     * @return $this
-     */
-    public function dontRetry(array|string $exceptions)
-    {
-        $exceptions = Arr::wrap($exceptions);
-
-        $this->dontRetry = array_values(array_unique(array_merge($this->dontRetry, $exceptions)));
-
-        return $this;
-    }
-
-    /**
-     * Register a callback to determine if an exception should stop job retries.
-     *
-     * @param  (callable(\Throwable): bool)  $dontRetryWhen
-     * @return $this
-     */
-    public function dontRetryWhen(callable $dontRetryWhen)
-    {
-        if (! $dontRetryWhen instanceof Closure) {
-            $dontRetryWhen = Closure::fromCallable($dontRetryWhen);
-        }
-
-        $this->dontRetryCallbacks[] = $dontRetryWhen;
-
-        return $this;
-    }
-
-    /**
-     * Determine if the exception should stop job retries.
-     *
-     * @return bool
-     */
-    public function shouldStopRetries(Throwable $e)
-    {
-        if (! is_null(Arr::first($this->dontRetry, fn ($type): bool => $e instanceof $type))) {
-            return true;
-        }
-
-        return array_any($this->dontRetryCallbacks, fn ($dontRetryCallback): bool => $dontRetryCallback($e) === true);
-    }
-
-    /**
      * Indicate that the given attributes should never be flashed to the session on validation errors.
      *
+     * @param  array|string  $attributes
      * @return $this
      */
     public function dontFlash(array|string $attributes)
@@ -411,6 +349,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Report or log an exception.
      *
+     * @param  \Throwable  $e
      * @return void
      *
      * @throws \Throwable
@@ -428,6 +367,9 @@ class Handler implements ExceptionHandlerContract
 
     /**
      * Reports error based on report method on exception or to logger.
+     *
+     * @param  \Throwable  $e
+     * @return void
      *
      * @throws \Throwable
      */
@@ -454,32 +396,17 @@ class Handler implements ExceptionHandlerContract
 
         $level = $this->mapLogLevel($e);
 
-        $originallyReporting = $this->currentlyReporting;
+        $context = $this->buildExceptionContext($e);
 
-        $this->currentlyReporting = $e;
-
-        try {
-            $context = $this->buildExceptionContext($e);
-
-            method_exists($logger, $level)
-                ? $logger->{$level}($e->getMessage(), $context)
-                : $logger->log($level, $e->getMessage(), $context);
-        } finally {
-            $this->currentlyReporting = $originallyReporting;
-        }
-    }
-
-    /**
-     * Determine if a given exception is being reported.
-     */
-    public function isReporting(Throwable $e): bool
-    {
-        return $this->currentlyReporting === $e;
+        method_exists($logger, $level)
+            ? $logger->{$level}($e->getMessage(), $context)
+            : $logger->log($level, $e->getMessage(), $context);
     }
 
     /**
      * Determine if the exception should be reported.
      *
+     * @param  \Throwable  $e
      * @return bool
      */
     public function shouldReport(Throwable $e)
@@ -490,6 +417,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Determine if the exception is in the "do not report" list.
      *
+     * @param  \Throwable  $e
      * @return bool
      */
     protected function shouldntReport(Throwable $e)
@@ -504,7 +432,7 @@ class Handler implements ExceptionHandlerContract
 
         $dontReport = array_merge($this->dontReport, $this->internalDontReport);
 
-        if (! is_null(Arr::first($dontReport, fn ($type): bool => $e instanceof $type))) {
+        if (! is_null(Arr::first($dontReport, fn ($type) => $e instanceof $type))) {
             return true;
         }
 
@@ -514,7 +442,7 @@ class Handler implements ExceptionHandlerContract
             }
         }
 
-        return rescue(fn () => with($this->throttle($e), function ($throttle) use ($e): bool {
+        return rescue(fn () => with($this->throttle($e), function ($throttle) use ($e) {
             if ($throttle instanceof Unlimited || $throttle === null) {
                 return false;
             }
@@ -526,7 +454,7 @@ class Handler implements ExceptionHandlerContract
             return ! $this->container->make(RateLimiter::class)->attempt(
                 with($throttle->key ?: 'illuminate:foundation:exceptions:'.$e::class, fn ($key) => $this->hashThrottleKeys ? hash('xxh128', $key) : $key),
                 $throttle->maxAttempts,
-                fn (): bool => true,
+                fn () => true,
                 $throttle->decaySeconds
             );
         }), rescue: false, report: false);
@@ -535,6 +463,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Throttle the given exception.
      *
+     * @param  \Throwable  $e
      * @return \Illuminate\Support\Lottery|\Illuminate\Cache\RateLimiting\Limit|null
      */
     protected function throttle(Throwable $e)
@@ -557,6 +486,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Specify the callback that should be used to throttle reportable exceptions.
      *
+     * @param  callable  $throttleUsing
      * @return $this
      */
     public function throttleUsing(callable $throttleUsing)
@@ -573,6 +503,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Remove the given exception class from the list of exceptions that should be ignored.
      *
+     * @param  array|string  $exceptions
      * @return $this
      */
     public function stopIgnoring(array|string $exceptions)
@@ -580,12 +511,12 @@ class Handler implements ExceptionHandlerContract
         $exceptions = Arr::wrap($exceptions);
 
         $this->dontReport = (new Collection($this->dontReport))
-            ->diff($exceptions)
+            ->reject(fn ($ignored) => in_array($ignored, $exceptions))
             ->values()
             ->all();
 
         $this->internalDontReport = (new Collection($this->internalDontReport))
-            ->diff($exceptions)
+            ->reject(fn ($ignored) => in_array($ignored, $exceptions))
             ->values()
             ->all();
 
@@ -595,6 +526,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Create the context array for logging the given exception.
      *
+     * @param  \Throwable  $e
      * @return array
      */
     public function contextForException(Throwable $e)
@@ -605,30 +537,22 @@ class Handler implements ExceptionHandlerContract
     /**
      * Create the context array for logging the given exception.
      *
+     * @param  \Throwable  $e
      * @return array
      */
     protected function buildExceptionContext(Throwable $e)
     {
         return array_merge(
-            $this->buildContextForException($e),
+            $this->exceptionContext($e),
             $this->context(),
             ['exception' => $e]
         );
     }
 
     /**
-     * Creates the context for an exception.
-     *
-     * @return array<array-key, mixed>
-     */
-    public function buildContextForException(Throwable $e)
-    {
-        return $this->exceptionContext($e);
-    }
-
-    /**
      * Get the default exception context variables for logging.
      *
+     * @param  \Throwable  $e
      * @return array
      */
     protected function exceptionContext(Throwable $e)
@@ -665,6 +589,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Register a closure that should be used to build exception context data.
      *
+     * @param  \Closure  $contextCallback
      * @return $this
      */
     public function buildContextUsing(Closure $contextCallback)
@@ -678,6 +603,7 @@ class Handler implements ExceptionHandlerContract
      * Render an exception into an HTTP response.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return \Symfony\Component\HttpFoundation\Response
      *
      * @throws \Throwable
@@ -717,6 +643,7 @@ class Handler implements ExceptionHandlerContract
      *
      * @param  \Illuminate\Http\Request  $request
      * @param  \Symfony\Component\HttpFoundation\Response  $response
+     * @param  \Throwable  $e
      * @return \Symfony\Component\HttpFoundation\Response
      */
     protected function finalizeRenderedResponse($request, $response, Throwable $e)
@@ -742,18 +669,18 @@ class Handler implements ExceptionHandlerContract
     /**
      * Prepare exception for rendering.
      *
+     * @param  \Throwable  $e
      * @return \Throwable
      */
     protected function prepareException(Throwable $e)
     {
         return match (true) {
-            $e instanceof BackedEnumCaseNotFoundException,
-            $e instanceof ModelNotFoundException => new NotFoundHttpException(config('app.debug') ? $e->getMessage() : 'Not Found', $e),
+            $e instanceof BackedEnumCaseNotFoundException => new NotFoundHttpException($e->getMessage(), $e),
+            $e instanceof ModelNotFoundException => new NotFoundHttpException($e->getMessage(), $e),
             $e instanceof AuthorizationException && $e->hasStatus() => new HttpException(
                 $e->status(), $e->response()?->message() ?: (Response::$statusTexts[$e->status()] ?? 'Whoops, looks like something went wrong.'), $e
             ),
             $e instanceof AuthorizationException && ! $e->hasStatus() => new AccessDeniedHttpException($e->getMessage(), $e),
-            $e instanceof OriginMismatchException => new HttpException(403, $e->getMessage(), $e),
             $e instanceof TokenMismatchException => new HttpException(419, $e->getMessage(), $e),
             $e instanceof RequestExceptionInterface => new BadRequestHttpException('Bad request.', $e),
             $e instanceof RecordNotFoundException => new NotFoundHttpException('Not found.', $e),
@@ -765,6 +692,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Map the exception using a registered mapper if possible.
      *
+     * @param  \Throwable  $e
      * @return \Throwable
      */
     protected function mapException(Throwable $e)
@@ -787,6 +715,7 @@ class Handler implements ExceptionHandlerContract
      * Try to render a response from request and exception via render callbacks.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return mixed
      *
      * @throws \ReflectionException
@@ -810,6 +739,7 @@ class Handler implements ExceptionHandlerContract
      * Render a default exception response if any.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return \Illuminate\Http\Response|\Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
      */
     protected function renderExceptionResponse($request, Throwable $e)
@@ -823,26 +753,20 @@ class Handler implements ExceptionHandlerContract
      * Convert an authentication exception into a response.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Illuminate\Auth\AuthenticationException  $exception
      * @return \Illuminate\Http\Response|\Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
      */
     protected function unauthenticated($request, AuthenticationException $exception)
     {
-        if ($this->shouldReturnJson($request, $exception)) {
-            return response()->json(['message' => $exception->getMessage()], 401);
-        }
-
-        $redirectTo = $exception->redirectTo($request);
-
-        if (! $redirectTo) {
-            return response()->noContent(401);
-        }
-
-        return redirect()->guest($redirectTo);
+        return $this->shouldReturnJson($request, $exception)
+            ? response()->json(['message' => $exception->getMessage()], 401)
+            : redirect()->guest($exception->redirectTo($request) ?? route('login'));
     }
 
     /**
      * Create a response object from the given validation exception.
      *
+     * @param  \Illuminate\Validation\ValidationException  $e
      * @param  \Illuminate\Http\Request  $request
      * @return \Symfony\Component\HttpFoundation\Response
      */
@@ -861,21 +785,21 @@ class Handler implements ExceptionHandlerContract
      * Convert a validation exception into a response.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Illuminate\Validation\ValidationException  $exception
      * @return \Illuminate\Http\Response|\Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
      */
     protected function invalid($request, ValidationException $exception)
     {
-        $errorBag = $request->input('_error_bag');
-
         return redirect($exception->redirectTo ?? url()->previous())
             ->withInput(Arr::except($request->input(), $this->dontFlash))
-            ->withErrors($exception->errors(), is_string($errorBag) ? $errorBag : $exception->errorBag);
+            ->withErrors($exception->errors(), $request->input('_error_bag', $exception->errorBag));
     }
 
     /**
      * Convert a validation exception into a JSON response.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Illuminate\Validation\ValidationException  $exception
      * @return \Illuminate\Http\JsonResponse
      */
     protected function invalidJson($request, ValidationException $exception)
@@ -890,6 +814,7 @@ class Handler implements ExceptionHandlerContract
      * Determine if the exception handler response should be JSON.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return bool
      */
     protected function shouldReturnJson($request, Throwable $e)
@@ -916,6 +841,7 @@ class Handler implements ExceptionHandlerContract
      * Prepare a response for the given exception.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return \Illuminate\Http\Response|\Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
      */
     protected function prepareResponse($request, Throwable $e)
@@ -936,6 +862,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Create a Symfony response for the given exception.
      *
+     * @param  \Throwable  $e
      * @return \Symfony\Component\HttpFoundation\Response
      */
     protected function convertExceptionToResponse(Throwable $e)
@@ -950,6 +877,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Get the response content for the given exception.
      *
+     * @param  \Throwable  $e
      * @return string
      */
     protected function renderExceptionContent(Throwable $e)
@@ -972,6 +900,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Render an exception to a string using the registered `ExceptionRenderer`.
      *
+     * @param  \Throwable  $e
      * @return string
      */
     protected function renderExceptionWithCustomRenderer(Throwable $e)
@@ -982,6 +911,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Render an exception to a string using Symfony.
      *
+     * @param  \Throwable  $e
      * @param  bool  $debug
      * @return string
      */
@@ -995,9 +925,8 @@ class Handler implements ExceptionHandlerContract
     /**
      * Render the given HttpException.
      *
+     * @param  \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface  $e
      * @return \Symfony\Component\HttpFoundation\Response
-     *
-     * @throws \Throwable
      */
     protected function renderHttpException(HttpExceptionInterface $e)
     {
@@ -1032,6 +961,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Get the view used to render HTTP exceptions.
      *
+     * @param  \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface  $e
      * @return string|null
      */
     protected function getHttpExceptionView(HttpExceptionInterface $e)
@@ -1055,6 +985,7 @@ class Handler implements ExceptionHandlerContract
      * Map the given exception into an Illuminate response.
      *
      * @param  \Symfony\Component\HttpFoundation\Response  $response
+     * @param  \Throwable  $e
      * @return \Illuminate\Http\Response|\Illuminate\Http\RedirectResponse
      */
     protected function toIlluminateResponse($response, Throwable $e)
@@ -1076,6 +1007,7 @@ class Handler implements ExceptionHandlerContract
      * Prepare a JSON response for the given exception.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
      * @return \Illuminate\Http\JsonResponse
      */
     protected function prepareJsonResponse($request, Throwable $e)
@@ -1091,13 +1023,14 @@ class Handler implements ExceptionHandlerContract
     /**
      * Convert the given exception to an array.
      *
+     * @param  \Throwable  $e
      * @return array
      */
     protected function convertExceptionToArray(Throwable $e)
     {
         return config('app.debug') ? [
             'message' => $e->getMessage(),
-            'exception' => $e::class,
+            'exception' => get_class($e),
             'file' => $e->getFile(),
             'line' => $e->getLine(),
             'trace' => (new Collection($e->getTrace()))->map(fn ($trace) => Arr::except($trace, ['args']))->all(),
@@ -1110,6 +1043,7 @@ class Handler implements ExceptionHandlerContract
      * Render an exception to the console.
      *
      * @param  \Symfony\Component\Console\Output\OutputInterface  $output
+     * @param  \Throwable  $e
      * @return void
      *
      * @internal This method is not meant to be used or overwritten outside the framework.
@@ -1117,7 +1051,7 @@ class Handler implements ExceptionHandlerContract
     public function renderForConsole($output, Throwable $e)
     {
         if ($e instanceof CommandNotFoundException) {
-            $message = (new Stringable($e->getMessage()))->explode('.')->first();
+            $message = Str::of($e->getMessage())->explode('.')->first();
 
             if (! empty($alternatives = $e->getAlternatives())) {
                 $message .= '. Did you mean one of these?';
@@ -1151,6 +1085,7 @@ class Handler implements ExceptionHandlerContract
     /**
      * Determine if the given exception is an HTTP exception.
      *
+     * @param  \Throwable  $e
      * @return bool
      */
     protected function isHttpException(Throwable $e)
@@ -1161,12 +1096,13 @@ class Handler implements ExceptionHandlerContract
     /**
      * Map the exception to a log level.
      *
+     * @param  \Throwable  $e
      * @return \Psr\Log\LogLevel::*
      */
     protected function mapLogLevel(Throwable $e)
     {
         return Arr::first(
-            $this->levels, fn ($level, $type): bool => $e instanceof $type, LogLevel::ERROR
+            $this->levels, fn ($level, $type) => $e instanceof $type, LogLevel::ERROR
         );
     }
 

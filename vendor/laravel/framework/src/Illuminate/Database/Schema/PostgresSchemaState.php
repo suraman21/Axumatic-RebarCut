@@ -5,13 +5,12 @@ namespace Illuminate\Database\Schema;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Collection;
 
-use function is_array;
-
 class PostgresSchemaState extends SchemaState
 {
     /**
      * Dump the database's schema into a file.
      *
+     * @param  \Illuminate\Database\Connection  $connection
      * @param  string  $path
      * @return void
      */
@@ -25,7 +24,7 @@ class PostgresSchemaState extends SchemaState
             $commands->push($this->baseDumpCommand().' -t '.$this->getMigrationTable().' --data-only >> '.$path);
         }
 
-        $commands->map(function ($command, $path): void {
+        $commands->map(function ($command, $path) {
             $this->makeProcess($command)->mustRun($this->output, array_merge($this->baseVariables($this->connection->getConfig()), [
                 'LARAVEL_LOAD_PATH' => $path,
             ]));
@@ -55,6 +54,8 @@ class PostgresSchemaState extends SchemaState
 
     /**
      * Get the name of the application's migration table.
+     *
+     * @return string
      */
     protected function getMigrationTable(): string
     {
@@ -76,29 +77,19 @@ class PostgresSchemaState extends SchemaState
     /**
      * Get the base variables for a dump / load command.
      *
+     * @param  array  $config
      * @return array
      */
     protected function baseVariables(array $config)
     {
-        if ($this->connection->hasDirectConnection()) {
-            $config = $this->connection->getDirectPdoConfig();
-        }
-
         $config['host'] ??= '';
 
-        $variables = [
+        return [
             'LARAVEL_LOAD_HOST' => is_array($config['host']) ? $config['host'][0] : $config['host'],
             'LARAVEL_LOAD_PORT' => $config['port'] ?? '',
             'LARAVEL_LOAD_USER' => $config['username'],
             'PGPASSWORD' => $config['password'],
+            'LARAVEL_LOAD_DATABASE' => $config['database'],
         ];
-
-        if (! empty($config['sslmode'])) {
-            $variables['PGSSLMODE'] = $config['sslmode'];
-        }
-
-        $variables['LARAVEL_LOAD_DATABASE'] = $config['database'];
-
-        return $variables;
     }
 }

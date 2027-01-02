@@ -11,11 +11,11 @@ use Symfony\Component\Console\Attribute\AsCommand;
 class ScheduleInterruptCommand extends Command
 {
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'schedule:interrupt';
+    protected $name = 'schedule:interrupt';
 
     /**
      * The console command description.
@@ -33,6 +33,8 @@ class ScheduleInterruptCommand extends Command
 
     /**
      * Create a new schedule interrupt command.
+     *
+     * @param  \Illuminate\Contracts\Cache\Repository  $cache
      */
     public function __construct(Cache $cache)
     {
@@ -44,20 +46,12 @@ class ScheduleInterruptCommand extends Command
     /**
      * Execute the console command.
      *
-     * @return int
+     * @return void
      */
     public function handle()
     {
-        if (! Schedule::$interruptible) {
-            $this->components->error('Schedule interrupting is currently disabled.');
-
-            return self::FAILURE;
-        }
-
-        $this->cache->forever('illuminate:schedule:interrupt', Date::now()->getTimestampMs());
+        $this->cache->put('illuminate:schedule:interrupt', true, Date::now()->endOfMinute());
 
         $this->components->info('Broadcasting schedule interrupt signal.');
-
-        return self::SUCCESS;
     }
 }

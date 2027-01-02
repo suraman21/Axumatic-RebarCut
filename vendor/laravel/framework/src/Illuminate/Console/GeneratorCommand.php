@@ -14,10 +14,6 @@ use Symfony\Component\Console\Completion\Suggestion;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Finder\Finder;
 
-use function array_slice;
-use function dirname;
-use function sprintf;
-
 abstract class GeneratorCommand extends Command implements PromptsForMissingInput
 {
     use FindsAvailableModels;
@@ -134,7 +130,7 @@ abstract class GeneratorCommand extends Command implements PromptsForMissingInpu
     {
         parent::__construct();
 
-        if (isset(class_uses_recursive($this)[CreatesMatchingTest::class])) {
+        if (in_array(CreatesMatchingTest::class, class_uses_recursive($this))) {
             $this->addTestOptions();
         }
 
@@ -190,7 +186,7 @@ abstract class GeneratorCommand extends Command implements PromptsForMissingInpu
 
         $info = $this->type;
 
-        if (isset(class_uses_recursive($this)[CreatesMatchingTest::class])) {
+        if (in_array(CreatesMatchingTest::class, class_uses_recursive($this))) {
             $this->handleTestCreation($path);
         }
 
@@ -461,10 +457,12 @@ abstract class GeneratorCommand extends Command implements PromptsForMissingInpu
      */
     protected function isReservedName($name)
     {
-        $name = strtolower($name);
-
-        return (new Collection($this->reservedNames))
-            ->contains(fn ($reservedName): bool => strtolower($reservedName) === $name);
+        return in_array(
+            strtolower($name),
+            (new Collection($this->reservedNames))
+                ->transform(fn ($name) => strtolower($name))
+                ->all()
+        );
     }
 
     /**

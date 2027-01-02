@@ -5,8 +5,6 @@ namespace Illuminate\Support\Traits;
 use Closure;
 use Illuminate\Support\HigherOrderWhenProxy;
 
-use function func_num_args;
-
 trait Conditionable
 {
     /**

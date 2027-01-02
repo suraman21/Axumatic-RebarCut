@@ -4,8 +4,6 @@ namespace Illuminate\Database\Eloquent\Relations;
 
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
-use function is_null;
-
 /**
  * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
  * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
@@ -29,7 +27,7 @@ class MorphMany extends MorphOneOrMany
                 $this->foreignKey,
                 $this->localKey
             ),
-            function ($morphOne): void {
+            function ($morphOne) {
                 if ($inverse = $this->getInverseRelationship()) {
                     $morphOne->inverse($inverse);
                 }

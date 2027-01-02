@@ -5,11 +5,8 @@ namespace Illuminate\Queue;
 use Illuminate\Contracts\Queue\ClearableQueue;
 use Illuminate\Contracts\Queue\Queue as QueueContract;
 use Illuminate\Database\Connection;
-use Illuminate\Database\DetectsConcurrencyErrors;
-use Illuminate\Queue\Attributes\Delay;
 use Illuminate\Queue\Jobs\DatabaseJob;
 use Illuminate\Queue\Jobs\DatabaseJobRecord;
-use Illuminate\Queue\Jobs\InspectedJob;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -17,13 +14,8 @@ use Illuminate\Support\Stringable;
 use PDO;
 use Throwable;
 
-use function Illuminate\Support\enum_value;
-use function is_object;
-
 class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
 {
-    use DetectsConcurrencyErrors;
-
     /**
      * The database connection instance.
      *
@@ -53,15 +45,9 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     protected $retryAfter = 60;
 
     /**
-     * The cached lock type for popping jobs.
-     *
-     * @var string|bool|null
-     */
-    protected $lockForPopping;
-
-    /**
      * Create a new database queue instance.
      *
+     * @param  \Illuminate\Database\Connection  $database
      * @param  string  $table
      * @param  string  $default
      * @param  int  $retryAfter
@@ -84,7 +70,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Get the size of the queue.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function size($queue = null)
@@ -97,7 +83,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Get the number of pending jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function pendingSize($queue = null)
@@ -112,7 +98,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Get the number of delayed jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function delayedSize($queue = null)
@@ -127,7 +113,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Get the number of reserved jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int
      */
     public function reservedSize($queue = null)
@@ -139,145 +125,9 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     }
 
     /**
-     * Get the number of jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalSize()
-    {
-        return $this->database->table($this->table)->count();
-    }
-
-    /**
-     * Get the number of pending jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalPendingSize()
-    {
-        return $this->database->table($this->table)
-            ->whereNull('reserved_at')
-            ->where('available_at', '<=', $this->currentTime())
-            ->count();
-    }
-
-    /**
-     * Get the number of delayed jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalDelayedSize()
-    {
-        return $this->database->table($this->table)
-            ->whereNull('reserved_at')
-            ->where('available_at', '>', $this->currentTime())
-            ->count();
-    }
-
-    /**
-     * Get the number of reserved jobs across every queue.
-     *
-     * @return int
-     */
-    public function totalReservedSize()
-    {
-        return $this->database->table($this->table)
-            ->whereNotNull('reserved_at')
-            ->count();
-    }
-
-    /**
-     * Get the pending jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function pendingJobs($queue = null): Collection
-    {
-        return $this->database->table($this->table)
-            ->where('queue', $this->getQueue($queue))
-            ->whereNull('reserved_at')
-            ->where('available_at', '<=', $this->currentTime())
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
-     * Get the delayed jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function delayedJobs($queue = null): Collection
-    {
-        return $this->database->table($this->table)
-            ->where('queue', $this->getQueue($queue))
-            ->whereNull('reserved_at')
-            ->where('available_at', '>', $this->currentTime())
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
-     * Get the reserved jobs for the given queue.
-     *
-     * @param  \UnitEnum|string|null  $queue
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function reservedJobs($queue = null): Collection
-    {
-        return $this->database->table($this->table)
-            ->where('queue', $this->getQueue($queue))
-            ->whereNotNull('reserved_at')
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
-     * Get all pending jobs across every queue.
-     *
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function allPendingJobs(): Collection
-    {
-        return $this->database->table($this->table)
-            ->whereNull('reserved_at')
-            ->where('available_at', '<=', $this->currentTime())
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
-     * Get all delayed jobs across every queue.
-     *
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function allDelayedJobs(): Collection
-    {
-        return $this->database->table($this->table)
-            ->whereNull('reserved_at')
-            ->where('available_at', '>', $this->currentTime())
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
-     * Get all reserved jobs across every queue.
-     *
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Queue\Jobs\InspectedJob>
-     */
-    public function allReservedJobs(): Collection
-    {
-        return $this->database->table($this->table)
-            ->whereNotNull('reserved_at')
-            ->get()
-            ->map(fn ($record) => InspectedJob::fromPayload($record->payload, $record->attempts, $record->queue));
-    }
-
-    /**
      * Get the creation timestamp of the oldest pending job, excluding delayed jobs.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return int|null
      */
     public function creationTimeOfOldestPendingJob($queue = null)
@@ -295,7 +145,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      *
      * @param  string  $job
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return mixed
      */
     public function push($job, $data = '', $queue = null)
@@ -315,7 +165,8 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      * Push a raw payload onto the queue.
      *
      * @param  string  $payload
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
+     * @param  array  $options
      * @return mixed
      */
     public function pushRaw($payload, $queue = null, array $options = [])
@@ -329,7 +180,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      * @param  \DateTimeInterface|\DateInterval|int  $delay
      * @param  string  $job
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return mixed
      */
     public function later($delay, $job, $data = '', $queue = null)
@@ -350,61 +201,24 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      *
      * @param  array  $jobs
      * @param  mixed  $data
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return mixed
      */
     public function bulk($jobs, $data = '', $queue = null)
     {
         $queue = $this->getQueue($queue);
 
-        [$afterCommit, $immediate] = $this->partitionJobsByAfterCommit((array) $jobs);
+        $now = $this->availableAt();
 
-        $result = null;
-
-        if (! empty($immediate) || empty($afterCommit)) {
-            $now = $this->availableAt();
-
-            $result = $this->database->table($this->table)->insert((new Collection($immediate))->map(
-                function ($job) use ($queue, $data, $now) {
-                    $delay = is_object($job) ? $this->getAttributeValue($job, Delay::class, 'delay') : null;
-
-                    return $this->buildDatabaseRecord(
-                        $queue,
-                        $this->createPayload($job, $this->getQueue($queue), $data),
-                        isset($delay) ? $this->availableAt($delay) : $now,
-                    );
-                }
-            )->all());
-        }
-
-        if (! empty($afterCommit)) {
-            foreach ($afterCommit as $job) {
-                $this->registerRollbackCallbacksForJobsThatDispatchAfterCommit($job);
+        return $this->database->table($this->table)->insert((new Collection((array) $jobs))->map(
+            function ($job) use ($queue, $data, $now) {
+                return $this->buildDatabaseRecord(
+                    $queue,
+                    $this->createPayload($job, $this->getQueue($queue), $data),
+                    isset($job->delay) ? $this->availableAt($job->delay) : $now,
+                );
             }
-
-            $jobs = (new Collection($afterCommit))->map(function ($job) use ($queue, $data): array {
-                $delay = is_object($job) ? $this->getAttributeValue($job, Delay::class, 'delay') : null;
-
-                return [
-                    'payload' => $this->createPayload($job, $this->getQueue($queue), $data),
-                    'delay' => $delay,
-                ];
-            })->all();
-
-            $this->container->make('db.transactions')->addCallback(function () use ($queue, $jobs): void {
-                $now = $this->availableAt();
-
-                $this->database->table($this->table)->insert((new Collection($jobs))->map(
-                    fn ($job) => $this->buildDatabaseRecord(
-                        $queue,
-                        $job['payload'],
-                        isset($job['delay']) ? $this->availableAt($job['delay']) : $now,
-                    )
-                )->all());
-            });
-        }
-
-        return $result;
+        )->all());
     }
 
     /**
@@ -423,7 +237,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Push a raw payload to the database with a given delay of (n) seconds.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @param  string  $payload
      * @param  \DateTimeInterface|\DateInterval|int  $delay
      * @param  int  $attempts
@@ -463,7 +277,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Pop the next job off of the queue.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return \Illuminate\Contracts\Queue\Job|null
      *
      * @throws \Throwable
@@ -482,7 +296,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
             });
         } catch (Throwable $e) {
             // Potentially invalid job that we need to fail (#58978)...
-            if ($jobRecord && ! $this->causedByConcurrencyError($e)) {
+            if ($jobRecord) {
                 try {
                     (new DatabaseJob(
                         $this->container, $this, $jobRecord, $this->connectionName, $queue
@@ -507,7 +321,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
         $job = $this->database->table($this->table)
             ->lock($this->getLockForPopping())
             ->where('queue', $this->getQueue($queue))
-            ->where(function ($query): void {
+            ->where(function ($query) {
                 $this->isAvailable($query);
                 $this->isReservedButExpired($query);
             })
@@ -524,10 +338,6 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      */
     protected function getLockForPopping()
     {
-        if ($this->lockForPopping !== null) {
-            return $this->lockForPopping;
-        }
-
         $databaseEngine = $this->database->getPdo()->getAttribute(PDO::ATTR_DRIVER_NAME);
         $databaseVersion = $this->database->getConfig('version') ?? $this->database->getPdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
 
@@ -544,14 +354,14 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
             ($databaseEngine === 'pgsql' && version_compare($databaseVersion, '9.5', '>=')) ||
             ($databaseEngine === 'vitess' && version_compare($databaseVersion, '19.0', '>='))
         ) {
-            return $this->lockForPopping = 'FOR UPDATE SKIP LOCKED';
+            return 'FOR UPDATE SKIP LOCKED';
         }
 
         if ($databaseEngine === 'sqlsrv') {
-            return $this->lockForPopping = 'with(rowlock,updlock,readpast)';
+            return 'with(rowlock,updlock,readpast)';
         }
 
-        return $this->lockForPopping = true;
+        return true;
     }
 
     /**
@@ -562,7 +372,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      */
     protected function isAvailable($query)
     {
-        $query->where(function ($query): void {
+        $query->where(function ($query) {
             $query->whereNull('reserved_at')
                 ->where('available_at', '<=', $this->currentTime());
         });
@@ -578,7 +388,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     {
         $expiration = Carbon::now()->subSeconds($this->retryAfter)->getTimestamp();
 
-        $query->orWhere(function ($query) use ($expiration): void {
+        $query->orWhere(function ($query) use ($expiration) {
             $query->where('reserved_at', '<=', $expiration);
         });
     }
@@ -628,13 +438,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      */
     public function deleteReserved($queue, $id)
     {
-        if ($this->getLockForPopping() !== true) {
-            $this->database->table($this->table)->where('id', $id)->delete();
-
-            return;
-        }
-
-        $this->database->transaction(function () use ($id): void {
+        $this->database->transaction(function () use ($id) {
             if ($this->database->table($this->table)->lockForUpdate()->find($id)) {
                 $this->database->table($this->table)->where('id', $id)->delete();
             }
@@ -651,7 +455,7 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
      */
     public function deleteAndRelease($queue, $job, $delay)
     {
-        $this->database->transaction(function () use ($queue, $job, $delay): void {
+        $this->database->transaction(function () use ($queue, $job, $delay) {
             if ($this->database->table($this->table)->lockForUpdate()->find($job->getJobId())) {
                 $this->database->table($this->table)->where('id', $job->getJobId())->delete();
             }
@@ -663,10 +467,10 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Delete all of the jobs from the queue.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string  $queue
      * @return int
      */
-    public function clear($queue = null)
+    public function clear($queue)
     {
         return $this->database->table($this->table)
             ->where('queue', $this->getQueue($queue))
@@ -676,12 +480,12 @@ class DatabaseQueue extends Queue implements QueueContract, ClearableQueue
     /**
      * Get the queue or return the default.
      *
-     * @param  \UnitEnum|string|null  $queue
+     * @param  string|null  $queue
      * @return string
      */
     public function getQueue($queue)
     {
-        return $this->resolveQueue(enum_value($queue) ?: $this->default);
+        return $queue ?: $this->default;
     }
 
     /**

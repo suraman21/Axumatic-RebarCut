@@ -6,10 +6,6 @@ use Closure;
 use InvalidArgumentException;
 use Stringable;
 
-use function call_user_func;
-use function is_bool;
-use function is_callable;
-
 class ExcludeUnless implements Stringable
 {
     /**

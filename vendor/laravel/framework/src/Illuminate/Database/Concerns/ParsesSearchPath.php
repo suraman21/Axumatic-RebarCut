@@ -2,8 +2,6 @@
 
 namespace Illuminate\Database\Concerns;
 
-use function is_string;
-
 trait ParsesSearchPath
 {
     /**

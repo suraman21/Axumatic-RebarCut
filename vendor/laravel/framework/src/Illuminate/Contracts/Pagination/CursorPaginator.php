@@ -32,7 +32,7 @@ interface CursorPaginator
      * Get / set the URL fragment to be appended to URLs.
      *
      * @param  string|null  $fragment
-     * @return ($fragment is null ? string|null : $this)
+     * @return $this|string|null
      */
     public function fragment($fragment = null);
 
@@ -132,7 +132,7 @@ interface CursorPaginator
      *
      * @param  string|null  $view
      * @param  array  $data
-     * @return \Illuminate\Contracts\Support\Htmlable
+     * @return string
      */
     public function render($view = null, $data = []);
 }

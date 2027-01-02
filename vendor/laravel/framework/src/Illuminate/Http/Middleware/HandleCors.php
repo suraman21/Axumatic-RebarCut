@@ -8,8 +8,6 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
-use function is_string;
-
 class HandleCors
 {
     /**
@@ -35,6 +33,9 @@ class HandleCors
 
     /**
      * Create a new middleware instance.
+     *
+     * @param  \Illuminate\Contracts\Container\Container  $container
+     * @param  \Fruitcake\Cors\CorsService  $cors
      */
     public function __construct(Container $container, CorsService $cors)
     {
@@ -46,6 +47,7 @@ class HandleCors
      * Handle the incoming request.
      *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Closure  $next
      * @return \Illuminate\Http\Response
      */
     public function handle($request, Closure $next)
@@ -81,6 +83,9 @@ class HandleCors
 
     /**
      * Get the path from the configuration to determine if the CORS service should run.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @return bool
      */
     protected function hasMatchingPath(Request $request): bool
     {
@@ -132,13 +137,18 @@ class HandleCors
     /**
      * Get the CORS paths for the given host.
      *
+     * @param  string  $host
      * @return array
      */
     protected function getPathsByHost(string $host)
     {
         $paths = $this->container['config']->get('cors.paths', []);
 
-        return $paths[$host] ?? array_filter($paths, function ($path): bool {
+        if (isset($paths[$host])) {
+            return $paths[$host];
+        }
+
+        return array_filter($paths, function ($path) {
             return is_string($path);
         });
     }
@@ -146,6 +156,7 @@ class HandleCors
     /**
      * Register a callback that instructs the middleware to be skipped.
      *
+     * @param  \Closure  $callback
      * @return void
      */
     public static function skipWhen(Closure $callback)

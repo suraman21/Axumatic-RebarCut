@@ -33,14 +33,6 @@ use Symfony\Component\Finder\Finder;
 use Throwable;
 use WeakMap;
 
-use function array_slice;
-use function count;
-use function define;
-use function defined;
-use function func_get_args;
-use function in_array;
-use function is_null;
-
 class Kernel implements KernelContract
 {
     use InteractsWithTime;
@@ -109,27 +101,6 @@ class Kernel implements KernelContract
     protected $loadedPaths = [];
 
     /**
-     * The commands registered through the "load" and "command" methods.
-     *
-     * @var array
-     */
-    protected $kernelCommands = [];
-
-    /**
-     * The commands discovered in the command paths, if discovery has run.
-     *
-     * @var array<int, string>|null
-     */
-    protected $discoveredCommands;
-
-    /**
-     * The callback that should be used to resolve the discovered commands instead of scanning the command paths.
-     *
-     * @var (\Closure(): array<int, string>)|null
-     */
-    protected static ?Closure $alwaysUseDiscoveredCommands = null;
-
-    /**
      * All of the registered command duration handlers.
      *
      * @var array
@@ -160,6 +131,9 @@ class Kernel implements KernelContract
 
     /**
      * Create a new console kernel instance.
+     *
+     * @param  \Illuminate\Contracts\Foundation\Application  $app
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      */
     public function __construct(Application $app, Dispatcher $events)
     {
@@ -170,7 +144,7 @@ class Kernel implements KernelContract
         $this->app = $app;
         $this->events = $events;
 
-        $this->app->booted(function (): void {
+        $this->app->booted(function () {
             if (! $this->app->runningUnitTests()) {
                 $this->rerouteSymfonyCommandEvents();
             }
@@ -189,13 +163,13 @@ class Kernel implements KernelContract
         if (is_null($this->symfonyDispatcher)) {
             $this->symfonyDispatcher = new EventDispatcher;
 
-            $this->symfonyDispatcher->addListener(ConsoleEvents::COMMAND, function (ConsoleCommandEvent $event): void {
+            $this->symfonyDispatcher->addListener(ConsoleEvents::COMMAND, function (ConsoleCommandEvent $event) {
                 $this->events->dispatch(
                     new CommandStarting($event->getCommand()?->getName() ?? '', $event->getInput(), $event->getOutput())
                 );
             });
 
-            $this->symfonyDispatcher->addListener(ConsoleEvents::TERMINATE, function (ConsoleTerminateEvent $event): void {
+            $this->symfonyDispatcher->addListener(ConsoleEvents::TERMINATE, function (ConsoleTerminateEvent $event) {
                 $this->events->dispatch(
                     new CommandFinished($event->getCommand()?->getName() ?? '', $event->getInput(), $event->getOutput(), $event->getExitCode())
                 );
@@ -317,6 +291,7 @@ class Kernel implements KernelContract
     /**
      * Define the application's command schedule.
      *
+     * @param  \Illuminate\Console\Scheduling\Schedule  $schedule
      * @return void
      */
     protected function schedule(Schedule $schedule)
@@ -331,7 +306,7 @@ class Kernel implements KernelContract
      */
     public function resolveConsoleSchedule()
     {
-        return tap(new Schedule($this->scheduleTimezone()), function ($schedule): void {
+        return tap(new Schedule($this->scheduleTimezone()), function ($schedule) {
             $this->schedule($schedule->useCache($this->scheduleCache()));
         });
     }
@@ -374,13 +349,16 @@ class Kernel implements KernelContract
      * Register a Closure based command with the application.
      *
      * @param  string  $signature
+     * @param  \Closure  $callback
      * @return \Illuminate\Foundation\Console\ClosureCommand
      */
     public function command($signature, Closure $callback)
     {
         $command = new ClosureCommand($signature, $callback);
 
-        $this->kernelCommands[] = $command;
+        Artisan::starting(function ($artisan) use ($command) {
+            $artisan->add($command);
+        });
 
         return $command;
     }
@@ -395,11 +373,11 @@ class Kernel implements KernelContract
     {
         $paths = array_unique(Arr::wrap($paths));
 
-        $paths = array_filter($paths, function ($path): bool {
+        $paths = array_filter($paths, function ($path) {
             return is_dir($path);
         });
 
-        if ($paths === []) {
+        if (empty($paths)) {
             return;
         }
 
@@ -411,12 +389,12 @@ class Kernel implements KernelContract
 
         $possibleCommands = new WeakMap;
 
-        $filterCommands = function (SplFileInfo $file) use ($namespace, &$possibleCommands): bool {
+        $filterCommands = function (SplFileInfo $file) use ($namespace, &$possibleCommands) {
             $commandClassName = $this->commandClassFromFile($file, $namespace);
 
             $possibleCommands[$file] = $commandClassName;
 
-            $command = rescue(fn (): ReflectionClass => new ReflectionClass($commandClassName), null, false);
+            $command = rescue(fn () => new ReflectionClass($commandClassName), null, false);
 
             return $command instanceof ReflectionClass
                 && $command->isSubClassOf(Command::class)
@@ -424,13 +402,16 @@ class Kernel implements KernelContract
         };
 
         foreach ($this->findCommands($paths)->filter($filterCommands) as $file) {
-            $this->kernelCommands[] = $possibleCommands[$file];
+            Artisan::starting(function ($artisan) use ($file, $possibleCommands) {
+                $artisan->resolve($possibleCommands[$file]);
+            });
         }
     }
 
     /**
      * Get the Finder instance for discovering command files.
      *
+     * @param  array  $paths
      * @return \Symfony\Component\Finder\Finder
      */
     protected function findCommands(array $paths)
@@ -440,6 +421,10 @@ class Kernel implements KernelContract
 
     /**
      * Extract the command class name from the given file path.
+     *
+     * @param  \SplFileInfo  $file
+     * @param  string  $namespace
+     * @return string
      */
     protected function commandClassFromFile(SplFileInfo $file, string $namespace): string
     {
@@ -465,6 +450,7 @@ class Kernel implements KernelContract
      * Run an Artisan console command by name.
      *
      * @param  \Symfony\Component\Console\Command\Command|string  $command
+     * @param  array  $parameters
      * @param  \Symfony\Component\Console\Output\OutputInterface|null  $outputBuffer
      * @return int
      *
@@ -485,6 +471,7 @@ class Kernel implements KernelContract
      * Queue the given console command.
      *
      * @param  string  $command
+     * @param  array  $parameters
      * @return \Illuminate\Foundation\Bus\PendingDispatch
      */
     public function queue($command, array $parameters = [])
@@ -560,22 +547,8 @@ class Kernel implements KernelContract
      */
     protected function discoverCommands()
     {
-        if (static::$alwaysUseDiscoveredCommands !== null) {
-            $this->discoveredCommands = $this->app->call(static::$alwaysUseDiscoveredCommands);
-
-            $this->loadedPaths = array_values(array_unique(array_merge(
-                $this->loadedPaths, array_filter($this->commandPaths, is_dir(...))
-            )));
-
-            array_push($this->kernelCommands, ...$this->discoveredCommands);
-        } else {
-            $count = count($this->kernelCommands);
-
-            foreach ($this->commandPaths as $path) {
-                $this->load($path);
-            }
-
-            $this->discoveredCommands = array_slice($this->kernelCommands, $count);
+        foreach ($this->commandPaths as $path) {
+            $this->load($path);
         }
 
         foreach ($this->commandRoutePaths as $path) {
@@ -594,7 +567,7 @@ class Kernel implements KernelContract
     {
         $this->app->bootstrapWith(
             (new Collection($this->bootstrappers()))
-                ->reject(fn ($bootstrapper): bool => $bootstrapper === \Illuminate\Foundation\Bootstrap\BootProviders::class)
+                ->reject(fn ($bootstrapper) => $bootstrapper === \Illuminate\Foundation\Bootstrap\BootProviders::class)
                 ->all()
         );
     }
@@ -606,7 +579,7 @@ class Kernel implements KernelContract
      */
     protected function shouldDiscoverCommands()
     {
-        return static::class === self::class;
+        return get_class($this) === __CLASS__;
     }
 
     /**
@@ -618,7 +591,7 @@ class Kernel implements KernelContract
     {
         if (is_null($this->artisan)) {
             $this->artisan = (new Artisan($this->app, $this->events, $this->app->version()))
-                ->resolveCommands([...$this->kernelCommands, ...$this->commands])
+                ->resolveCommands($this->commands)
                 ->setContainerCommandLoader();
 
             if ($this->symfonyDispatcher instanceof EventDispatcher) {
@@ -644,6 +617,7 @@ class Kernel implements KernelContract
     /**
      * Set the Artisan commands provided by the application.
      *
+     * @param  array  $commands
      * @return $this
      */
     public function addCommands(array $commands)
@@ -656,6 +630,7 @@ class Kernel implements KernelContract
     /**
      * Set the paths that should have their Artisan commands automatically discovered.
      *
+     * @param  array  $paths
      * @return $this
      */
     public function addCommandPaths(array $paths)
@@ -668,6 +643,7 @@ class Kernel implements KernelContract
     /**
      * Set the paths that should have their Artisan "routes" automatically discovered.
      *
+     * @param  array  $paths
      * @return $this
      */
     public function addCommandRoutePaths(array $paths)
@@ -675,26 +651,6 @@ class Kernel implements KernelContract
         $this->commandRoutePaths = array_values(array_unique(array_merge($this->commandRoutePaths, $paths)));
 
         return $this;
-    }
-
-    /**
-     * Get the commands discovered in the command paths, or null if discovery has not run.
-     *
-     * @return array<int, string>|null
-     */
-    public function discoveredCommands()
-    {
-        return $this->discoveredCommands;
-    }
-
-    /**
-     * Resolve the discovered commands using the given callback instead of scanning the command paths.
-     *
-     * @param  (\Closure(): array<int, string>)|null  $callback
-     */
-    public static function alwaysUseDiscoveredCommands(?Closure $callback): void
-    {
-        static::$alwaysUseDiscoveredCommands = $callback;
     }
 
     /**
@@ -710,6 +666,7 @@ class Kernel implements KernelContract
     /**
      * Report the exception to the exception handler.
      *
+     * @param  \Throwable  $e
      * @return void
      */
     protected function reportException(Throwable $e)
@@ -721,30 +678,11 @@ class Kernel implements KernelContract
      * Render the given exception.
      *
      * @param  \Symfony\Component\Console\Output\OutputInterface  $output
+     * @param  \Throwable  $e
      * @return void
      */
     protected function renderException($output, Throwable $e)
     {
         $this->app[ExceptionHandler::class]->renderForConsole($output, $e);
-    }
-
-    /**
-     * Get the Laravel application instance.
-     */
-    public function getApplication(): Application
-    {
-        return $this->app;
-    }
-
-    /**
-     * Set the Laravel application instance.
-     *
-     * @return $this
-     */
-    public function setApplication(Application $app): static
-    {
-        $this->app = $app;
-
-        return $this;
     }
 }

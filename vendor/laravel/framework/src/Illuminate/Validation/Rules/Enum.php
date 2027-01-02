@@ -11,12 +11,17 @@ use Stringable;
 use TypeError;
 
 use function Illuminate\Support\enum_value;
-use function in_array;
-use function is_null;
 
 class Enum implements Rule, ValidatorAwareRule, Stringable
 {
     use Conditionable;
+
+    /**
+     * The type of the enum.
+     *
+     * @var class-string<\UnitEnum>
+     */
+    protected $type;
 
     /**
      * The current validator instance.
@@ -42,10 +47,11 @@ class Enum implements Rule, ValidatorAwareRule, Stringable
     /**
      * Create a new rule instance.
      *
-     * @param  class-string<\UnitEnum>  $type  The type of the enum.
+     * @param  class-string<\UnitEnum>  $type
      */
-    public function __construct(protected $type)
+    public function __construct($type)
     {
+        $this->type = $type;
     }
 
     /**
@@ -151,9 +157,9 @@ class Enum implements Rule, ValidatorAwareRule, Stringable
     {
         $cases = ! empty($this->only)
             ? $this->only
-            : array_filter($this->type::cases(), fn ($case): bool => ! in_array($case, $this->except, true));
+            : array_filter($this->type::cases(), fn ($case) => ! in_array($case, $this->except, true));
 
-        $values = array_map(function ($case): string {
+        $values = array_map(function ($case) {
             $value = enum_value($case);
 
             return '"'.str_replace('"', '""', (string) $value).'"';

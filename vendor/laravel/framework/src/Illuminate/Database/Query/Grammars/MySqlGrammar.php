@@ -8,10 +8,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
-use function is_array;
-use function is_bool;
-use function is_string;
-
 class MySqlGrammar extends Grammar
 {
     /**
@@ -24,6 +20,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a select query into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @return string
      */
     public function compileSelect(Builder $query)
@@ -45,21 +42,9 @@ class MySqlGrammar extends Grammar
     }
 
     /**
-     * Compile a "where binary" clause.
-     *
-     * @param  array  $where
-     * @return string
-     */
-    protected function whereBinary(Builder $query, $where)
-    {
-        $where['operator'] = ($where['not'] ? '!=' : '=').' binary';
-
-        return $this->whereBasic($query, $where);
-    }
-
-    /**
      * Compile a "where like" clause.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  array  $where
      * @return string
      */
@@ -75,6 +60,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a "where null safe equals" clause.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  array  $where
      * @return string
      */
@@ -86,6 +72,7 @@ class MySqlGrammar extends Grammar
     /**
      * Add a "where null" clause to the query.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  array  $where
      * @return string
      */
@@ -96,7 +83,7 @@ class MySqlGrammar extends Grammar
         if ($this->isJsonSelector($columnValue)) {
             [$field, $path] = $this->wrapJsonFieldAndPath($columnValue);
 
-            return '(json_extract('.$field.$path.') is null OR json_type(json_extract('.$field.$path.')) = json_type(\'null\'))';
+            return '(json_extract('.$field.$path.') is null OR json_type(json_extract('.$field.$path.')) = \'NULL\')';
         }
 
         return parent::whereNull($query, $where);
@@ -105,6 +92,7 @@ class MySqlGrammar extends Grammar
     /**
      * Add a "where not null" clause to the query.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  array  $where
      * @return string
      */
@@ -115,7 +103,7 @@ class MySqlGrammar extends Grammar
         if ($this->isJsonSelector($columnValue)) {
             [$field, $path] = $this->wrapJsonFieldAndPath($columnValue);
 
-            return '(json_extract('.$field.$path.') is not null AND json_type(json_extract('.$field.$path.')) != json_type(\'null\'))';
+            return '(json_extract('.$field.$path.') is not null AND json_type(json_extract('.$field.$path.')) != \'NULL\')';
         }
 
         return parent::whereNotNull($query, $where);
@@ -124,6 +112,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a "where fulltext" clause.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  array  $where
      * @return string
      */
@@ -147,6 +136,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the index hints for the query.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  \Illuminate\Database\Query\IndexHint  $indexHint
      * @return string
      *
@@ -156,7 +146,7 @@ class MySqlGrammar extends Grammar
     {
         $index = $indexHint->index;
 
-        $indexes = array_map(trim(...), explode(',', $index));
+        $indexes = array_map('trim', explode(',', $index));
 
         foreach ($indexes as $i) {
             if (! preg_match('/^[a-zA-Z0-9_$]+$/', $i)) {
@@ -174,6 +164,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile a group limit clause.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @return string
      */
     protected function compileGroupLimit(Builder $query)
@@ -186,6 +177,7 @@ class MySqlGrammar extends Grammar
     /**
      * Determine whether to use a legacy group limit clause for MySQL < 8.0.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @return bool
      */
     public function useLegacyGroupLimit(Builder $query)
@@ -200,6 +192,7 @@ class MySqlGrammar extends Grammar
      *
      * Derived from https://softonsofa.com/tweaking-eloquent-relations-how-to-get-n-related-models-per-parent/.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @return string
      */
     protected function compileLegacyGroupLimit(Builder $query)
@@ -247,6 +240,8 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an insert ignore statement into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $values
      * @return string
      */
     public function compileInsertOrIgnore(Builder $query, array $values)
@@ -257,6 +252,9 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an insert ignore statement using a subquery into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $columns
+     * @param  string  $sql
      * @return string
      */
     public function compileInsertOrIgnoreUsing(Builder $query, array $columns, string $sql)
@@ -289,11 +287,7 @@ class MySqlGrammar extends Grammar
     {
         [$field, $path] = $this->wrapJsonFieldAndPath($column);
 
-        if ($path !== '') {
-            $field = 'json_extract('.$field.$path.')';
-        }
-
-        return 'json_overlaps('.$field.', '.$value.')';
+        return 'json_overlaps('.$field.', '.$value.$path.')';
     }
 
     /**
@@ -359,6 +353,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the lock into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  bool|string  $value
      * @return string
      */
@@ -374,11 +369,13 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an insert statement into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $values
      * @return string
      */
     public function compileInsert(Builder $query, array $values)
     {
-        if ($values === []) {
+        if (empty($values)) {
             $values = [[]];
         }
 
@@ -388,6 +385,8 @@ class MySqlGrammar extends Grammar
     /**
      * Compile the columns for an update statement.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $values
      * @return string
      */
     protected function compileUpdateColumns(Builder $query, array $values)
@@ -404,6 +403,10 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an "upsert" statement into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $values
+     * @param  array  $uniqueBy
+     * @param  array  $update
      * @return string
      */
     public function compileUpsert(Builder $query, array $values, array $uniqueBy, array $update)
@@ -433,18 +436,14 @@ class MySqlGrammar extends Grammar
 
     /**
      * Compile a "lateral join" clause.
+     *
+     * @param  \Illuminate\Database\Query\JoinLateralClause  $join
+     * @param  string  $expression
+     * @return string
      */
     public function compileJoinLateral(JoinLateralClause $join, string $expression): string
     {
         return trim("{$join->type} join lateral {$expression} on true");
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    protected function supportsStraightJoins()
-    {
-        return true;
     }
 
     /**
@@ -459,7 +458,7 @@ class MySqlGrammar extends Grammar
         if (is_bool($value)) {
             $value = $value ? 'true' : 'false';
         } elseif (is_array($value)) {
-            $value = $this->compileJsonValueCast('?');
+            $value = 'cast(? as json)';
         } else {
             $value = $this->parameter($value);
         }
@@ -472,6 +471,7 @@ class MySqlGrammar extends Grammar
     /**
      * Compile an update statement without joins into SQL.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  string  $table
      * @param  string  $columns
      * @param  string  $where
@@ -497,13 +497,15 @@ class MySqlGrammar extends Grammar
      *
      * Booleans, integers, and doubles are inserted into JSON updates as raw values.
      *
+     * @param  array  $bindings
+     * @param  array  $values
      * @return array
      */
     #[\Override]
     public function prepareBindingsForUpdate(array $bindings, array $values)
     {
         $values = (new Collection($values))
-            ->reject(fn ($value, $column): bool => $this->isJsonSelector($column) && is_bool($value))
+            ->reject(fn ($value, $column) => $this->isJsonSelector($column) && is_bool($value))
             ->map(fn ($value) => is_array($value) ? json_encode($value) : $value)
             ->all();
 
@@ -511,8 +513,9 @@ class MySqlGrammar extends Grammar
     }
 
     /**
-     * Compile a delete statement without joins into SQL.
+     * Compile a delete query that does not use joins.
      *
+     * @param  \Illuminate\Database\Query\Builder  $query
      * @param  string  $table
      * @param  string  $where
      * @return string
@@ -521,32 +524,9 @@ class MySqlGrammar extends Grammar
     {
         $sql = parent::compileDeleteWithoutJoins($query, $table, $where);
 
-        if (! empty($query->orders)) {
-            $sql .= ' '.$this->compileOrders($query, $query->orders);
-        }
-
-        if (isset($query->limit)) {
-            $sql .= ' '.$this->compileLimit($query, $query->limit);
-        }
-
-        return $sql;
-    }
-
-    /**
-     * Compile a delete statement with joins into SQL.
-     *
-     * Adds ORDER BY and LIMIT if present, for platforms that allow them (e.g., PlanetScale).
-     *
-     * Standard MySQL does not support ORDER BY or LIMIT with joined deletes and will throw a syntax error.
-     *
-     * @param  string  $table
-     * @param  string  $where
-     * @return string
-     */
-    protected function compileDeleteWithJoins(Builder $query, $table, $where)
-    {
-        $sql = parent::compileDeleteWithJoins($query, $table, $where);
-
+        // When using MySQL, delete statements may contain order by statements and limits
+        // so we will compile both of those here. Once we have finished compiling this
+        // we will return the completed SQL statement so it will be executed for us.
         if (! empty($query->orders)) {
             $sql .= ' '.$this->compileOrders($query, $query->orders);
         }

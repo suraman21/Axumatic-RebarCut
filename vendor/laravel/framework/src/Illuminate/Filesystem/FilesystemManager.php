@@ -7,8 +7,6 @@ use Aws\S3\S3Client;
 use Closure;
 use Illuminate\Contracts\Filesystem\Factory as FactoryContract;
 use Illuminate\Support\Arr;
-use Illuminate\Support\RebindsCallbacksToSelf;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use League\Flysystem\AwsS3V3\AwsS3V3Adapter as S3Adapter;
 use League\Flysystem\AwsS3V3\PortableVisibilityConverter as AwsS3PortableVisibilityConverter;
@@ -23,12 +21,8 @@ use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
 use League\Flysystem\ReadOnly\ReadOnlyFilesystemAdapter;
 use League\Flysystem\UnixVisibility\PortableVisibilityConverter;
 use League\Flysystem\Visibility;
-use ReflectionException;
-use RuntimeException;
 
 use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_string;
 
 /**
  * @mixin \Illuminate\Contracts\Filesystem\Filesystem
@@ -36,7 +30,12 @@ use function is_string;
  */
 class FilesystemManager implements FactoryContract
 {
-    use RebindsCallbacksToSelf;
+    /**
+     * The application instance.
+     *
+     * @var \Illuminate\Contracts\Foundation\Application
+     */
+    protected $app;
 
     /**
      * The array of resolved filesystem drivers.
@@ -55,19 +54,18 @@ class FilesystemManager implements FactoryContract
     /**
      * Create a new filesystem manager instance.
      *
-     * @param  \Illuminate\Contracts\Foundation\Application  $app  The application instance.
+     * @param  \Illuminate\Contracts\Foundation\Application  $app
      */
-    public function __construct(protected $app)
+    public function __construct($app)
     {
+        $this->app = $app;
     }
 
     /**
      * Get a filesystem instance.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return \Illuminate\Contracts\Filesystem\Filesystem
-     *
-     * @deprecated Use the `disk()` method instead.
      */
     public function drive($name = null)
     {
@@ -147,7 +145,7 @@ class FilesystemManager implements FactoryContract
             return $this->callCustomCreator($config);
         }
 
-        $driverMethod = 'create'.Str::studly($driver).'Driver';
+        $driverMethod = 'create'.ucfirst($driver).'Driver';
 
         if (! method_exists($this, $driverMethod)) {
             throw new InvalidArgumentException("Driver [{$driver}] is not supported.");
@@ -159,6 +157,7 @@ class FilesystemManager implements FactoryContract
     /**
      * Call a custom driver creator.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Filesystem\Filesystem
      */
     protected function callCustomCreator(array $config)
@@ -169,6 +168,8 @@ class FilesystemManager implements FactoryContract
     /**
      * Create an instance of the local driver.
      *
+     * @param  array  $config
+     * @param  string  $name
      * @return \Illuminate\Contracts\Filesystem\Filesystem
      */
     public function createLocalDriver(array $config, string $name = 'local')
@@ -183,8 +184,7 @@ class FilesystemManager implements FactoryContract
             : LocalAdapter::DISALLOW_LINKS;
 
         $adapter = new LocalAdapter(
-            $config['root'], $visibility, $config['lock'] ?? LOCK_EX, $links,
-            lazyRootCreation: $config['lazy_root_creation'] ?? false,
+            $config['root'], $visibility, $config['lock'] ?? LOCK_EX, $links
         );
 
         return (new LocalFilesystemAdapter(
@@ -200,16 +200,16 @@ class FilesystemManager implements FactoryContract
     /**
      * Create an instance of the ftp driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Filesystem\Filesystem
      */
     public function createFtpDriver(array $config)
     {
-        $config['root'] ??= '';
+        if (! isset($config['root'])) {
+            $config['root'] = '';
+        }
 
-        $adapter = new FtpAdapter(
-            FtpConnectionOptions::fromArray($config),
-            detectMimeTypeUsingPath: $config['detect_mime_type_using_path'] ?? false,
-        );
+        $adapter = new FtpAdapter(FtpConnectionOptions::fromArray($config));
 
         return new FilesystemAdapter($this->createFlysystem($adapter, $config), $adapter, $config);
     }
@@ -217,6 +217,7 @@ class FilesystemManager implements FactoryContract
     /**
      * Create an instance of the sftp driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Filesystem\Filesystem
      */
     public function createSftpDriver(array $config)
@@ -229,12 +230,7 @@ class FilesystemManager implements FactoryContract
             $config['permissions'] ?? []
         );
 
-        $adapter = new SftpAdapter(
-            $provider,
-            $root,
-            $visibility,
-            detectMimeTypeUsingPath: $config['detect_mime_type_using_path'] ?? false,
-        );
+        $adapter = new SftpAdapter($provider, $root, $visibility);
 
         return new FilesystemAdapter($this->createFlysystem($adapter, $config), $adapter, $config);
     }
@@ -242,6 +238,7 @@ class FilesystemManager implements FactoryContract
     /**
      * Create an instance of the Amazon S3 driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Filesystem\Cloud
      */
     public function createS3Driver(array $config)
@@ -266,65 +263,9 @@ class FilesystemManager implements FactoryContract
     }
 
     /**
-     * Determine if a disk configuration retains file visibility when copying.
-     *
-     * Cloudflare R2 does not support object ACLs, so its disks never retain visibility.
-     */
-    protected function retainsVisibility(array $config): bool
-    {
-        return (bool) ($config['retain_visibility'] ?? ! str_contains($config['endpoint'] ?? '', 'r2.cloudflarestorage.com'));
-    }
-
-    /**
-     * Create a read-through filesystem driver.
-     *
-     * @return \Illuminate\Contracts\Filesystem\Filesystem
-     */
-    public function createReadThroughDriver(array $config, string $name = 'read-through')
-    {
-        if (empty($config['primary'])) {
-            throw new InvalidArgumentException('Read-through disk is missing "primary" configuration option.');
-        } elseif (empty($config['fallback'])) {
-            throw new InvalidArgumentException('Read-through disk is missing "fallback" configuration option.');
-        } elseif ($config['primary'] === $config['fallback']) {
-            throw new InvalidArgumentException('Read-through disk requires distinct "primary" and "fallback" disks.');
-        } elseif ($config['primary'] === $name || $config['fallback'] === $name) {
-            throw new InvalidArgumentException("Read-through disk [{$name}] cannot reference itself.");
-        }
-
-        $primary = is_array($config['primary'])
-            ? $this->build($config['primary'])
-            : $this->disk($config['primary']);
-
-        $fallback = is_array($config['fallback'])
-            ? $this->build($config['fallback'])
-            : $this->disk($config['fallback']);
-
-        if (! isset($config['retain_visibility']) &&
-            (! $this->retainsVisibility($primary->getConfig()) || ! $this->retainsVisibility($fallback->getConfig()))) {
-            $config['retain_visibility'] = false;
-        }
-
-        $adapter = new ReadThroughFilesystemAdapter(
-            $primary->getDriver(),
-            $fallback->getDriver(),
-            $config['throw_on_promotion_failure'] ?? false,
-            $config['copy'] ?? true,
-            $this->retainsVisibility($config),
-        );
-
-        return new ReadThroughFilesystem(
-            $this->createFlysystem($adapter, $config),
-            $primary->getAdapter(),
-            array_replace($primary->getConfig(), $config),
-            $primary,
-            $fallback,
-        );
-    }
-
-    /**
      * Format the given S3 configuration with the default options.
      *
+     * @param  array  $config
      * @return array
      *
      * @throws \InvalidArgumentException
@@ -365,6 +306,7 @@ class FilesystemManager implements FactoryContract
     /**
      * Create a scoped driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Filesystem\Filesystem
      *
      * @throws \InvalidArgumentException
@@ -379,7 +321,7 @@ class FilesystemManager implements FactoryContract
 
         return $this->build(tap(
             is_string($config['disk']) ? $this->getConfig($config['disk']) : $config['disk'],
-            function (&$parent) use ($config): void {
+            function (&$parent) use ($config) {
                 if (empty($parent['prefix'])) {
                     $parent['prefix'] = $config['prefix'];
                 } else {
@@ -405,6 +347,8 @@ class FilesystemManager implements FactoryContract
     /**
      * Create a Flysystem instance with the given adapter.
      *
+     * @param  \League\Flysystem\FilesystemAdapter  $adapter
+     * @param  array  $config
      * @return \League\Flysystem\FilesystemOperator
      */
     protected function createFlysystem(FlysystemAdapter $adapter, array $config)
@@ -417,7 +361,7 @@ class FilesystemManager implements FactoryContract
             $adapter = new PathPrefixedAdapter($adapter, $config['prefix']);
         }
 
-        if (! $this->retainsVisibility($config)) {
+        if (str_contains($config['endpoint'] ?? '', 'r2.cloudflarestorage.com')) {
             $config['retain_visibility'] = false;
         }
 
@@ -434,13 +378,13 @@ class FilesystemManager implements FactoryContract
     /**
      * Set the given disk instance.
      *
-     * @param  \UnitEnum|string  $name
+     * @param  string  $name
      * @param  mixed  $disk
      * @return $this
      */
     public function set($name, $disk)
     {
-        $this->disks[enum_value($name)] = $disk;
+        $this->disks[$name] = $disk;
 
         return $this;
     }
@@ -479,13 +423,13 @@ class FilesystemManager implements FactoryContract
     /**
      * Unset the given disk instances.
      *
-     * @param  array<\UnitEnum|string>|\UnitEnum|string  $disk
+     * @param  array|string  $disk
      * @return $this
      */
     public function forgetDisk($disk)
     {
-        foreach (Arr::wrap($disk) as $diskName) {
-            unset($this->disks[enum_value($diskName)]);
+        foreach ((array) $disk as $diskName) {
+            unset($this->disks[$diskName]);
         }
 
         return $this;
@@ -494,12 +438,12 @@ class FilesystemManager implements FactoryContract
     /**
      * Disconnect the given disk and remove from local cache.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return void
      */
     public function purge($name = null)
     {
-        $name = enum_value($name) ?? $this->getDefaultDriver();
+        $name ??= $this->getDefaultDriver();
 
         unset($this->disks[$name]);
     }
@@ -508,19 +452,11 @@ class FilesystemManager implements FactoryContract
      * Register a custom driver creator Closure.
      *
      * @param  string  $driver
-     *
-     * @param-closure-this  $this  $callback
-     *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function extend($driver, Closure $callback)
     {
-        try {
-            $callback = $this->bindCallbackToSelf($callback) ?? throw new RuntimeException('Unable to bind custom driver callback');
-        } catch (ReflectionException $e) {
-            throw new RuntimeException('Unable to bind custom driver callback', previous: $e);
-        }
-
         $this->customCreators[$driver] = $callback;
 
         return $this;

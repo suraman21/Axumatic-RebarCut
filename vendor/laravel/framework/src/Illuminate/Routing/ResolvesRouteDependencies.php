@@ -3,6 +3,7 @@
 namespace Illuminate\Routing;
 
 use Illuminate\Container\Util;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Reflector;
 use ReflectionClass;
 use ReflectionFunctionAbstract;
@@ -15,6 +16,7 @@ trait ResolvesRouteDependencies
     /**
      * Resolve the object method's type-hinted dependencies.
      *
+     * @param  array  $parameters
      * @param  object  $instance
      * @param  string  $method
      * @return array
@@ -33,6 +35,8 @@ trait ResolvesRouteDependencies
     /**
      * Resolve the given method's type-hinted dependencies.
      *
+     * @param  array  $parameters
+     * @param  \ReflectionFunctionAbstract  $reflector
      * @return array
      */
     public function resolveMethodDependencies(array $parameters, ReflectionFunctionAbstract $reflector)
@@ -64,6 +68,7 @@ trait ResolvesRouteDependencies
     /**
      * Attempt to transform the given parameter into a class instance.
      *
+     * @param  \ReflectionParameter  $parameter
      * @param  array  $parameters
      * @param  object  $skippableValue
      * @return mixed
@@ -71,7 +76,7 @@ trait ResolvesRouteDependencies
     protected function transformDependency(ReflectionParameter $parameter, $parameters, $skippableValue)
     {
         if ($attribute = Util::getContextualAttributeFromDependency($parameter)) {
-            return $this->container->resolveFromAttribute($attribute, $parameter);
+            return $this->container->resolveFromAttribute($attribute);
         }
 
         $className = Reflector::getParameterClassName($parameter);
@@ -94,22 +99,18 @@ trait ResolvesRouteDependencies
      * Determine if an object of the given class is in a list of parameters.
      *
      * @param  string  $class
+     * @param  array  $parameters
      * @return bool
      */
     protected function alreadyInParameters($class, array $parameters)
     {
-        foreach ($parameters as $value) {
-            if ($value instanceof $class) {
-                return true;
-            }
-        }
-
-        return false;
+        return ! is_null(Arr::first($parameters, fn ($value) => $value instanceof $class));
     }
 
     /**
      * Splice the given value into the parameter list.
      *
+     * @param  array  $parameters
      * @param  string  $offset
      * @param  mixed  $value
      * @return void

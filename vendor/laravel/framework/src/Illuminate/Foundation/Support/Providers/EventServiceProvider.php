@@ -2,7 +2,6 @@
 
 namespace Illuminate\Foundation\Support\Providers;
 
-use Closure;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Foundation\Events\DiscoverEvents;
@@ -10,11 +9,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\ServiceProvider;
-
-use function call_user_func;
-use function in_array;
-use function is_null;
-use function is_string;
 
 class EventServiceProvider extends ServiceProvider
 {
@@ -54,27 +48,13 @@ class EventServiceProvider extends ServiceProvider
     protected static $eventDiscoveryPaths;
 
     /**
-     * The events discovered by this provider, if discovery has run.
-     *
-     * @var array<string, array<int, string>>|null
-     */
-    protected $lastDiscoveredEvents;
-
-    /**
-     * The callback that should be used to resolve the discovered events instead of scanning the discovery paths.
-     *
-     * @var (\Closure(static): (array<string, array<int, string>>|null))|null
-     */
-    protected static ?Closure $alwaysUseDiscoveredEvents = null;
-
-    /**
      * Register the application's event listeners.
      *
      * @return void
      */
     public function register()
     {
-        $this->booting(function (): void {
+        $this->booting(function () {
             $events = $this->getEvents();
 
             foreach ($events as $event => $listeners) {
@@ -92,7 +72,7 @@ class EventServiceProvider extends ServiceProvider
             }
         });
 
-        $this->booted(function (): void {
+        $this->booted(function () {
             $this->configureEmailVerification();
         });
     }
@@ -110,7 +90,7 @@ class EventServiceProvider extends ServiceProvider
     /**
      * Get the events and handlers.
      *
-     * @return array<string, array<int, string>>
+     * @return array
      */
     public function listens()
     {
@@ -127,7 +107,7 @@ class EventServiceProvider extends ServiceProvider
         if ($this->app->eventsAreCached()) {
             $cache = require $this->app->getCachedEventsPath();
 
-            return $cache[static::class] ?? [];
+            return $cache[get_class($this)] ?? [];
         } else {
             return array_merge_recursive(
                 $this->discoveredEvents(),
@@ -143,38 +123,9 @@ class EventServiceProvider extends ServiceProvider
      */
     protected function discoveredEvents()
     {
-        if (! $this->shouldDiscoverEvents()) {
-            return [];
-        }
-
-        if (static::$alwaysUseDiscoveredEvents !== null &&
-            ! is_null($events = call_user_func(static::$alwaysUseDiscoveredEvents, $this))) {
-            return $events;
-        }
-
-        return $this->lastDiscoveredEvents = $this->discoverEvents();
-    }
-
-    /**
-     * Get the events this provider discovered in its discovery paths, or null if discovery has not run.
-     *
-     * @return array<string, array<int, string>>|null
-     */
-    public function lastDiscoveredEvents()
-    {
-        return $this->lastDiscoveredEvents;
-    }
-
-    /**
-     * Resolve the discovered events using the given callback instead of scanning the discovery paths.
-     *
-     * The callback receives the provider and may return null to have it discover the events itself.
-     *
-     * @param  (\Closure(static): (array<string, array<int, string>>|null))|null  $callback
-     */
-    public static function alwaysUseDiscoveredEvents(?Closure $callback): void
-    {
-        static::$alwaysUseDiscoveredEvents = $callback;
+        return $this->shouldDiscoverEvents()
+            ? $this->discoverEvents()
+            : [];
     }
 
     /**
@@ -184,7 +135,7 @@ class EventServiceProvider extends ServiceProvider
      */
     public function shouldDiscoverEvents()
     {
-        return static::class === self::class && static::$shouldDiscoverEvents === true;
+        return get_class($this) === __CLASS__ && static::$shouldDiscoverEvents === true;
     }
 
     /**
@@ -198,7 +149,7 @@ class EventServiceProvider extends ServiceProvider
             ->flatMap(function ($directory) {
                 return glob($directory, GLOB_ONLYDIR);
             })
-            ->reject(function ($directory): bool {
+            ->reject(function ($directory) {
                 return ! is_dir($directory);
             })
             ->pipe(fn ($directories) => DiscoverEvents::within(

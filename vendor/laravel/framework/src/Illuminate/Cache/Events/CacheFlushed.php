@@ -5,6 +5,13 @@ namespace Illuminate\Cache\Events;
 class CacheFlushed
 {
     /**
+     * The name of the cache store.
+     *
+     * @var string|null
+     */
+    public $storeName;
+
+    /**
      * The tags that were assigned to the key.
      *
      * @var array
@@ -14,12 +21,12 @@ class CacheFlushed
     /**
      * Create a new event instance.
      *
-     * @param  string|null  $storeName  The name of the cache store.
+     * @param  string|null  $storeName
+     * @param  array  $tags
      */
-    public function __construct(
-        public $storeName,
-        array $tags = [],
-    ) {
+    public function __construct($storeName, array $tags = [])
+    {
+        $this->storeName = $storeName;
         $this->tags = $tags;
     }
 

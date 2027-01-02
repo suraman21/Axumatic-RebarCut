@@ -2,13 +2,9 @@
 
 namespace Illuminate\Database\Eloquent\Concerns;
 
+use Illuminate\Support\Arr;
 use Illuminate\Support\Onceable;
 use WeakMap;
-
-use function array_key_exists;
-use function call_user_func;
-use function is_callable;
-use function is_null;
 
 trait PreventsCircularRecursion
 {
@@ -24,14 +20,13 @@ trait PreventsCircularRecursion
      *
      * @param  callable  $callback
      * @param  mixed  $default
-     * @param  string|null  $hash
      * @return mixed
      */
-    protected function withoutRecursion($callback, $default = null, $hash = null)
+    protected function withoutRecursion($callback, $default = null)
     {
-        $onceable = is_null($hash)
-            ? Onceable::tryFromTrace(debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 2), $callback)
-            : new Onceable($hash, $this, $callback);
+        $trace = debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 2);
+
+        $onceable = Onceable::tryFromTrace($trace, $callback);
 
         if (is_null($onceable)) {
             return call_user_func($callback);
@@ -58,16 +53,13 @@ trait PreventsCircularRecursion
      * Remove an entry from the recursion cache for an object.
      *
      * @param  object  $object
+     * @param  string  $hash
      */
     protected static function clearRecursiveCallValue($object, string $hash)
     {
-        $stack = static::getRecursiveCallStack($object);
-
-        unset($stack[$hash]);
-
-        if ($stack) {
+        if ($stack = Arr::except(static::getRecursiveCallStack($object), $hash)) {
             static::getRecursionCache()->offsetSet($object, $stack);
-        } else {
+        } elseif (static::getRecursionCache()->offsetExists($object)) {
             static::getRecursionCache()->offsetUnset($object);
         }
     }
@@ -76,10 +68,13 @@ trait PreventsCircularRecursion
      * Get the stack of methods being called recursively for the current object.
      *
      * @param  object  $object
+     * @return array
      */
     protected static function getRecursiveCallStack($object): array
     {
-        return static::getRecursionCache()[$object] ?? [];
+        return static::getRecursionCache()->offsetExists($object)
+            ? static::getRecursionCache()->offsetGet($object)
+            : [];
     }
 
     /**
@@ -96,17 +91,17 @@ trait PreventsCircularRecursion
      * Set a value in the recursion cache for the given object and method.
      *
      * @param  object  $object
+     * @param  string  $hash
      * @param  mixed  $value
      * @return mixed
      */
     protected static function setRecursiveCallValue($object, string $hash, $value)
     {
-        $stack = static::getRecursiveCallStack($object);
+        static::getRecursionCache()->offsetSet(
+            $object,
+            tap(static::getRecursiveCallStack($object), fn (&$stack) => $stack[$hash] = $value),
+        );
 
-        $stack[$hash] = $value;
-
-        static::getRecursionCache()->offsetSet($object, $stack);
-
-        return $value;
+        return static::getRecursiveCallStack($object)[$hash];
     }
 }

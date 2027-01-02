@@ -3,12 +3,9 @@
 namespace Illuminate\Database;
 
 use Illuminate\Contracts\Database\Query\Expression;
-use Illuminate\Support\Stringable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Traits\Macroable;
 use RuntimeException;
-
-use function count;
-use function is_array;
 
 abstract class Grammar
 {
@@ -23,6 +20,8 @@ abstract class Grammar
 
     /**
      * Create a new grammar instance.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
      */
     public function __construct(Connection $connection)
     {
@@ -68,7 +67,7 @@ abstract class Grammar
         if (str_contains($table, '.')) {
             $table = substr_replace($table, '.'.$prefix, strrpos($table, '.'), 1);
 
-            return (new Stringable($table))->explode('.')
+            return (new Collection(explode('.', $table)))
                 ->map($this->wrapValue(...))
                 ->implode('.');
         }
@@ -142,15 +141,11 @@ abstract class Grammar
      */
     protected function wrapSegments($segments)
     {
-        $wrapped = [];
-
-        foreach ($segments as $key => $segment) {
-            $wrapped[] = $key === 0 && count($segments) > 1
+        return (new Collection($segments))->map(function ($segment, $key) use ($segments) {
+            return $key == 0 && count($segments) > 1
                 ? $this->wrapTable($segment)
                 : $this->wrapValue($segment);
-        }
-
-        return implode('.', $wrapped);
+        })->implode('.');
     }
 
     /**

@@ -11,8 +11,6 @@ use PHPUnit\Framework\Assert as PHPUnit;
 use RuntimeException;
 
 use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_object;
 
 trait Queueable
 {
@@ -40,23 +38,9 @@ trait Queueable
     /**
      * The job deduplicator callback the job should use to generate the deduplication ID.
      *
-     * @var \Laravel\SerializableClosure\SerializableClosure|callable|null
+     * @var \Laravel\SerializableClosure\SerializableClosure|null
      */
     public $deduplicator;
-
-    /**
-     * The lock owner token for debounce supersession checks.
-     *
-     * @var string
-     */
-    public $debounceOwner = '';
-
-    /**
-     * The owner of the unique job lock.
-     *
-     * @var string
-     */
-    public $uniqueLockOwner = '';
 
     /**
      * The number of seconds before the job should be made available.
@@ -338,8 +322,8 @@ trait Queueable
      */
     public function dispatchNextJobInChain()
     {
-        if (is_array($this->chained) && $this->chained !== []) {
-            dispatch(tap(unserialize(array_shift($this->chained)), function ($next): void {
+        if (is_array($this->chained) && ! empty($this->chained)) {
+            dispatch(tap(unserialize(array_shift($this->chained)), function ($next) {
                 $next->chained = $this->chained;
 
                 $next->onConnection($next->connection ?: $this->chainConnection);
@@ -360,7 +344,7 @@ trait Queueable
      */
     public function invokeChainCatchCallbacks($e)
     {
-        (new Collection($this->chainCatchCallbacks))->each(function ($callback) use ($e): void {
+        (new Collection($this->chainCatchCallbacks))->each(function ($callback) use ($e) {
             $callback($e);
         });
     }
@@ -381,12 +365,11 @@ trait Queueable
         if ((new Collection($expectedChain))->contains(fn ($job) => is_object($job))) {
             $expectedChain = (new Collection($expectedChain))->map(fn ($job) => serialize($job))->all();
         } else {
-            $chain = (new Collection($this->chained))->map(fn ($job) => unserialize($job)::class)->all();
+            $chain = (new Collection($this->chained))->map(fn ($job) => get_class(unserialize($job)))->all();
         }
 
-        PHPUnit::assertSame(
-            $expectedChain,
-            $chain ?? $this->chained,
+        PHPUnit::assertTrue(
+            $expectedChain === ($chain ?? $this->chained),
             'The job does not have the expected chain.'
         );
     }

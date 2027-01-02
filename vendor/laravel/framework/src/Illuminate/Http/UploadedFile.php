@@ -10,10 +10,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Macroable;
 use Symfony\Component\HttpFoundation\File\UploadedFile as SymfonyUploadedFile;
 
-use function is_array;
-use function is_null;
-use function is_string;
-
 class UploadedFile extends SymfonyUploadedFile
 {
     use FileHelpers, Macroable;
@@ -129,6 +125,7 @@ class UploadedFile extends SymfonyUploadedFile
     /**
      * Create a new file instance from a base instance.
      *
+     * @param  \Symfony\Component\HttpFoundation\File\UploadedFile  $file
      * @param  bool  $test
      * @return static
      */

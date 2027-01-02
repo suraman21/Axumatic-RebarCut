@@ -4,8 +4,6 @@ namespace Illuminate\Database;
 
 use RuntimeException;
 
-use function is_object;
-
 class ClassMorphViolationException extends RuntimeException
 {
     /**
@@ -18,11 +16,11 @@ class ClassMorphViolationException extends RuntimeException
     /**
      * Create a new exception instance.
      *
-     * @param  object|string  $model
+     * @param  object  $model
      */
     public function __construct($model)
     {
-        $class = is_object($model) ? $model::class : (string) $model;
+        $class = get_class($model);
 
         parent::__construct("No morph map defined for model [{$class}].");
 

@@ -4,8 +4,6 @@ namespace Illuminate\Console\View\Components;
 
 use InvalidArgumentException;
 
-use function sprintf;
-
 /**
  * @method void alert(string $string, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
  * @method mixed ask(string $question, string $default = null, bool $multiline = false)
@@ -17,7 +15,7 @@ use function sprintf;
  * @method void success(string $string, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
  * @method void error(string $string, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
  * @method void line(string $style, string $string, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
- * @method mixed secret(string $question, bool $fallback = true)
+ * @method void secret(string $question, bool $fallback = true)
  * @method void task(string $description, ?callable $task = null, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
  * @method void twoColumnDetail(string $first, ?string $second = null, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
  * @method void warn(string $string, int $verbosity = \Symfony\Component\Console\Output\OutputInterface::VERBOSITY_NORMAL)
@@ -25,12 +23,20 @@ use function sprintf;
 class Factory
 {
     /**
+     * The output interface implementation.
+     *
+     * @var \Illuminate\Console\OutputStyle
+     */
+    protected $output;
+
+    /**
      * Creates a new factory instance.
      *
-     * @param  \Illuminate\Console\OutputStyle  $output  The output interface implementation.
+     * @param  \Illuminate\Console\OutputStyle  $output
      */
-    public function __construct(protected $output)
+    public function __construct($output)
     {
+        $this->output = $output;
     }
 
     /**
@@ -46,11 +52,9 @@ class Factory
     {
         $component = '\Illuminate\Console\View\Components\\'.ucfirst($method);
 
-        if (! class_exists($component)) {
-            throw new InvalidArgumentException(sprintf(
-                'Console component [%s] not found.', $method
-            ));
-        }
+        throw_unless(class_exists($component), new InvalidArgumentException(sprintf(
+            'Console component [%s] not found.', $method
+        )));
 
         return (new $component($this->output))->render(...$parameters);
     }

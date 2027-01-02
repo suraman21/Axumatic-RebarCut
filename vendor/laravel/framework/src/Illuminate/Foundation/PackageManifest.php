@@ -7,10 +7,6 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Env;
 
-use function dirname;
-use function in_array;
-use function is_null;
-
 class PackageManifest
 {
     /**
@@ -44,13 +40,14 @@ class PackageManifest
     /**
      * The loaded manifest array.
      *
-     * @var array|null
+     * @var array
      */
     public $manifest;
 
     /**
      * Create a new package manifest instance.
      *
+     * @param  \Illuminate\Filesystem\Filesystem  $files
      * @param  string  $basePath
      * @param  string  $manifestPath
      */
@@ -91,7 +88,7 @@ class PackageManifest
     public function config($key)
     {
         return (new Collection($this->getManifest()))
-            ->flatMap(fn ($configuration): array => (array) ($configuration[$key] ?? []))
+            ->flatMap(fn ($configuration) => (array) ($configuration[$key] ?? []))
             ->filter()
             ->all();
     }
@@ -132,13 +129,13 @@ class PackageManifest
 
         $ignoreAll = in_array('*', $ignore = $this->packagesToIgnore());
 
-        $this->write((new Collection($packages))->mapWithKeys(function ($package): array {
+        $this->write((new Collection($packages))->mapWithKeys(function ($package) {
             return [$this->format($package['name']) => $package['extra']['laravel'] ?? []];
-        })->each(function ($configuration) use (&$ignore): void {
+        })->each(function ($configuration) use (&$ignore) {
             $ignore = array_merge($ignore, $configuration['dont-discover'] ?? []);
-        })->reject(function ($configuration, $package) use ($ignore, $ignoreAll): bool {
-            return $ignoreAll || in_array($package, $ignore) || empty($configuration);
-        })->all());
+        })->reject(function ($configuration, $package) use ($ignore, $ignoreAll) {
+            return $ignoreAll || in_array($package, $ignore);
+        })->filter()->all());
     }
 
     /**
@@ -171,6 +168,7 @@ class PackageManifest
     /**
      * Write the given manifest array to disk.
      *
+     * @param  array  $manifest
      * @return void
      *
      * @throws \Exception

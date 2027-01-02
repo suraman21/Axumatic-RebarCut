@@ -5,9 +5,6 @@ namespace Illuminate\Testing\Fluent\Concerns;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Assert as PHPUnit;
 
-use function in_array;
-use function sprintf;
-
 trait Interaction
 {
     /**
@@ -19,6 +16,9 @@ trait Interaction
 
     /**
      * Marks the property as interacted.
+     *
+     * @param  string  $key
+     * @return void
      */
     protected function interactsWith(string $key): void
     {
@@ -31,6 +31,8 @@ trait Interaction
 
     /**
      * Asserts that all properties have been interacted with.
+     *
+     * @return void
      */
     public function interacted(): void
     {
@@ -58,6 +60,7 @@ trait Interaction
     /**
      * Retrieve a prop within the current scope using "dot" notation.
      *
+     * @param  string|null  $key
      * @return mixed
      */
     abstract protected function prop(?string $key = null);

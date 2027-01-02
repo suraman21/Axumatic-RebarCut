@@ -4,27 +4,23 @@ namespace Illuminate\Broadcasting;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Broadcasting\Factory as BroadcastingFactory;
-use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Support\Arrayable;
-use Illuminate\Queue\Attributes\Backoff;
-use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
-use Illuminate\Queue\Attributes\MaxExceptions;
-use Illuminate\Queue\Attributes\ReadsQueueAttributes;
-use Illuminate\Queue\Attributes\Timeout;
-use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Arr;
 use ReflectionClass;
 use ReflectionProperty;
 use Throwable;
 
-use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_null;
-
 class BroadcastEvent implements ShouldQueue
 {
-    use Queueable, ReadsQueueAttributes;
+    use Queueable;
+
+    /**
+     * The event instance.
+     *
+     * @var mixed
+     */
+    public $event;
 
     /**
      * The number of times the job may be attempted.
@@ -55,13 +51,6 @@ class BroadcastEvent implements ShouldQueue
     public $maxExceptions;
 
     /**
-     * Indicates if the job should be encrypted.
-     *
-     * @var bool
-     */
-    public $shouldBeEncrypted = false;
-
-    /**
      * Delete the job if its models no longer exist.
      *
      * @var bool
@@ -71,29 +60,29 @@ class BroadcastEvent implements ShouldQueue
     /**
      * Create a new job handler instance.
      *
-     * @param  mixed  $event  The event instance.
+     * @param  mixed  $event
      */
-    public function __construct(public $event)
+    public function __construct($event)
     {
-        $this->tries = $this->getAttributeValue($event, Tries::class, 'tries');
-        $this->timeout = $this->getAttributeValue($event, Timeout::class, 'timeout');
-        $this->backoff = $this->getAttributeValue($event, Backoff::class, 'backoff');
+        $this->event = $event;
+        $this->tries = property_exists($event, 'tries') ? $event->tries : null;
+        $this->timeout = property_exists($event, 'timeout') ? $event->timeout : null;
+        $this->backoff = property_exists($event, 'backoff') ? $event->backoff : null;
         $this->afterCommit = property_exists($event, 'afterCommit') ? $event->afterCommit : null;
-        $this->maxExceptions = $this->getAttributeValue($event, MaxExceptions::class, 'maxExceptions');
-        $this->shouldBeEncrypted = $event instanceof ShouldBeEncrypted || ($event->shouldBeEncrypted ?? false);
-        $this->deleteWhenMissingModels = $this->getAttributeValue($event, DeleteWhenMissingModels::class, 'deleteWhenMissingModels') ?? true;
+        $this->maxExceptions = property_exists($event, 'maxExceptions') ? $event->maxExceptions : null;
     }
 
     /**
      * Handle the queued job.
      *
+     * @param  \Illuminate\Contracts\Broadcasting\Factory  $manager
      * @return void
      */
     public function handle(BroadcastingFactory $manager)
     {
         $name = method_exists($this->event, 'broadcastAs')
-            ? enum_value($this->event->broadcastAs())
-            : $this->event::class;
+            ? $this->event->broadcastAs()
+            : get_class($this->event);
 
         $channels = Arr::wrap($this->event->broadcastOn());
 
@@ -205,6 +194,9 @@ class BroadcastEvent implements ShouldQueue
 
     /**
      * Handle a job failure.
+     *
+     * @param  \Throwable|null  $e
+     * @return void
      */
     public function failed(?Throwable $e = null): void
     {
@@ -222,11 +214,13 @@ class BroadcastEvent implements ShouldQueue
      */
     public function displayName()
     {
-        return $this->event::class;
+        return get_class($this->event);
     }
 
     /**
      * Prepare the instance for cloning.
+     *
+     * @return void
      */
     public function __clone()
     {

@@ -18,12 +18,6 @@ use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 
-use function call_user_func;
-use function count;
-use function in_array;
-use function is_array;
-use function is_null;
-
 /**
  * @method array validate(array $rules, ...$params)
  * @method array validateWithBag(string $errorBag, array $rules, ...$params)
@@ -51,7 +45,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * All of the converted files for the request.
      *
-     * @var array<string, \Illuminate\Http\UploadedFile|\Illuminate\Http\UploadedFile[]>|null
+     * @var array<int, \Illuminate\Http\UploadedFile|\Illuminate\Http\UploadedFile[]>
      */
     protected $convertedFiles;
 
@@ -155,6 +149,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Get the full URL for the request with the added query string parameters.
      *
+     * @param  array  $query
      * @return string
      */
     public function fullUrlWithQuery(array $query)
@@ -226,7 +221,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     {
         $segments = explode('/', $this->decodedPath());
 
-        return array_values(array_filter($segments, function (string $value): bool {
+        return array_values(array_filter($segments, function ($value) {
             return $value !== '';
         }));
     }
@@ -239,13 +234,8 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      */
     public function is(...$patterns)
     {
-        foreach ($patterns as $pattern) {
-            if (Str::is($pattern, $this->decodedPath())) {
-                return true;
-            }
-        }
-
-        return false;
+        return (new Collection($patterns))
+            ->contains(fn ($pattern) => Str::is($pattern, $this->decodedPath()));
     }
 
     /**
@@ -267,13 +257,8 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      */
     public function fullUrlIs(...$patterns)
     {
-        foreach ($patterns as $pattern) {
-            if (Str::is($pattern, $this->fullUrl())) {
-                return true;
-            }
-        }
-
-        return false;
+        return (new Collection($patterns))
+            ->contains(fn ($pattern) => Str::is($pattern, $this->fullUrl()));
     }
 
     /**
@@ -335,7 +320,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     {
         return strcasecmp($this->server->get('HTTP_X_MOZ') ?? '', 'prefetch') === 0 ||
                strcasecmp($this->headers->get('Purpose') ?? '', 'prefetch') === 0 ||
-               strcasecmp(trim(explode(';', $this->headers->get('Sec-Purpose') ?? '', 2)[0]), 'prefetch') === 0;
+               strcasecmp($this->headers->get('Sec-Purpose') ?? '', 'prefetch') === 0;
     }
 
     /**
@@ -398,18 +383,15 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Merge new input into the current request's input array.
      *
+     * @param  array  $input
      * @return $this
      */
     public function merge(array $input)
     {
-        return tap($this, function (Request $request) use ($input): void {
+        return tap($this, function (Request $request) use ($input) {
             $request->getInputSource()
                 ->replace((new Collection($input))->reduce(
-                    function ($requestInput, $value, $key) {
-                        Arr::set($requestInput, $key, $value);
-
-                        return $requestInput;
-                    },
+                    fn ($requestInput, $value, $key) => data_set($requestInput, $key, $value),
                     $this->getInputSource()->all()
                 ));
         });
@@ -418,6 +400,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Merge new input into the request's input, but only when that key is missing from the request.
      *
+     * @param  array  $input
      * @return $this
      */
     public function mergeIfMissing(array $input)
@@ -431,6 +414,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Replace the input values for the current request.
      *
+     * @param  array  $input
      * @return $this
      */
     public function replace(array $input)
@@ -445,23 +429,16 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      *
      * Instead, you may use the "input" method.
      *
+     * @param  string  $key
+     * @param  mixed  $default
+     * @return mixed
+     *
      * @deprecated use ->input() instead
      */
+    #[\Override]
     public function get(string $key, mixed $default = null): mixed
     {
-        if ($this !== $result = $this->attributes->get($key, $this)) {
-            return $result;
-        }
-
-        if ($this->query->has($key)) {
-            return $this->query->all()[$key];
-        }
-
-        if ($this->request->has($key)) {
-            return $this->request->all()[$key];
-        }
-
-        return $default;
+        return parent::get($key, $default);
     }
 
     /**
@@ -474,9 +451,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     public function json($key = null, $default = null)
     {
         if (! isset($this->json)) {
-            $content = $this->getContent();
-
-            $this->json = new InputBag((array) json_decode(trim($content) === '' ? '[]' : $content, true));
+            $this->json = new InputBag((array) json_decode($this->getContent() ?: '[]', true));
         }
 
         if (is_null($key)) {
@@ -503,6 +478,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Create a new request instance from the given Laravel request.
      *
+     * @param  \Illuminate\Http\Request  $from
      * @param  \Illuminate\Http\Request|null  $to
      * @return static
      */
@@ -544,6 +520,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Create an Illuminate request from a Symfony instance.
      *
+     * @param  \Symfony\Component\HttpFoundation\Request  $request
      * @return static
      */
     public static function createFromBase(SymfonyRequest $request)
@@ -558,8 +535,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
         $newRequest->content = $request->content;
 
         if ($newRequest->isJson()) {
-            $newRequest->request->replace($newRequest->json()->all());
-            $newRequest->setJson($newRequest->request);
+            $newRequest->request = $newRequest->json();
         }
 
         return $newRequest;
@@ -567,6 +543,8 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
 
     /**
      * {@inheritdoc}
+     *
+     * @return static
      */
     #[\Override]
     public function duplicate(?array $query = null, ?array $request = null, ?array $attributes = null, ?array $cookies = null, ?array $files = null, ?array $server = null): static
@@ -651,6 +629,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Set the locale for the request instance.
      *
+     * @param  string  $locale
      * @return void
      */
     public function setRequestLocale(string $locale)
@@ -661,6 +640,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Set the default locale for the request instance.
      *
+     * @param  string  $locale
      * @return void
      */
     public function setDefaultRequestLocale(string $locale)
@@ -684,7 +664,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      *
      * @param  string|null  $param
      * @param  mixed  $default
-     * @return ($param is null ? \Illuminate\Routing\Route|null : object|string|null)
+     * @return ($param is null ? \Illuminate\Routing\Route : object|string|null)
      */
     public function route($param = null, $default = null)
     {
@@ -736,7 +716,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      */
     public function getUserResolver()
     {
-        return $this->userResolver ?: function (): void {
+        return $this->userResolver ?: function () {
             //
         };
     }
@@ -744,6 +724,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Set the user resolver callback.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function setUserResolver(Closure $callback)
@@ -760,7 +741,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      */
     public function getRouteResolver()
     {
-        return $this->routeResolver ?: function (): void {
+        return $this->routeResolver ?: function () {
             //
         };
     }
@@ -768,6 +749,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
     /**
      * Set the route resolver callback.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function setRouteResolver(Closure $callback)
@@ -779,6 +761,8 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
 
     /**
      * Get all of the input and files for the request.
+     *
+     * @return array
      */
     public function toArray(): array
     {
@@ -789,6 +773,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      * Determine if the given offset exists.
      *
      * @param  string  $offset
+     * @return bool
      */
     public function offsetExists($offset): bool
     {
@@ -804,6 +789,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      * Get the value at the given offset.
      *
      * @param  string  $offset
+     * @return mixed
      */
     public function offsetGet($offset): mixed
     {
@@ -815,6 +801,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      *
      * @param  string  $offset
      * @param  mixed  $value
+     * @return void
      */
     public function offsetSet($offset, $value): void
     {
@@ -825,6 +812,7 @@ class Request extends SymfonyRequest implements Arrayable, ArrayAccess
      * Remove the value at the given offset.
      *
      * @param  string  $offset
+     * @return void
      */
     public function offsetUnset($offset): void
     {

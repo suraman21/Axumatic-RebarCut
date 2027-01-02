@@ -3,11 +3,10 @@
 namespace Illuminate\Foundation\Testing\Concerns;
 
 use Exception;
+use Illuminate\Contracts\Redis\Factory as Redis;
 use Illuminate\Foundation\Application;
 use Illuminate\Redis\RedisManager;
 use Illuminate\Support\Env;
-
-use function extension_loaded;
 
 trait InteractsWithRedis
 {
@@ -33,11 +32,11 @@ trait InteractsWithRedis
     public function setUpRedis()
     {
         if (! extension_loaded('redis')) {
-            $this->markTestSkipped('The redis extension is not installed. Please install the extension to enable '.self::class);
+            $this->markTestSkipped('The redis extension is not installed. Please install the extension to enable '.__CLASS__);
         }
 
         if (static::$connectionFailedOnceWithDefaultsSkip) {
-            $this->markTestSkipped('Trying default host/port failed, please set environment variable REDIS_HOST & REDIS_PORT to enable '.self::class);
+            $this->markTestSkipped('Trying default host/port failed, please set environment variable REDIS_HOST & REDIS_PORT to enable '.__CLASS__);
         }
 
         $app = $this->app ?? new Application;
@@ -53,7 +52,7 @@ trait InteractsWithRedis
                     ],
                     'clusters' => [
                         'default' => array_map(
-                            static fn (string $hostAndPort): array => [
+                            static fn ($hostAndPort) => [
                                 'host' => explode(':', $hostAndPort)[0],
                                 'port' => explode(':', $hostAndPort)[1],
                             ],
@@ -92,7 +91,7 @@ trait InteractsWithRedis
             if ($host === '127.0.0.1' && $port === 6379 && Env::get('REDIS_HOST') === null) {
                 static::$connectionFailedOnceWithDefaultsSkip = true;
 
-                $this->markTestSkipped('Trying default host/port failed, please set environment variable REDIS_HOST & REDIS_PORT to enable '.self::class);
+                $this->markTestSkipped('Trying default host/port failed, please set environment variable REDIS_HOST & REDIS_PORT to enable '.__CLASS__);
             }
         }
 

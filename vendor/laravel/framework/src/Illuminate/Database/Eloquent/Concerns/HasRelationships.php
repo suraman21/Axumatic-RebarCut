@@ -4,8 +4,6 @@ namespace Illuminate\Database\Eloquent\Concerns;
 
 use Closure;
 use Illuminate\Database\ClassMorphViolationException;
-use Illuminate\Database\Eloquent\Attributes\Initialize;
-use Illuminate\Database\Eloquent\Attributes\Touches;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
@@ -24,12 +22,6 @@ use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
-
-use function array_key_exists;
-use function call_user_func;
-use function in_array;
-use function is_null;
-use function is_string;
 
 trait HasRelationships
 {
@@ -52,14 +44,14 @@ trait HasRelationships
      *
      * @var \Closure|null
      */
-    protected $relationAutoloadCallback;
+    protected $relationAutoloadCallback = null;
 
     /**
      * The relationship autoloader callback context.
      *
      * @var mixed
      */
-    protected $relationAutoloadContext;
+    protected $relationAutoloadContext = null;
 
     /**
      * The many to many relationship methods.
@@ -76,19 +68,6 @@ trait HasRelationships
      * @var array
      */
     protected static $relationResolvers = [];
-
-    /**
-     * Initialize the HasRelationships trait.
-     *
-     * @return void
-     */
-    #[Initialize]
-    public function initializeHasRelationships()
-    {
-        if (empty($this->touches)) {
-            $this->touches = static::resolveClassAttribute(Touches::class, 'relations') ?? [];
-        }
-    }
 
     /**
      * Get the dynamic relation resolver if defined or inherited, or return null.
@@ -116,6 +95,7 @@ trait HasRelationships
      * Define a dynamic relation resolver.
      *
      * @param  string  $name
+     * @param  \Closure  $callback
      * @return void
      */
     public static function resolveRelationUsing($name, Closure $callback)
@@ -139,6 +119,7 @@ trait HasRelationships
     /**
      * Define an automatic relationship autoloader callback for this model and its relations.
      *
+     * @param  \Closure  $callback
      * @param  mixed  $context
      * @return $this
      */
@@ -185,7 +166,7 @@ trait HasRelationships
      */
     protected function invokeRelationAutoloadCallbackFor($key, $tuples)
     {
-        $tuples = array_merge([[$key, $this::class]], $tuples);
+        $tuples = array_merge([[$key, get_class($this)]], $tuples);
 
         call_user_func($this->relationAutoloadCallback, $tuples);
     }
@@ -367,14 +348,18 @@ trait HasRelationships
         // If no relation name was given, we will use this debug backtrace to extract
         // the calling method's name and use that as the relationship name as most
         // of the time this will be what we desire to use for the relationships.
-        $relation ??= $this->guessBelongsToRelation();
+        if (is_null($relation)) {
+            $relation = $this->guessBelongsToRelation();
+        }
 
         $instance = $this->newRelatedInstance($related);
 
         // If no foreign key was supplied, we can use a backtrace to guess the proper
         // foreign key name by using the name of the relationship function, which
         // when combined with an "_id" should conventionally match the columns.
-        $foreignKey ??= Str::snake($relation).'_'.$instance->getKeyName();
+        if (is_null($foreignKey)) {
+            $foreignKey = Str::snake($relation).'_'.$instance->getKeyName();
+        }
 
         // Once we have the foreign key names we'll just create a new Eloquent query
         // for the related models and return the relationship instance which will
@@ -493,22 +478,10 @@ trait HasRelationships
      *
      * @param  string  $class
      * @return string
-     *
-     * @throws \Illuminate\Database\ClassMorphViolationException
      */
     public static function getActualClassNameForMorph($class)
     {
-        $morphMap = Relation::morphMap() ?: [];
-
-        if (array_key_exists($class, $morphMap)) {
-            return $morphMap[$class];
-        }
-
-        if (Relation::requiresMorphMap()) {
-            throw new ClassMorphViolationException($class);
-        }
-
-        return $class;
+        return Arr::get(Relation::morphMap() ?: [], $class, $class);
     }
 
     /**
@@ -690,17 +663,15 @@ trait HasRelationships
      * Define a many-to-many relationship.
      *
      * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
-     * @template TPivotModel of \Illuminate\Database\Eloquent\Relations\Pivot = \Illuminate\Database\Eloquent\Relations\Pivot
-     * @template TPivotTable of string|null
      *
      * @param  class-string<TRelatedModel>  $related
-     * @param  class-string<TPivotModel>|TPivotTable  $table
+     * @param  string|class-string<\Illuminate\Database\Eloquent\Model>|null  $table
      * @param  string|null  $foreignPivotKey
      * @param  string|null  $relatedPivotKey
      * @param  string|null  $parentKey
      * @param  string|null  $relatedKey
      * @param  string|null  $relation
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsToMany<TRelatedModel, $this, TPivotModel>
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsToMany<TRelatedModel, $this, \Illuminate\Database\Eloquent\Relations\Pivot>
      */
     public function belongsToMany(
         $related,
@@ -714,7 +685,9 @@ trait HasRelationships
         // If no relationship name was passed, we will pull backtraces to get the
         // name of the calling function. We will use that function name as the
         // title of this relation since that is a great convention to apply.
-        $relation ??= $this->guessBelongsToManyRelation();
+        if (is_null($relation)) {
+            $relation = $this->guessBelongsToManyRelation();
+        }
 
         // First, we'll need to determine the foreign key and "other key" for the
         // relationship. Once we have determined the keys we'll make the query
@@ -728,7 +701,9 @@ trait HasRelationships
         // If no table name was provided, we can guess it by concatenating the two
         // models using underscores in alphabetical order. The two model names
         // are transformed to snake case from their default CamelCase also.
-        $table ??= $this->joiningTable($related, $instance);
+        if (is_null($table)) {
+            $table = $this->joiningTable($related, $instance);
+        }
 
         return $this->newBelongsToMany(
             $instance->newQuery(),
@@ -930,7 +905,7 @@ trait HasRelationships
      */
     protected function guessBelongsToManyRelation()
     {
-        $caller = Arr::first(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), function ($trace): bool {
+        $caller = Arr::first(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), function ($trace) {
             return ! in_array(
                 $trace['function'],
                 array_merge(static::$manyMethods, ['guessBelongsToManyRelation'])
@@ -995,7 +970,7 @@ trait HasRelationships
      */
     public function touchOwners()
     {
-        $this->withoutRecursion(function (): void {
+        $this->withoutRecursion(function () {
             foreach ($this->getTouchedRelations() as $relation) {
                 $this->$relation()->touch();
 
@@ -1027,8 +1002,6 @@ trait HasRelationships
      * Get the class name for polymorphic relations.
      *
      * @return string
-     *
-     * @throws \Illuminate\Database\ClassMorphViolationException
      */
     public function getMorphClass()
     {
@@ -1059,9 +1032,9 @@ trait HasRelationships
      */
     protected function newRelatedInstance($class)
     {
-        return tap(new $class, function ($instance): void {
+        return tap(new $class, function ($instance) {
             if (! $instance->getConnectionName()) {
-                $instance->setConnection($this->getConnectionName());
+                $instance->setConnection($this->connection);
             }
         });
     }
@@ -1143,6 +1116,7 @@ trait HasRelationships
     /**
      * Set the entire relations array on the model.
      *
+     * @param  array  $relations
      * @return $this
      */
     public function setRelations(array $relations)
@@ -1218,6 +1192,7 @@ trait HasRelationships
     /**
      * Set the relationships that are touched on save.
      *
+     * @param  array  $touches
      * @return $this
      */
     public function setTouchedRelations(array $touches)

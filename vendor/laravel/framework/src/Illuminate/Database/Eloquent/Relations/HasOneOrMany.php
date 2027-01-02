@@ -11,15 +11,10 @@ use Illuminate\Database\Eloquent\Relations\Concerns\SupportsInverseRelations;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
 
-use function array_key_exists;
-use function is_array;
-use function is_null;
-
 /**
  * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
  * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
- *
- * @template-covariant TResult
+ * @template TResult
  *
  * @extends \Illuminate\Database\Eloquent\Relations\Relation<TRelatedModel, TDeclaringModel, TResult>
  */
@@ -28,30 +23,44 @@ abstract class HasOneOrMany extends Relation
     use InteractsWithDictionary, SupportsInverseRelations;
 
     /**
+     * The foreign key of the parent model.
+     *
+     * @var string
+     */
+    protected $foreignKey;
+
+    /**
+     * The local key of the parent model.
+     *
+     * @var string
+     */
+    protected $localKey;
+
+    /**
      * Create a new has one or many relationship instance.
      *
      * @param  \Illuminate\Database\Eloquent\Builder<TRelatedModel>  $query
      * @param  TDeclaringModel  $parent
-     * @param  string  $foreignKey  The foreign key of the parent model.
-     * @param  string  $localKey  The local key of the parent model.
+     * @param  string  $foreignKey
+     * @param  string  $localKey
      */
-    public function __construct(
-        Builder $query,
-        Model $parent,
-        protected $foreignKey,
-        protected $localKey,
-    ) {
+    public function __construct(Builder $query, Model $parent, $foreignKey, $localKey)
+    {
+        $this->localKey = $localKey;
+        $this->foreignKey = $foreignKey;
+
         parent::__construct($query, $parent);
     }
 
     /**
      * Create and return an un-saved instance of the related model.
      *
+     * @param  array  $attributes
      * @return TRelatedModel
      */
     public function make(array $attributes = [])
     {
-        return tap($this->related->newInstance($attributes), function ($instance): void {
+        return tap($this->related->newInstance($attributes), function ($instance) {
             $this->setForeignAttributesForCreate($instance);
             $this->applyInverseRelationToModel($instance);
         });
@@ -166,6 +175,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Get the value of a relationship by one or many type.
      *
+     * @param  array  $dictionary
      * @param  string  $key
      * @param  string  $type
      * @return mixed
@@ -229,13 +239,14 @@ abstract class HasOneOrMany extends Relation
     /**
      * Get the first related model record matching the attributes or instantiate it.
      *
-     * @param  (\Closure(): array)|array  $values
+     * @param  array  $attributes
+     * @param  array  $values
      * @return TRelatedModel
      */
-    public function firstOrNew(array $attributes = [], Closure|array $values = [])
+    public function firstOrNew(array $attributes = [], array $values = [])
     {
         if (is_null($instance = $this->where($attributes)->first())) {
-            $instance = $this->related->newInstance(array_merge($attributes, value($values)));
+            $instance = $this->related->newInstance(array_merge($attributes, $values));
 
             $this->setForeignAttributesForCreate($instance);
         }
@@ -246,6 +257,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Get the first record matching the attributes. If the record is not found, create it.
      *
+     * @param  array  $attributes
      * @param  (\Closure(): array)|array  $values
      * @return TRelatedModel
      */
@@ -261,10 +273,9 @@ abstract class HasOneOrMany extends Relation
     /**
      * Attempt to create the record. If a unique constraint violation occurs, attempt to find the matching record.
      *
+     * @param  array  $attributes
      * @param  (\Closure(): array)|array  $values
      * @return TRelatedModel
-     *
-     * @throws \Illuminate\Database\UniqueConstraintViolationException
      */
     public function createOrFirst(array $attributes = [], Closure|array $values = [])
     {
@@ -276,64 +287,17 @@ abstract class HasOneOrMany extends Relation
     }
 
     /**
-     * Get the first record matching the attributes, including trashed records, and restore it. If the record is not found, create it.
-     *
-     * @param  (\Closure(): array)|array  $values
-     * @return TRelatedModel
-     */
-    public function restoreOrCreate(array $attributes = [], Closure|array $values = [])
-    {
-        $this->withTrashed();
-
-        return tap($this->firstOrCreate($attributes, $values), function ($instance): void {
-            $instance->restore();
-        });
-    }
-
-    /**
-     * Attempt to create the record. If a unique constraint violation occurs, find the matching record, including trashed records, and restore it.
-     *
-     * @param  (\Closure(): array)|array  $values
-     * @return TRelatedModel
-     *
-     * @throws \Illuminate\Database\UniqueConstraintViolationException
-     */
-    public function createOrRestore(array $attributes = [], Closure|array $values = [])
-    {
-        $this->withTrashed();
-
-        return tap($this->createOrFirst($attributes, $values), function ($instance): void {
-            $instance->restore();
-        });
-    }
-
-    /**
      * Create or update a related record matching the attributes, and fill it with values.
      *
-     * @param  (\Closure(): array)|array  $values
+     * @param  array  $attributes
+     * @param  array  $values
      * @return TRelatedModel
      */
-    public function updateOrCreate(array $attributes, Closure|array $values = [])
+    public function updateOrCreate(array $attributes, array $values = [])
     {
-        return tap($this->firstOrCreate($attributes, $values), function ($instance) use ($values): void {
+        return tap($this->firstOrCreate($attributes, $values), function ($instance) use ($values) {
             if (! $instance->wasRecentlyCreated) {
-                $instance->fill(value($values))->save();
-            }
-        });
-    }
-
-    /**
-     * Create a related record matching the attributes, or increment the existing record.
-     *
-     * @param  int|float  $default
-     * @param  int|float  $step
-     * @return TRelatedModel
-     */
-    public function incrementOrCreate(array $attributes, string $column = 'count', $default = 1, $step = 1, array $extra = [])
-    {
-        return tap($this->firstOrCreate($attributes, array_merge($extra, [$column => $default])), function ($instance) use ($column, $step, $extra): void {
-            if (! $instance->wasRecentlyCreated) {
-                $instance->increment($column, $step, $extra);
+                $instance->fill($values)->save();
             }
         });
     }
@@ -341,13 +305,14 @@ abstract class HasOneOrMany extends Relation
     /**
      * Insert new records or update the existing ones.
      *
+     * @param  array  $values
      * @param  array|string  $uniqueBy
      * @param  array|null  $update
      * @return int
      */
     public function upsert(array $values, $uniqueBy, $update = null)
     {
-        if ($values !== [] && ! is_array(array_first($values))) {
+        if (! empty($values) && ! is_array(array_first($values))) {
             $values = [$values];
         }
 
@@ -415,11 +380,12 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a new instance of the related model.
      *
+     * @param  array  $attributes
      * @return TRelatedModel
      */
     public function create(array $attributes = [])
     {
-        return tap($this->related->newInstance($attributes), function ($instance): void {
+        return tap($this->related->newInstance($attributes), function ($instance) {
             $this->setForeignAttributesForCreate($instance);
 
             $instance->save();
@@ -431,6 +397,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a new instance of the related model without raising any events to the parent model.
      *
+     * @param  array  $attributes
      * @return TRelatedModel
      */
     public function createQuietly(array $attributes = [])
@@ -441,12 +408,11 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a new instance of the related model. Allow mass-assignment.
      *
+     * @param  array  $attributes
      * @return TRelatedModel
      */
     public function forceCreate(array $attributes = [])
     {
-        $attributes = array_merge($this->getQuery()->pendingAttributes, $attributes);
-
         $attributes[$this->getForeignKeyName()] = $this->getParentKey();
 
         return $this->applyInverseRelationToModel($this->related->forceCreate($attributes));
@@ -455,6 +421,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a new instance of the related model with mass assignment without raising model events.
      *
+     * @param  array  $attributes
      * @return TRelatedModel
      */
     public function forceCreateQuietly(array $attributes = [])
@@ -465,6 +432,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a Collection of new instances of the related model.
      *
+     * @param  iterable  $records
      * @return \Illuminate\Database\Eloquent\Collection<int, TRelatedModel>
      */
     public function createMany(iterable $records)
@@ -481,6 +449,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a Collection of new instances of the related model without raising any events to the parent model.
      *
+     * @param  iterable  $records
      * @return \Illuminate\Database\Eloquent\Collection<int, TRelatedModel>
      */
     public function createManyQuietly(iterable $records)
@@ -491,6 +460,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a Collection of new instances of the related model, allowing mass-assignment.
      *
+     * @param  iterable  $records
      * @return \Illuminate\Database\Eloquent\Collection<int, TRelatedModel>
      */
     public function forceCreateMany(iterable $records)
@@ -507,6 +477,7 @@ abstract class HasOneOrMany extends Relation
     /**
      * Create a Collection of new instances of the related model, allowing mass-assignment and without raising any events to the parent model.
      *
+     * @param  iterable  $records
      * @return \Illuminate\Database\Eloquent\Collection<int, TRelatedModel>
      */
     public function forceCreateManyQuietly(iterable $records)

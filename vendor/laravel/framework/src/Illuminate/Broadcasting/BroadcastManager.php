@@ -3,16 +3,13 @@
 namespace Illuminate\Broadcasting;
 
 use Ably\AblyRest;
-use Ably\PubSub\Server as AblyServer;
 use Closure;
 use GuzzleHttp\Client as GuzzleClient;
-use Illuminate\Broadcasting\Broadcasters\Ably2Broadcaster;
 use Illuminate\Broadcasting\Broadcasters\AblyBroadcaster;
 use Illuminate\Broadcasting\Broadcasters\LogBroadcaster;
 use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
 use Illuminate\Broadcasting\Broadcasters\RedisBroadcaster;
-use Illuminate\Broadcasting\Mercure\CreatesMercureDrivers;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Broadcasting\Factory as FactoryContract;
 use Illuminate\Contracts\Broadcasting\ShouldBeUnique;
@@ -21,30 +18,23 @@ use Illuminate\Contracts\Broadcasting\ShouldRescue;
 use Illuminate\Contracts\Bus\Dispatcher as BusDispatcherContract;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Foundation\CachesRoutes;
-use Illuminate\Queue\Attributes\Connection as ConnectionAttribute;
-use Illuminate\Queue\Attributes\Queue as QueueAttribute;
-use Illuminate\Queue\Attributes\ReadsQueueAttributes;
-use Illuminate\Queue\Events\UniqueJobSkipped;
-use Illuminate\Support\Queue\Concerns\ResolvesQueueRoutes;
-use Illuminate\Support\RebindsCallbacksToSelf;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Pusher\Pusher;
-use ReflectionException;
 use RuntimeException;
 use Throwable;
-
-use function function_exists;
-use function Illuminate\Support\enum_value;
-use function is_null;
-use function is_object;
 
 /**
  * @mixin \Illuminate\Contracts\Broadcasting\Broadcaster
  */
 class BroadcastManager implements FactoryContract
 {
-    use CreatesMercureDrivers, ReadsQueueAttributes, RebindsCallbacksToSelf, ResolvesQueueRoutes;
+    /**
+     * The application instance.
+     *
+     * @var \Illuminate\Contracts\Container\Container
+     */
+    protected $app;
 
     /**
      * The array of resolved broadcast drivers.
@@ -63,15 +53,17 @@ class BroadcastManager implements FactoryContract
     /**
      * Create a new manager instance.
      *
-     * @param  \Illuminate\Contracts\Container\Container  $app  The application instance.
+     * @param  \Illuminate\Contracts\Container\Container  $app
      */
-    public function __construct(protected $app)
+    public function __construct($app)
     {
+        $this->app = $app;
     }
 
     /**
      * Register the routes for handling broadcast channel authentication and sockets.
      *
+     * @param  array|null  $attributes
      * @return void
      */
     public function routes(?array $attributes = null)
@@ -82,17 +74,18 @@ class BroadcastManager implements FactoryContract
 
         $attributes = $attributes ?: ['middleware' => ['web']];
 
-        $this->app['router']->group($attributes, function ($router): void {
+        $this->app['router']->group($attributes, function ($router) {
             $router->match(
                 ['get', 'post'], '/broadcasting/auth',
                 '\\'.BroadcastController::class.'@authenticate'
-            )->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class]);
+            )->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
         });
     }
 
     /**
      * Register the routes for handling broadcast user authentication.
      *
+     * @param  array|null  $attributes
      * @return void
      */
     public function userRoutes(?array $attributes = null)
@@ -103,20 +96,21 @@ class BroadcastManager implements FactoryContract
 
         $attributes = $attributes ?: ['middleware' => ['web']];
 
-        $this->app['router']->group($attributes, function ($router): void {
+        $this->app['router']->group($attributes, function ($router) {
             $router->match(
                 ['get', 'post'], '/broadcasting/user-auth',
                 '\\'.BroadcastController::class.'@authenticateUser'
-            )->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class]);
+            )->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
         });
     }
 
     /**
      * Register the routes for handling broadcast authentication and sockets.
      *
-     * @return void
+     * Alias of "routes" method.
      *
-     * @deprecated Use the `routes()` method instead.
+     * @param  array|null  $attributes
+     * @return void
      */
     public function channelRoutes(?array $attributes = null)
     {
@@ -186,8 +180,7 @@ class BroadcastManager implements FactoryContract
         if ($event instanceof ShouldBroadcastNow ||
             (is_object($event) &&
              method_exists($event, 'shouldBroadcastNow') &&
-             $event->shouldBroadcastNow()) ||
-            $this->broadcastsToSynchronousMercureConnections($event)) {
+             $event->shouldBroadcastNow())) {
             $dispatch = fn () => $this->app->make(BusDispatcherContract::class)
                 ->dispatchNow(new BroadcastEvent(clone $event));
 
@@ -203,29 +196,18 @@ class BroadcastManager implements FactoryContract
             default => null,
         };
 
-        $queue ??= $this->getAttributeValue($event, QueueAttribute::class, 'queue')
-            ?? $this->resolveQueueFromQueueRoute($event)
-            ?? null;
-
         $broadcastEvent = new BroadcastEvent(clone $event);
 
         if ($event instanceof ShouldBeUnique) {
             $broadcastEvent = new UniqueBroadcastEvent(clone $event);
 
             if ($this->mustBeUniqueAndCannotAcquireLock($broadcastEvent)) {
-                $this->app->make('events')->dispatch(new UniqueJobSkipped($broadcastEvent));
-
                 return;
             }
         }
 
         $push = fn () => $this->app->make('queue')
-            ->connection(
-                $event->connection
-                    ?? $this->getAttributeValue($event, ConnectionAttribute::class, 'connection')
-                    ?? $this->resolveConnectionFromQueueRoute($event)
-                    ?? null
-            )
+            ->connection($event->connection ?? null)
             ->pushOn($queue, $broadcastEvent);
 
         $event instanceof ShouldRescue
@@ -249,25 +231,25 @@ class BroadcastManager implements FactoryContract
     }
 
     /**
-     * Get a broadcaster instance by name.
+     * Get a driver instance.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $driver
      * @return mixed
      */
-    public function connection($name = null)
+    public function connection($driver = null)
     {
-        return $this->driver($name);
+        return $this->driver($driver);
     }
 
     /**
      * Get a driver instance.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return mixed
      */
     public function driver($name = null)
     {
-        $name = enum_value($name) ?: $this->getDefaultDriver();
+        $name = $name ?: $this->getDefaultDriver();
 
         return $this->drivers[$name] = $this->get($name);
     }
@@ -290,7 +272,6 @@ class BroadcastManager implements FactoryContract
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      *
      * @throws \InvalidArgumentException
-     * @throws \RuntimeException
      */
     protected function resolve($name)
     {
@@ -320,6 +301,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Call a custom driver creator.
      *
+     * @param  array  $config
      * @return mixed
      */
     protected function callCustomCreator(array $config)
@@ -330,6 +312,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createReverbDriver(array $config)
@@ -340,6 +323,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createPusherDriver(array $config)
@@ -350,6 +334,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Get a Pusher instance for the given configuration.
      *
+     * @param  array  $config
      * @return \Pusher\Pusher
      */
     public function pusher(array $config)
@@ -383,34 +368,29 @@ class BroadcastManager implements FactoryContract
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createAblyDriver(array $config)
     {
-        $ably = $this->ably($config);
-
-        return match (true) {
-            $ably instanceof AblyRest => new AblyBroadcaster($ably),
-            default => new Ably2Broadcaster($ably),
-        };
+        return new AblyBroadcaster($this->ably($config));
     }
 
     /**
      * Get an Ably instance for the given configuration.
      *
-     * @return \Ably\PubSub\PubSubHttpClient|\Ably\AblyRest
+     * @param  array  $config
+     * @return \Ably\AblyRest
      */
     public function ably(array $config)
     {
-        return match (true) {
-            class_exists(AblyServer::class) => AblyServer::createHttpClient($config),
-            default => new AblyRest($config),
-        };
+        return new AblyRest($config);
     }
 
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createRedisDriver(array $config)
@@ -424,6 +404,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createLogDriver(array $config)
@@ -436,6 +417,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Create an instance of the driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Broadcasting\Broadcaster
      */
     protected function createNullDriver(array $config)
@@ -447,7 +429,7 @@ class BroadcastManager implements FactoryContract
      * Get the connection configuration.
      *
      * @param  string  $name
-     * @return array|null
+     * @return array
      */
     protected function getConfig($name)
     {
@@ -465,29 +447,29 @@ class BroadcastManager implements FactoryContract
      */
     public function getDefaultDriver()
     {
-        return $this->app['config']['broadcasting.default'] ?? 'null';
+        return $this->app['config']['broadcasting.default'];
     }
 
     /**
      * Set the default driver name.
      *
-     * @param  \UnitEnum|string  $name
+     * @param  string  $name
      * @return void
      */
     public function setDefaultDriver($name)
     {
-        $this->app['config']['broadcasting.default'] = enum_value($name);
+        $this->app['config']['broadcasting.default'] = $name;
     }
 
     /**
      * Disconnect the given driver / connection and remove it from local cache.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return void
      */
     public function purge($name = null)
     {
-        $name = enum_value($name) ?? $this->getDefaultDriver();
+        $name ??= $this->getDefaultDriver();
 
         unset($this->drivers[$name]);
     }
@@ -496,19 +478,11 @@ class BroadcastManager implements FactoryContract
      * Register a custom driver creator Closure.
      *
      * @param  string  $driver
-     *
-     * @param-closure-this  $this  $callback
-     *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function extend($driver, Closure $callback)
     {
-        try {
-            $callback = $this->bindCallbackToSelf($callback) ?? throw new RuntimeException('Unable to bind custom driver callback');
-        } catch (ReflectionException $e) {
-            throw new RuntimeException('Unable to bind custom driver callback', previous: $e);
-        }
-
         $this->customCreators[$driver] = $callback;
 
         return $this;
@@ -517,6 +491,7 @@ class BroadcastManager implements FactoryContract
     /**
      * Execute the given callback using "rescue" if possible.
      *
+     * @param  \Closure  $callback
      * @return mixed
      */
     protected function rescue(Closure $callback)

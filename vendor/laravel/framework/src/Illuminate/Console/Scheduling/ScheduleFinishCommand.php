@@ -6,7 +6,6 @@ use Illuminate\Console\Command;
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Env;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'schedule:finish')]
@@ -36,34 +35,17 @@ class ScheduleFinishCommand extends Command
     /**
      * Execute the console command.
      *
+     * @param  \Illuminate\Console\Scheduling\Schedule  $schedule
      * @return void
      */
     public function handle(Schedule $schedule)
     {
         (new Collection($schedule->events()))
-            ->filter(fn ($value): bool => $value->mutexName() == $this->argument('id'))
-            ->each(function ($event): void {
+            ->filter(fn ($value) => $value->mutexName() == $this->argument('id'))
+            ->each(function ($event) {
                 $event->finish($this->laravel, $this->argument('code'));
 
-                $this->laravel->make(Dispatcher::class)->dispatch(
-                    new ScheduledBackgroundTaskFinished($event, $this->runtime())
-                );
+                $this->laravel->make(Dispatcher::class)->dispatch(new ScheduledBackgroundTaskFinished($event));
             });
-    }
-
-    /**
-     * Get the runtime of the background task in seconds.
-     *
-     * @return float|null
-     */
-    protected function runtime()
-    {
-        $startedAt = Env::get('__LARAVEL_SCHEDULE_STARTED_AT');
-
-        if (is_null($startedAt)) {
-            return null;
-        }
-
-        return round(microtime(true) - $startedAt, 2);
     }
 }

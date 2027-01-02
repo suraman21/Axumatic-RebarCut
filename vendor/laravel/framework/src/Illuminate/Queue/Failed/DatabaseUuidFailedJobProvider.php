@@ -6,8 +6,6 @@ use DateTimeInterface;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Support\Facades\Date;
 
-use function is_null;
-
 class DatabaseUuidFailedJobProvider implements CountableFailedJobProvider, FailedJobProviderInterface, PrunableFailedJobProvider
 {
     /**
@@ -18,17 +16,31 @@ class DatabaseUuidFailedJobProvider implements CountableFailedJobProvider, Faile
     protected $resolver;
 
     /**
+     * The database connection name.
+     *
+     * @var string
+     */
+    protected $database;
+
+    /**
+     * The database table.
+     *
+     * @var string
+     */
+    protected $table;
+
+    /**
      * Create a new database failed job provider.
      *
-     * @param  string  $database  The database connection name.
-     * @param  string  $table  The database table.
+     * @param  \Illuminate\Database\ConnectionResolverInterface  $resolver
+     * @param  string  $database
+     * @param  string  $table
      */
-    public function __construct(
-        ConnectionResolverInterface $resolver,
-        protected $database,
-        protected $table,
-    ) {
+    public function __construct(ConnectionResolverInterface $resolver, $database, $table)
+    {
+        $this->table = $table;
         $this->resolver = $resolver;
+        $this->database = $database;
     }
 
     /**
@@ -58,7 +70,7 @@ class DatabaseUuidFailedJobProvider implements CountableFailedJobProvider, Faile
      * Get the IDs of all of the failed jobs.
      *
      * @param  string|null  $queue
-     * @return list<string|int>
+     * @return array
      */
     public function ids($queue = null)
     {
@@ -72,7 +84,7 @@ class DatabaseUuidFailedJobProvider implements CountableFailedJobProvider, Faile
     /**
      * Get a list of all of the failed jobs.
      *
-     * @return list<object>
+     * @return array
      */
     public function all()
     {
@@ -112,24 +124,22 @@ class DatabaseUuidFailedJobProvider implements CountableFailedJobProvider, Faile
     }
 
     /**
-     * Flush the failed jobs from storage.
+     * Flush all of the failed jobs from storage.
      *
      * @param  int|null  $hours
-     * @param  string|null  $queue
      * @return void
      */
-    public function flush($hours = null, $queue = null)
+    public function flush($hours = null)
     {
-        $this->getTable()->when($hours, function ($query, $hours): void {
+        $this->getTable()->when($hours, function ($query, $hours) {
             $query->where('failed_at', '<=', Date::now()->subHours($hours));
-        })->when(! is_null($queue), function ($query) use ($queue): void {
-            $query->where('queue', $queue);
         })->delete();
     }
 
     /**
      * Prune all of the entries older than the given date.
      *
+     * @param  \DateTimeInterface  $before
      * @return int
      */
     public function prune(DateTimeInterface $before)

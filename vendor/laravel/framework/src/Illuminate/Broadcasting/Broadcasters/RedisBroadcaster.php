@@ -13,9 +13,6 @@ use Predis\Connection\ConnectionException;
 use RedisException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-use function is_bool;
-use function sprintf;
-
 class RedisBroadcaster extends Broadcaster
 {
     use UsePusherChannelConventions;
@@ -32,7 +29,7 @@ class RedisBroadcaster extends Broadcaster
      *
      * @var string|null
      */
-    protected $connection;
+    protected $connection = null;
 
     /**
      * The Redis key prefix.
@@ -44,6 +41,7 @@ class RedisBroadcaster extends Broadcaster
     /**
      * Create a new broadcaster instance.
      *
+     * @param  \Illuminate\Contracts\Redis\Factory  $redis
      * @param  string|null  $connection
      * @param  string  $prefix
      */
@@ -109,14 +107,16 @@ class RedisBroadcaster extends Broadcaster
     /**
      * Broadcast the given event.
      *
+     * @param  array  $channels
      * @param  string  $event
+     * @param  array  $payload
      * @return void
      *
      * @throws \Illuminate\Broadcasting\BroadcastException
      */
     public function broadcast(array $channels, $event, array $payload = [])
     {
-        if ($channels === []) {
+        if (empty($channels)) {
             return;
         }
 
@@ -180,11 +180,12 @@ LUA;
     /**
      * Format the channel array into an array of strings.
      *
+     * @param  array  $channels
      * @return array
      */
     protected function formatChannels(array $channels)
     {
-        return array_map(function ($channel): string {
+        return array_map(function ($channel) {
             return $this->prefix.$channel;
         }, parent::formatChannels($channels));
     }

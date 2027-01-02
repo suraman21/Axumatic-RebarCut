@@ -12,8 +12,6 @@ use Illuminate\Filesystem\Filesystem;
 use RuntimeException;
 use Throwable;
 
-use function is_null;
-
 class SqlServerConnection extends Connection
 {
     /**
@@ -27,11 +25,9 @@ class SqlServerConnection extends Connection
     /**
      * Execute a Closure within a transaction.
      *
-     * @template TReturn
-     *
-     * @param  (\Closure(static): TReturn)  $callback
+     * @param  \Closure  $callback
      * @param  int  $attempts
-     * @return TReturn
+     * @return mixed
      *
      * @throws \Throwable
      */
@@ -81,28 +77,13 @@ class SqlServerConnection extends Connection
 
     /**
      * Determine if the given database exception was caused by a unique constraint violation.
-     */
-    protected function isUniqueConstraintError(Exception $exception): bool
-    {
-        return (bool) preg_match('#Cannot insert duplicate key(?: row)? in object#i', $exception->getMessage());
-    }
-
-    /**
-     * Extract the index that caused a unique constraint violation.
      *
-     * @return array{index: string|null, columns: list<string>}
+     * @param  \Exception  $exception
+     * @return bool
      */
-    protected function parseUniqueConstraintViolation(Exception $exception): array
+    protected function isUniqueConstraintError(Exception $exception)
     {
-        $index = null;
-
-        if (preg_match('#with unique index \'([^\']+)\'#i', $message = $exception->getMessage(), $matches)) {
-            $index = $matches[1];
-        } elseif (preg_match('#Violation of [A-Z ]+ constraint \'([^\']+)\'#i', $message, $matches)) {
-            $index = $matches[1];
-        }
-
-        return ['columns' => [], 'index' => $index];
+        return (bool) preg_match('#Cannot insert duplicate key row in object#i', $exception->getMessage());
     }
 
     /**
@@ -141,6 +122,9 @@ class SqlServerConnection extends Connection
 
     /**
      * Get the schema state for the connection.
+     *
+     * @param  \Illuminate\Filesystem\Filesystem|null  $files
+     * @param  callable|null  $processFactory
      *
      * @throws \RuntimeException
      */

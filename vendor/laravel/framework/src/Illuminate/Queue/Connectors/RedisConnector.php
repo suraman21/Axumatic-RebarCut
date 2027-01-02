@@ -15,20 +15,28 @@ class RedisConnector implements ConnectorInterface
     protected $redis;
 
     /**
+     * The connection name.
+     *
+     * @var string
+     */
+    protected $connection;
+
+    /**
      * Create a new Redis queue connector instance.
      *
-     * @param  string|null  $connection  The connection name.
+     * @param  \Illuminate\Contracts\Redis\Factory  $redis
+     * @param  string|null  $connection
      */
-    public function __construct(
-        Redis $redis,
-        protected $connection = null,
-    ) {
+    public function __construct(Redis $redis, $connection = null)
+    {
         $this->redis = $redis;
+        $this->connection = $connection;
     }
 
     /**
      * Establish a queue connection.
      *
+     * @param  array  $config
      * @return \Illuminate\Contracts\Queue\Queue
      */
     public function connect(array $config)

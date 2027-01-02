@@ -54,6 +54,7 @@ class ViewErrorBag implements Countable, Stringable
      * Add a new MessageBag instance to the bags.
      *
      * @param  string  $key
+     * @param  \Illuminate\Contracts\Support\MessageBag  $bag
      * @return $this
      */
     public function put($key, MessageBagContract $bag)
@@ -75,6 +76,8 @@ class ViewErrorBag implements Countable, Stringable
 
     /**
      * Get the number of messages in the default bag.
+     *
+     * @return int
      */
     public function count(): int
     {

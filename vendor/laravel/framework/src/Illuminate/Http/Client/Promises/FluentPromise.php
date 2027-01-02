@@ -14,6 +14,8 @@ class FluentPromise implements PromiseInterface
 
     /**
      * Create a new fluent promise instance.
+     *
+     * @param  \GuzzleHttp\Promise\PromiseInterface  $guzzlePromise
      */
     public function __construct(protected PromiseInterface $guzzlePromise)
     {
@@ -32,7 +34,7 @@ class FluentPromise implements PromiseInterface
     }
 
     #[\Override]
-    public function resolve($value = null): void
+    public function resolve($value): void
     {
         $this->guzzlePromise->resolve($value);
     }
@@ -63,6 +65,8 @@ class FluentPromise implements PromiseInterface
 
     /**
      * Get the underlying Guzzle promise.
+     *
+     * @return \GuzzleHttp\Promise\PromiseInterface
      */
     public function getGuzzlePromise(): PromiseInterface
     {

@@ -2,8 +2,6 @@
 
 namespace Illuminate\Support;
 
-use function strlen;
-
 /**
  * ProcessUtils is a bunch of utility methods.
  *

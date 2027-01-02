@@ -8,9 +8,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Fluent;
 use Illuminate\Support\Str;
 
-use function in_array;
-use function is_null;
-
 class BlueprintState
 {
     /**
@@ -32,31 +29,34 @@ class BlueprintState
      *
      * @var \Illuminate\Database\Schema\ColumnDefinition[]
      */
-    private array $columns;
+    private $columns;
 
     /**
      * The primary key.
      *
-     * @var \Illuminate\Database\Schema\IndexDefinition|\Illuminate\Support\Fluent|null
+     * @var \Illuminate\Database\Schema\IndexDefinition|null
      */
     private $primaryKey;
 
     /**
      * The indexes.
      *
-     * @var array<int, \Illuminate\Database\Schema\IndexDefinition|\Illuminate\Support\Fluent>
+     * @var \Illuminate\Database\Schema\IndexDefinition[]
      */
-    private array $indexes;
+    private $indexes;
 
     /**
      * The foreign keys.
      *
      * @var \Illuminate\Database\Schema\ForeignKeyDefinition[]
      */
-    private array $foreignKeys;
+    private $foreignKeys;
 
     /**
      * Create a new blueprint state instance.
+     *
+     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
+     * @param  \Illuminate\Database\Connection  $connection
      */
     public function __construct(Blueprint $blueprint, Connection $connection)
     {
@@ -66,7 +66,7 @@ class BlueprintState
         $schema = $connection->getSchemaBuilder();
         $table = $blueprint->getTable();
 
-        $this->columns = (new Collection($schema->getColumns($table)))->map(fn ($column): ColumnDefinition => new ColumnDefinition([
+        $this->columns = (new Collection($schema->getColumns($table)))->map(fn ($column) => new ColumnDefinition([
             'name' => $column['name'],
             'type' => $column['type_name'],
             'full_type_definition' => $column['type'],
@@ -83,7 +83,7 @@ class BlueprintState
                 : null,
         ]))->all();
 
-        [$primary, $indexes] = (new Collection($schema->getIndexes($table)))->map(fn ($index): IndexDefinition => new IndexDefinition([
+        [$primary, $indexes] = (new Collection($schema->getIndexes($table)))->map(fn ($index) => new IndexDefinition([
             'name' => match (true) {
                 $index['primary'] => 'primary',
                 $index['unique'] => 'unique',
@@ -91,14 +91,14 @@ class BlueprintState
             },
             'index' => $index['name'],
             'columns' => $index['columns'],
-        ]))->partition(fn ($index): bool => $index->name === 'primary');
+        ]))->partition(fn ($index) => $index->name === 'primary');
 
         $this->indexes = $indexes->all();
         $this->primaryKey = $primary->first();
 
-        $this->foreignKeys = (new Collection($schema->getForeignKeys($table)))->map(fn ($foreignKey): ForeignKeyDefinition => new ForeignKeyDefinition([
+        $this->foreignKeys = (new Collection($schema->getForeignKeys($table)))->map(fn ($foreignKey) => new ForeignKeyDefinition([
             'columns' => $foreignKey['columns'],
-            'on' => new Expression($connection->getSchemaGrammar()->wrap($foreignKey['foreign_table'])),
+            'on' => new Expression($foreignKey['foreign_table']),
             'references' => $foreignKey['foreign_columns'],
             'onUpdate' => $foreignKey['on_update'],
             'onDelete' => $foreignKey['on_delete'],
@@ -108,7 +108,7 @@ class BlueprintState
     /**
      * Get the primary key.
      *
-     * @return \Illuminate\Database\Schema\IndexDefinition|\Illuminate\Support\Fluent|null
+     * @return \Illuminate\Database\Schema\IndexDefinition|null
      */
     public function getPrimaryKey()
     {
@@ -128,7 +128,7 @@ class BlueprintState
     /**
      * Get the indexes.
      *
-     * @return array<int, \Illuminate\Database\Schema\IndexDefinition|\Illuminate\Support\Fluent>
+     * @return \Illuminate\Database\Schema\IndexDefinition[]
      */
     public function getIndexes()
     {
@@ -145,9 +145,10 @@ class BlueprintState
         return $this->foreignKeys;
     }
 
-    /**
+    /*
      * Update the blueprint's state.
      *
+     * @param  \Illuminate\Support\Fluent  $command
      * @return void
      */
     public function update(Fluent $command)
@@ -195,7 +196,7 @@ class BlueprintState
 
             case 'dropColumn':
                 $this->columns = array_values(
-                    array_filter($this->columns, fn ($column): bool => ! in_array($column->name, $command->columns))
+                    array_filter($this->columns, fn ($column) => ! in_array($column->name, $command->columns))
                 );
 
                 break;
@@ -230,14 +231,14 @@ class BlueprintState
             case 'dropIndex':
             case 'dropUnique':
                 $this->indexes = array_values(
-                    array_filter($this->indexes, fn ($index): bool => $index->index !== $command->index)
+                    array_filter($this->indexes, fn ($index) => $index->index !== $command->index)
                 );
 
                 break;
 
             case 'dropForeign':
                 $this->foreignKeys = array_values(
-                    array_filter($this->foreignKeys, fn ($fk): bool => $fk->columns !== $command->columns)
+                    array_filter($this->foreignKeys, fn ($fk) => $fk->columns !== $command->columns)
                 );
 
                 break;

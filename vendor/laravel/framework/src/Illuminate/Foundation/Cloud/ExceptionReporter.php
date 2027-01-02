@@ -38,19 +38,6 @@ use Symfony\Component\HttpFoundation\HeaderBag;
 use Throwable;
 use WeakMap;
 
-use function defined;
-use function gettype;
-use function in_array;
-use function is_array;
-use function is_bool;
-use function is_int;
-use function is_null;
-use function is_object;
-use function is_scalar;
-use function is_string;
-use function sprintf;
-use function strlen;
-
 class ExceptionReporter
 {
     /**
@@ -69,6 +56,15 @@ class ExceptionReporter
      * @var \WeakMap<\Throwable, string>
      */
     protected WeakMap $exceptionIds;
+
+    /**
+     * The exceptions that have been emitted.
+     *
+     * Wrapped handlers may register the reporter more than once on the same underlying handler.
+     *
+     * @var \WeakMap<\Throwable, true>
+     */
+    protected WeakMap $emittedExceptions;
 
     /**
      * The time the Octane request was received.
@@ -165,6 +161,7 @@ class ExceptionReporter
         protected array $config,
     ) {
         $this->exceptionIds = new WeakMap;
+        $this->emittedExceptions = new WeakMap;
 
         $this->reservedMemory = str_repeat('x', 32768);
     }
@@ -187,11 +184,17 @@ class ExceptionReporter
 
             $e = $this->unwrapViewException($e);
 
+            if (isset($this->emittedExceptions[$e])) {
+                return ! $this->config['stop'];
+            }
+
             $emitted = $this->events->emit($this->payload($e));
 
             if ($emitted === false) {
                 return null;
             }
+
+            $this->emittedExceptions[$e] = true;
 
             return ! $this->config['stop'];
         } catch (Throwable) {
@@ -424,7 +427,7 @@ class ExceptionReporter
     protected function redactCookieHeaderValue(string $value): string
     {
         try {
-            return implode('; ', array_map(function (string $cookie): string {
+            return implode('; ', array_map(function ($cookie) {
                 if (! str_contains($cookie, '=')) {
                     throw new RuntimeException('Invalid cookie format.');
                 }

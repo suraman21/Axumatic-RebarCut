@@ -18,7 +18,7 @@ interface ConnectionInterface
     /**
      * Get a new raw query expression.
      *
-     * @param  literal-string|int|float  $value
+     * @param  mixed  $value
      * @return \Illuminate\Contracts\Database\Query\Expression
      */
     public function raw($value);
@@ -53,7 +53,7 @@ interface ConnectionInterface
      * @param  bool  $useReadPdo
      * @return array
      */
-    public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []);
+    public function select($query, $bindings = [], $useReadPdo = true);
 
     /**
      * Run a select statement against the database and returns a generator.
@@ -63,7 +63,7 @@ interface ConnectionInterface
      * @param  bool  $useReadPdo
      * @return \Generator
      */
-    public function cursor($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []);
+    public function cursor($query, $bindings = [], $useReadPdo = true);
 
     /**
      * Run an insert statement against the database.
@@ -113,7 +113,7 @@ interface ConnectionInterface
     /**
      * Run a raw, unprepared query against the PDO connection.
      *
-     * @param  literal-string  $query
+     * @param  string  $query
      * @return bool
      */
     public function unprepared($query);
@@ -121,6 +121,7 @@ interface ConnectionInterface
     /**
      * Prepare the query bindings for execution.
      *
+     * @param  array  $bindings
      * @return array
      */
     public function prepareBindings(array $bindings);
@@ -128,11 +129,9 @@ interface ConnectionInterface
     /**
      * Execute a Closure within a transaction.
      *
-     * @template TReturn
-     *
-     * @param  (\Closure(static): TReturn)  $callback
+     * @param  \Closure  $callback
      * @param  int  $attempts
-     * @return TReturn
+     * @return mixed
      *
      * @throws \Throwable
      */
@@ -169,6 +168,7 @@ interface ConnectionInterface
     /**
      * Execute the given callback in "dry run" mode.
      *
+     * @param  \Closure  $callback
      * @return array
      */
     public function pretend(Closure $callback);

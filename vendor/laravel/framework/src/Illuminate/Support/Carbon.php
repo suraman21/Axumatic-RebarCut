@@ -9,8 +9,6 @@ use Illuminate\Support\Traits\Dumpable;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Uid\Ulid;
 
-use function is_string;
-
 class Carbon extends BaseCarbon
 {
     use Conditionable, Dumpable;
@@ -47,15 +45,12 @@ class Carbon extends BaseCarbon
         int $hours = 0,
         int $minutes = 0,
         int $seconds = 0,
-        int $microseconds = 0,
-        ?bool $overflow = null
+        int $microseconds = 0
     ): static {
-        return $this->add('years', $years, $overflow)
-            ->add('months', $months, $overflow)
-            ->add("
-                $weeks weeks $days days
-                $hours hours $minutes minutes $seconds seconds $microseconds microseconds
-            ");
+        return $this->add("
+            $years years $months months $weeks weeks $days days
+            $hours hours $minutes minutes $seconds seconds $microseconds microseconds
+        ");
     }
 
     /**
@@ -69,14 +64,11 @@ class Carbon extends BaseCarbon
         int $hours = 0,
         int $minutes = 0,
         int $seconds = 0,
-        int $microseconds = 0,
-        ?bool $overflow = null
+        int $microseconds = 0
     ): static {
-        return $this->sub('years', $years, $overflow)
-            ->sub('months', $months, $overflow)
-            ->sub("
-                $weeks weeks $days days
-                $hours hours $minutes minutes $seconds seconds $microseconds microseconds
-            ");
+        return $this->sub("
+            $years years $months months $weeks weeks $days days
+            $hours hours $minutes minutes $seconds seconds $microseconds microseconds
+        ");
     }
 }

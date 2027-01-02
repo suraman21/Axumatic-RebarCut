@@ -9,27 +9,23 @@ use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-use function sprintf;
-
 /**
  * @author Matthew Hall (matthall28@gmail.com)
  * @author Taylor Otwell (taylor@laravel.com)
- *
- * @template TClient of \Ably\AblyRest
  */
 class AblyBroadcaster extends Broadcaster
 {
     /**
      * The AblyRest SDK instance.
      *
-     * @var TClient
+     * @var \Ably\AblyRest
      */
     protected $ably;
 
     /**
      * Create a new broadcaster instance.
      *
-     * @param  TClient  $ably
+     * @param  \Ably\AblyRest  $ably
      */
     public function __construct(AblyRest $ably)
     {
@@ -119,7 +115,9 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Broadcast the given event.
      *
+     * @param  array  $channels
      * @param  string  $event
+     * @param  array  $payload
      * @return void
      *
      * @throws \Illuminate\Broadcasting\BroadcastException
@@ -143,11 +141,12 @@ class AblyBroadcaster extends Broadcaster
      * Build an Ably message object for broadcasting.
      *
      * @param  string  $event
+     * @param  array  $payload
      * @return \Ably\Models\Message
      */
     protected function buildAblyMessage($event, array $payload = [])
     {
-        return tap(new AblyMessage, function ($message) use ($event, $payload): void {
+        return tap(new AblyMessage, function ($message) use ($event, $payload) {
             $message->name = $event;
             $message->data = $payload;
             $message->connectionKey = data_get($payload, 'socket');
@@ -185,6 +184,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Format the channel array into an array of strings.
      *
+     * @param  array  $channels
      * @return array
      */
     protected function formatChannels(array $channels)
@@ -225,7 +225,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Get the underlying Ably SDK instance.
      *
-     * @return TClient
+     * @return \Ably\AblyRest
      */
     public function getAbly()
     {
@@ -235,7 +235,7 @@ class AblyBroadcaster extends Broadcaster
     /**
      * Set the underlying Ably SDK instance.
      *
-     * @param  TClient  $ably
+     * @param  \Ably\AblyRest  $ably
      * @return void
      */
     public function setAbly($ably)

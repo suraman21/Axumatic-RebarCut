@@ -11,7 +11,7 @@ trait TestCaches
      *
      * @var string|null
      */
-    protected static $originalCachePrefix;
+    protected static $originalCachePrefix = null;
 
     /**
      * Boot test cache for parallel testing.
@@ -20,7 +20,7 @@ trait TestCaches
      */
     protected function bootTestCache()
     {
-        ParallelTesting::setUpTestCase(function (): void {
+        ParallelTesting::setUpTestCase(function () {
             if (ParallelTesting::option('without_cache')) {
                 return;
             }

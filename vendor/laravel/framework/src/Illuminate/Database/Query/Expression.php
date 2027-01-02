@@ -6,7 +6,7 @@ use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
 use Illuminate\Database\Grammar;
 
 /**
- * @template TValue of literal-string|int|float
+ * @template TValue of string|int|float
  */
 class Expression implements ExpressionContract
 {
@@ -23,6 +23,7 @@ class Expression implements ExpressionContract
     /**
      * Get the value of the expression.
      *
+     * @param  \Illuminate\Database\Grammar  $grammar
      * @return TValue
      */
     public function getValue(Grammar $grammar)

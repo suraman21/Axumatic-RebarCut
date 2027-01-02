@@ -4,8 +4,6 @@ namespace Illuminate\Console\View\Components;
 
 use Symfony\Component\Console\Question\Question;
 
-use function is_callable;
-
 class AskWithCompletion extends Component
 {
     /**

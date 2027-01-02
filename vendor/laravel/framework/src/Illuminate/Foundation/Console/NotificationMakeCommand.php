@@ -4,16 +4,15 @@ namespace Illuminate\Foundation\Console;
 
 use Illuminate\Console\Concerns\CreatesMatchingTest;
 use Illuminate\Console\GeneratorCommand;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
-use Illuminate\Support\Stringable;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
-use function dirname;
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\text;
-use function sprintf;
 
 #[AsCommand(name: 'make:notification')]
 class NotificationMakeCommand extends GeneratorCommand
@@ -21,14 +20,11 @@ class NotificationMakeCommand extends GeneratorCommand
     use CreatesMatchingTest;
 
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'make:notification
-                    {name : The name of the notification}
-                    {--f|force : Create the class even if the notification already exists}
-                    {--m|markdown= : Create a new Markdown template for the notification}';
+    protected $name = 'make:notification';
 
     /**
      * The console command description.
@@ -44,13 +40,6 @@ class NotificationMakeCommand extends GeneratorCommand
      */
     protected $type = 'Notification';
 
-    #[\Override]
-    protected function configureDefaults(): void
-    {
-        // Default to false to distinguish "not passed" from "passed with no value"...
-        $this->getDefinition()->getOption('markdown')->setDefault(false);
-    }
-
     /**
      * Execute the console command.
      *
@@ -62,7 +51,7 @@ class NotificationMakeCommand extends GeneratorCommand
             return;
         }
 
-        if ($this->option('markdown') !== false) {
+        if ($this->option('markdown')) {
             $this->writeMarkdownTemplate();
         }
     }
@@ -81,7 +70,7 @@ class NotificationMakeCommand extends GeneratorCommand
         }
 
         $path = $this->viewPath(
-            str_replace('.', $separator, $this->getView()).'.blade.php'
+            str_replace('.', $separator, $this->option('markdown')).'.blade.php'
         );
 
         if (! $this->files->isDirectory(dirname($path))) {
@@ -103,8 +92,8 @@ class NotificationMakeCommand extends GeneratorCommand
     {
         $class = parent::buildClass($name);
 
-        if ($this->option('markdown') !== false) {
-            $class = str_replace(['DummyView', '{{ view }}'], $this->getView(), $class);
+        if ($this->option('markdown')) {
+            $class = str_replace(['DummyView', '{{ view }}'], $this->option('markdown'), $class);
         }
 
         return $class;
@@ -117,7 +106,7 @@ class NotificationMakeCommand extends GeneratorCommand
      */
     protected function getStub()
     {
-        return $this->option('markdown') !== false
+        return $this->option('markdown')
             ? $this->resolveStubPath('/stubs/markdown-notification.stub')
             : $this->resolveStubPath('/stubs/notification.stub');
     }
@@ -149,6 +138,8 @@ class NotificationMakeCommand extends GeneratorCommand
     /**
      * Perform actions after the user was prompted for missing arguments.
      *
+     * @param  \Symfony\Component\Console\Input\InputInterface  $input
+     * @param  \Symfony\Component\Console\Output\OutputInterface  $output
      * @return void
      */
     protected function afterPromptingForMissingArguments(InputInterface $input, OutputInterface $output)
@@ -160,26 +151,27 @@ class NotificationMakeCommand extends GeneratorCommand
         $wantsMarkdownView = confirm('Would you like to create a markdown view?');
 
         if ($wantsMarkdownView) {
-            $markdownView = text('What should the markdown view be named?', default: $this->getView());
+            $defaultMarkdownView = (new Collection(explode('/', str_replace('\\', '/', $this->argument('name')))))
+                ->map(fn ($path) => Str::kebab($path))
+                ->prepend('mail')
+                ->implode('.');
+
+            $markdownView = text('What should the markdown view be named?', default: $defaultMarkdownView);
 
             $input->setOption('markdown', $markdownView);
         }
     }
 
     /**
-     * Get the view name.
+     * Get the console command options.
      *
-     * @return string
+     * @return array
      */
-    protected function getView()
+    protected function getOptions()
     {
-        if ($view = $this->option('markdown')) {
-            return $view;
-        }
-
-        return (new Stringable($this->argument('name')))->replace('\\', '/')->explode('/')
-            ->map(fn ($path) => Str::kebab($path))
-            ->prepend('mail')
-            ->implode('.');
+        return [
+            ['force', 'f', InputOption::VALUE_NONE, 'Create the class even if the notification already exists'],
+            ['markdown', 'm', InputOption::VALUE_OPTIONAL, 'Create a new Markdown template for the notification'],
+        ];
     }
 }

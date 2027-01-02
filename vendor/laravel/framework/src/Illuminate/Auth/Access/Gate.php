@@ -16,17 +16,7 @@ use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionFunction;
 
-use function array_slice;
-use function call_user_func;
-use function count;
-use function dirname;
-use function func_get_args;
 use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_callable;
-use function is_null;
-use function is_object;
-use function is_string;
 
 class Gate implements GateContract
 {
@@ -97,6 +87,14 @@ class Gate implements GateContract
 
     /**
      * Create a new gate instance.
+     *
+     * @param  \Illuminate\Contracts\Container\Container  $container
+     * @param  callable  $userResolver
+     * @param  array  $abilities
+     * @param  array  $policies
+     * @param  array  $beforeCallbacks
+     * @param  array  $afterCallbacks
+     * @param  callable|null  $guessPolicyNamesUsingCallback
      */
     public function __construct(
         Container $container,
@@ -126,7 +124,13 @@ class Gate implements GateContract
     {
         $abilities = is_array($ability) ? $ability : func_get_args();
 
-        return array_all($abilities, fn ($ability): bool => isset($this->abilities[enum_value($ability)]));
+        foreach ($abilities as $ability) {
+            if (! isset($this->abilities[enum_value($ability)])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -222,6 +226,7 @@ class Gate implements GateContract
      *
      * @param  string  $name
      * @param  string  $class
+     * @param  array|null  $abilities
      * @return $this
      */
     public function resource($name, $class, ?array $abilities = null)
@@ -294,6 +299,7 @@ class Gate implements GateContract
     /**
      * Register a callback to run before all Gate checks.
      *
+     * @param  callable  $callback
      * @return $this
      */
     public function before(callable $callback)
@@ -306,6 +312,7 @@ class Gate implements GateContract
     /**
      * Register a callback to run after all Gate checks.
      *
+     * @param  callable  $callback
      * @return $this
      */
     public function after(callable $callback)
@@ -437,14 +444,16 @@ class Gate implements GateContract
             $user, $ability, $arguments
         );
 
-        $result ??= $this->callAuthCallback($user, $ability, $arguments);
+        if (is_null($result)) {
+            $result = $this->callAuthCallback($user, $ability, $arguments);
+        }
 
         // After calling the authorization callback, we will call the "after" callbacks
         // that are registered with the Gate, which allows a developer to do logging
         // if that is required for this application. Then we'll return the result.
         return tap($this->callAfterCallbacks(
             $user, $ability, $arguments, $result
-        ), function ($result) use ($user, $ability, $arguments): void {
+        ), function ($result) use ($user, $ability, $arguments) {
             $this->dispatchGateEvaluatedEvent($user, $ability, $arguments, $result);
         });
     }
@@ -468,7 +477,7 @@ class Gate implements GateContract
         }
 
         if (is_array($class)) {
-            $className = is_string($class[0]) ? $class[0] : $class[0]::class;
+            $className = is_string($class[0]) ? $class[0] : get_class($class[0]);
 
             return $this->methodAllowsGuests($className, $class[1]);
         }
@@ -534,6 +543,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable|null  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @return bool
      */
     protected function callAuthCallback($user, $ability, array $arguments)
@@ -548,6 +558,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable|null  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @return bool|null
      */
     protected function callBeforeCallbacks($user, $ability, array $arguments)
@@ -568,6 +579,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @param  bool|null  $result
      * @return bool|null
      */
@@ -591,6 +603,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable|null  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @param  bool|null  $result
      * @return void
      */
@@ -608,6 +621,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable|null  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @return callable
      */
     protected function resolveAuthCallback($user, $ability, array $arguments)
@@ -631,7 +645,7 @@ class Gate implements GateContract
             return $this->abilities[$ability];
         }
 
-        return function (): void {
+        return function () {
             //
         };
     }
@@ -645,7 +659,7 @@ class Gate implements GateContract
     public function getPolicyFor($class)
     {
         if (is_object($class)) {
-            $class = $class::class;
+            $class = get_class($class);
         }
 
         if (! is_string($class)) {
@@ -673,12 +687,6 @@ class Gate implements GateContract
                 return $this->resolvePolicy($policy);
             }
         }
-
-        $policy = $this->getPolicyFromAttribute($class, includeParents: true);
-
-        if (! is_null($policy)) {
-            return $this->resolvePolicy($policy);
-        }
     }
 
     /**
@@ -687,23 +695,17 @@ class Gate implements GateContract
      * @param  class-string<*>  $class
      * @return class-string<*>|null
      */
-    protected function getPolicyFromAttribute(string $class, bool $includeParents = false): ?string
+    protected function getPolicyFromAttribute(string $class): ?string
     {
         if (! class_exists($class)) {
             return null;
         }
 
-        $reflection = new ReflectionClass($class);
+        $attributes = (new ReflectionClass($class))->getAttributes(UsePolicy::class);
 
-        do {
-            $attributes = $reflection->getAttributes(UsePolicy::class);
-
-            if ($attributes !== []) {
-                return $attributes[0]->newInstance()->class;
-            }
-        } while ($includeParents && $reflection = $reflection->getParentClass());
-
-        return null;
+        return $attributes !== []
+            ? $attributes[0]->newInstance()->class
+            : null;
     }
 
     /**
@@ -720,34 +722,24 @@ class Gate implements GateContract
 
         $classDirname = str_replace('/', '\\', dirname(str_replace('\\', '/', $class)));
 
-        $policy = '\\'.class_basename($class).'Policy';
+        $classDirnameSegments = explode('\\', $classDirname);
 
-        if (str_contains($classDirname, '\\Models\\')) {
-            foreach (['\\Models\\Policies\\', '\\Policies\\'] as $replacement) {
-                $candidate = str_replace('\\Models\\', $replacement, $classDirname).$policy;
+        return Arr::wrap(Collection::times(count($classDirnameSegments), function ($index) use ($class, $classDirnameSegments) {
+            $classDirname = implode('\\', array_slice($classDirnameSegments, 0, $index));
 
-                if (class_exists($candidate)) {
-                    return [$candidate];
-                }
-            }
-        }
-
-        $segments = explode('\\', $classDirname);
-
-        for ($index = count($segments); $index > 0; $index--) {
-            $candidate = implode('\\', array_slice($segments, 0, $index)).'\\Policies'.$policy;
-
-            if (class_exists($candidate)) {
-                return [$candidate];
-            }
-        }
-
-        return [$classDirname.'\\Policies'.$policy];
+            return $classDirname.'\\Policies\\'.class_basename($class).'Policy';
+        })->when(str_contains($classDirname, '\\Models\\'), function ($collection) use ($class, $classDirname) {
+            return $collection->concat([str_replace('\\Models\\', '\\Policies\\', $classDirname).'\\'.class_basename($class).'Policy'])
+                ->concat([str_replace('\\Models\\', '\\Models\\Policies\\', $classDirname).'\\'.class_basename($class).'Policy']);
+        })->reverse()->values()->first(function ($class) {
+            return class_exists($class);
+        }) ?: [$classDirname.'\\Policies\\'.class_basename($class).'Policy']);
     }
 
     /**
      * Specify a callback to be used to guess policy names.
      *
+     * @param  callable  $callback
      * @return $this
      */
     public function guessPolicyNamesUsing(callable $callback)
@@ -775,6 +767,7 @@ class Gate implements GateContract
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable  $user
      * @param  string  $ability
+     * @param  array  $arguments
      * @param  mixed  $policy
      * @return bool|callable
      */
@@ -831,6 +824,7 @@ class Gate implements GateContract
      * @param  mixed  $policy
      * @param  string  $method
      * @param  \Illuminate\Contracts\Auth\Authenticatable|null  $user
+     * @param  array  $arguments
      * @return mixed
      */
     protected function callPolicyMethod($policy, $method, $user, array $arguments)
@@ -870,7 +864,7 @@ class Gate implements GateContract
      */
     public function forUser($user)
     {
-        $gate = new static(
+        return new static(
             $this->container,
             fn () => $user,
             $this->abilities,
@@ -879,10 +873,6 @@ class Gate implements GateContract
             $this->afterCallbacks,
             $this->guessPolicyNamesUsingCallback,
         );
-
-        $gate->defaultDenialResponse = $this->defaultDenialResponse;
-
-        return $gate;
     }
 
     /**
@@ -918,6 +908,7 @@ class Gate implements GateContract
     /**
      * Set the default denial response for gates and policies.
      *
+     * @param  \Illuminate\Auth\Access\Response  $response
      * @return $this
      */
     public function defaultDenialResponse(Response $response)
@@ -930,6 +921,7 @@ class Gate implements GateContract
     /**
      * Set the container instance used by the gate.
      *
+     * @param  \Illuminate\Contracts\Container\Container  $container
      * @return $this
      */
     public function setContainer(Container $container)

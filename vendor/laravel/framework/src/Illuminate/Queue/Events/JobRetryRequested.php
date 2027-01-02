@@ -9,7 +9,7 @@ class JobRetryRequested
      *
      * @var array|null
      */
-    protected $payload;
+    protected $payload = null;
 
     /**
      * Create a new event instance.
@@ -28,7 +28,9 @@ class JobRetryRequested
      */
     public function payload()
     {
-        $this->payload ??= json_decode($this->job->payload, true);
+        if (is_null($this->payload)) {
+            $this->payload = json_decode($this->job->payload, true);
+        }
 
         return $this->payload;
     }

@@ -5,8 +5,6 @@ namespace Illuminate\Foundation\Testing\Concerns;
 use Illuminate\Foundation\Testing\Wormhole;
 use Illuminate\Support\Carbon;
 
-use function is_null;
-
 trait InteractsWithTime
 {
     /**
@@ -65,7 +63,7 @@ trait InteractsWithTime
         Carbon::setTestNow($date);
 
         if ($callback) {
-            return tap($callback($date), function (): void {
+            return tap($callback($date), function () {
                 Carbon::setTestNow();
             });
         }

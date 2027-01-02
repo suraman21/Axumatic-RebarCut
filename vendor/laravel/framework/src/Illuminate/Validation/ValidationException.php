@@ -6,9 +6,6 @@ use Exception;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator as ValidatorFacade;
 
-use function count;
-use function is_string;
-
 class ValidationException extends Exception
 {
     /**
@@ -65,11 +62,12 @@ class ValidationException extends Exception
     /**
      * Create a new validation exception from a plain array of messages.
      *
+     * @param  array  $messages
      * @return static
      */
     public static function withMessages(array $messages)
     {
-        return new static(tap(ValidatorFacade::make([], []), function ($validator) use ($messages): void {
+        return new static(tap(ValidatorFacade::make([], []), function ($validator) use ($messages) {
             foreach ($messages as $key => $value) {
                 foreach (Arr::wrap($value) as $message) {
                     $validator->errors()->add($key, $message);
@@ -97,7 +95,7 @@ class ValidationException extends Exception
         if ($count = count($messages)) {
             $pluralized = $count === 1 ? 'error' : 'errors';
 
-            $message .= ' '.$validator->getTranslator()->choice("(and :count more $pluralized)", $count, ['count' => $count]);
+            $message .= ' '.$validator->getTranslator()->choice("(and :count more $pluralized)", $count, compact('count'));
         }
 
         return $message;

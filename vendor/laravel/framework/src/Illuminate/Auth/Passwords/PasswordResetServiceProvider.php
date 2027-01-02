@@ -24,7 +24,7 @@ class PasswordResetServiceProvider extends ServiceProvider implements Deferrable
      */
     protected function registerPasswordBroker()
     {
-        $this->app->singleton('auth.password', function ($app): PasswordBrokerManager {
+        $this->app->singleton('auth.password', function ($app) {
             return new PasswordBrokerManager($app);
         });
 

@@ -62,9 +62,7 @@ class DatabaseTransactionsManager
      * @param  string  $connection
      * @param  int  $levelBeingCommitted
      * @param  int  $newTransactionLevel
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\DatabaseTransactionRecord>|array{}
-     *
-     * @phpstan-return ($newTransactionLevel is 0 ? \Illuminate\Support\Collection<int, \Illuminate\Database\DatabaseTransactionRecord> : \Illuminate\Support\Collection<int, \Illuminate\Database\DatabaseTransactionRecord>|array{})
+     * @return array
      */
     public function commit($connection, $levelBeingCommitted, $newTransactionLevel)
     {
@@ -83,12 +81,12 @@ class DatabaseTransactionsManager
         // shouldn't be any pending transactions, but going to clear them here anyways just
         // in case. This method could be refactored to receive a level in the future too.
         $this->pendingTransactions = $this->pendingTransactions->reject(
-            fn ($transaction): bool => $transaction->connection === $connection &&
+            fn ($transaction) => $transaction->connection === $connection &&
                 $transaction->level >= $levelBeingCommitted
         )->values();
 
         [$forThisConnection, $forOtherConnections] = $this->committedTransactions->partition(
-            fn ($transaction): bool => $transaction->connection == $connection
+            fn ($transaction) => $transaction->connection == $connection
         );
 
         $this->committedTransactions = $forOtherConnections->values();
@@ -109,13 +107,13 @@ class DatabaseTransactionsManager
     {
         $this->committedTransactions = $this->committedTransactions->merge(
             $this->pendingTransactions->filter(
-                fn ($transaction): bool => $transaction->connection === $connection &&
+                fn ($transaction) => $transaction->connection === $connection &&
                                      $transaction->level >= $levelBeingCommitted
             )
         );
 
         $this->pendingTransactions = $this->pendingTransactions->reject(
-            fn ($transaction): bool => $transaction->connection === $connection &&
+            fn ($transaction) => $transaction->connection === $connection &&
                                  $transaction->level >= $levelBeingCommitted
         );
     }
@@ -133,7 +131,7 @@ class DatabaseTransactionsManager
             $this->removeAllTransactionsForConnection($connection);
         } else {
             $this->pendingTransactions = $this->pendingTransactions->reject(
-                fn ($transaction): bool => $transaction->connection == $connection &&
+                fn ($transaction) => $transaction->connection == $connection &&
                                      $transaction->level > $newTransactionLevel
             )->values();
 
@@ -160,38 +158,33 @@ class DatabaseTransactionsManager
      */
     protected function removeAllTransactionsForConnection($connection)
     {
-        $transactions = $this->committedTransactions->filter(
-            fn ($transaction): bool => $transaction->connection == $connection
-        );
-
-        for ($transaction = $this->currentTransaction[$connection] ?? null; isset($transaction); $transaction = $transaction->parent) {
-            $transactions->push($transaction);
+        if ($this->currentTransaction) {
+            for ($currentTransaction = $this->currentTransaction[$connection]; isset($currentTransaction); $currentTransaction = $currentTransaction->parent) {
+                $currentTransaction->executeCallbacksForRollback();
+            }
         }
-
-        $transactions
-            ->sortByDesc(fn ($transaction) => $transaction->level)
-            ->each(fn ($transaction) => $transaction->executeCallbacksForRollback());
 
         $this->currentTransaction[$connection] = null;
 
         $this->pendingTransactions = $this->pendingTransactions->reject(
-            fn ($transaction): bool => $transaction->connection == $connection
+            fn ($transaction) => $transaction->connection == $connection
         )->values();
 
         $this->committedTransactions = $this->committedTransactions->reject(
-            fn ($transaction): bool => $transaction->connection == $connection
+            fn ($transaction) => $transaction->connection == $connection
         )->values();
     }
 
     /**
      * Remove all transactions that are children of the given transaction.
      *
+     * @param  \Illuminate\Database\DatabaseTransactionRecord  $transaction
      * @return void
      */
     protected function removeCommittedTransactionsThatAreChildrenOf(DatabaseTransactionRecord $transaction)
     {
         [$removedTransactions, $this->committedTransactions] = $this->committedTransactions->partition(
-            fn ($committed): bool => $committed->connection == $transaction->connection &&
+            fn ($committed) => $committed->connection == $transaction->connection &&
                                $committed->parent === $transaction
         );
 
@@ -201,8 +194,6 @@ class DatabaseTransactionsManager
         $removedTransactions->each(
             fn ($transaction) => $this->removeCommittedTransactionsThatAreChildrenOf($transaction)
         );
-
-        $removedTransactions->each(fn ($transaction) => $transaction->executeCallbacksForRollback());
     }
 
     /**
@@ -257,7 +248,7 @@ class DatabaseTransactionsManager
     /**
      * Get all of the pending transactions.
      *
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\DatabaseTransactionRecord>
+     * @return \Illuminate\Support\Collection
      */
     public function getPendingTransactions()
     {
@@ -267,7 +258,7 @@ class DatabaseTransactionsManager
     /**
      * Get all of the committed transactions.
      *
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\DatabaseTransactionRecord>
+     * @return \Illuminate\Support\Collection
      */
     public function getCommittedTransactions()
     {

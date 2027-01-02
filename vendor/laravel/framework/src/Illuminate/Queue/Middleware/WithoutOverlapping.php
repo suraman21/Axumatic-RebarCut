@@ -7,7 +7,6 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\InteractsWithTime;
 
 use function Illuminate\Support\enum_value;
-use function is_null;
 
 class WithoutOverlapping
 {
@@ -127,6 +126,7 @@ class WithoutOverlapping
     /**
      * Set the prefix of the lock key.
      *
+     * @param  string  $prefix
      * @return $this
      */
     public function withPrefix(string $prefix)
@@ -137,7 +137,7 @@ class WithoutOverlapping
     }
 
     /**
-     * Indicate that the lock key may be shared across jobs belonging to different classes.
+     * Indicate that the lock key should be shared across job classes.
      *
      * @return $this
      */
@@ -162,7 +162,7 @@ class WithoutOverlapping
 
         $jobName = method_exists($job, 'displayName')
             ? hash('xxh128', $job->displayName())
-            : $job::class;
+            : get_class($job);
 
         return $this->prefix.$jobName.':'.$this->key;
     }

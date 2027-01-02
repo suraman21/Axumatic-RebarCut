@@ -13,9 +13,6 @@ use DateTimeInterface;
 use Illuminate\Contracts\Database\Eloquent\Castable;
 use Illuminate\Contracts\Database\Eloquent\CastsInboundAttributes;
 use Illuminate\Contracts\Support\Arrayable;
-use Illuminate\Database\Eloquent\Attributes\Appends;
-use Illuminate\Database\Eloquent\Attributes\DateFormat;
-use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Casts\AsArrayObject;
 use Illuminate\Database\Eloquent\Casts\AsCollection;
 use Illuminate\Database\Eloquent\Casts\AsEncryptedArrayObject;
@@ -46,21 +43,8 @@ use ReflectionNamedType;
 use RuntimeException;
 use Stringable;
 use ValueError;
-use WeakMap;
 
-use function array_key_exists;
-use function call_user_func;
-use function constant;
-use function count;
-use function func_get_args;
 use function Illuminate\Support\enum_value;
-use function in_array;
-use function is_array;
-use function is_callable;
-use function is_null;
-use function is_object;
-use function is_string;
-use function sprintf;
 
 trait HasAttributes
 {
@@ -177,20 +161,6 @@ trait HasAttributes
     protected static $mutatorCache = [];
 
     /**
-     * The cache of whether each class has a "get" mutator method for each attribute.
-     *
-     * @var array<class-string, array<string, bool>>
-     */
-    protected static $getMutatorCache = [];
-
-    /**
-     * The cache of whether each class has a "set" mutator method for each attribute.
-     *
-     * @var array<class-string, array<string, bool>>
-     */
-    protected static $setMutatorCache = [];
-
-    /**
      * The cache of the "Attribute" return type marked mutated attributes for each class.
      *
      * @var array
@@ -210,13 +180,6 @@ trait HasAttributes
      * @var array
      */
     protected static $setAttributeMutatorCache = [];
-
-    /**
-     * Each model's casts merged with its primary key cast, and what they were built from.
-     *
-     * @var WeakMap<self, array{0: array, 1: string, 2: string, 3: array}>|null
-     */
-    protected static $mergedCastsCache;
 
     /**
      * The cache of the converted cast types.
@@ -242,12 +205,6 @@ trait HasAttributes
         $this->casts = $this->ensureCastsAreStringValues(
             array_merge($this->casts, $this->casts()),
         );
-
-        $this->dateFormat ??= static::resolveClassAttribute(DateFormat::class, 'format')
-            ?? static::resolveClassAttribute(Table::class)->dateFormat
-            ?? null;
-
-        $this->mergeAppends(static::resolveClassAttribute(Appends::class, 'columns') ?? []);
     }
 
     /**
@@ -279,7 +236,7 @@ trait HasAttributes
         // as these attributes are not really in the attributes array, but are run
         // when we need to array or JSON the model for convenience to the coder.
         foreach ($this->getArrayableAppends() as $key) {
-            $attributes[$key] = $this->mutateAttributeForArray($key, $this->getAttributeFromArray($key));
+            $attributes[$key] = $this->mutateAttributeForArray($key, null);
         }
 
         return $attributes;
@@ -368,14 +325,6 @@ trait HasAttributes
                 $attributes[$key] = $attributes[$key]->format(explode(':', $value, 2)[1]);
             }
 
-            if (in_array($this->getCastType($key), static::$primitiveCastTypes, true)) {
-                if ($attributes[$key] instanceof Arrayable) {
-                    $attributes[$key] = $attributes[$key]->toArray();
-                }
-
-                continue;
-            }
-
             if ($attributes[$key] instanceof DateTimeInterface &&
                 $this->isClassCastable($key)) {
                 $attributes[$key] = $this->serializeDate($attributes[$key]);
@@ -414,14 +363,12 @@ trait HasAttributes
      */
     protected function getArrayableAppends()
     {
-        $appends = $this->getAppends();
-
-        if (! count($appends)) {
+        if (! count($this->appends)) {
             return [];
         }
 
         return $this->getArrayableItems(
-            array_combine($appends, $appends)
+            array_combine($this->appends, $this->appends)
         );
     }
 
@@ -482,6 +429,7 @@ trait HasAttributes
     /**
      * Get an attribute array of all arrayable values.
      *
+     * @param  array  $values
      * @return array
      */
     protected function getArrayableItems(array $values)
@@ -551,6 +499,7 @@ trait HasAttributes
      * Either throw a missing attribute exception or return null depending on Eloquent's configuration.
      *
      * @param  string  $key
+     * @return null
      *
      * @throws \Illuminate\Database\Eloquent\MissingAttributeException
      */
@@ -559,13 +508,11 @@ trait HasAttributes
         if ($this->exists &&
             ! $this->wasRecentlyCreated &&
             static::preventsAccessingMissingAttributes()) {
-            $exception = new MissingAttributeException($this, $key);
-
             if (isset(static::$missingAttributeViolationCallback)) {
-                return call_user_func(static::$missingAttributeViolationCallback, $this, $key, $exception);
+                return call_user_func(static::$missingAttributeViolationCallback, $this, $key);
             }
 
-            throw $exception;
+            throw new MissingAttributeException($this, $key);
         }
 
         return null;
@@ -649,24 +596,18 @@ trait HasAttributes
      *
      * @param  string  $key
      * @return mixed
-     *
-     * @throws \Illuminate\Database\LazyLoadingViolationException
      */
     protected function handleLazyLoadingViolation($key)
     {
-        $exception = new LazyLoadingViolationException($this, $key);
-
         if (isset(static::$lazyLoadingViolationCallback)) {
-            return call_user_func(
-                static::$lazyLoadingViolationCallback, $this, $key, $exception
-            );
+            return call_user_func(static::$lazyLoadingViolationCallback, $this, $key);
         }
 
         if (! $this->exists || $this->wasRecentlyCreated) {
             return;
         }
 
-        throw $exception;
+        throw new LazyLoadingViolationException($this, $key);
     }
 
     /**
@@ -693,7 +634,7 @@ trait HasAttributes
             ));
         }
 
-        return tap($relation->getResults(), function ($results) use ($method): void {
+        return tap($relation->getResults(), function ($results) use ($method) {
             $this->setRelation($method, $results);
         });
     }
@@ -706,7 +647,7 @@ trait HasAttributes
      */
     public function hasGetMutator($key)
     {
-        return static::$getMutatorCache[$this::class][$key] ??= method_exists($this, 'get'.Str::studly($key).'Attribute');
+        return method_exists($this, 'get'.Str::studly($key).'Attribute');
     }
 
     /**
@@ -717,17 +658,17 @@ trait HasAttributes
      */
     public function hasAttributeMutator($key)
     {
-        if (isset(static::$attributeMutatorCache[$this::class][$key])) {
-            return static::$attributeMutatorCache[$this::class][$key];
+        if (isset(static::$attributeMutatorCache[get_class($this)][$key])) {
+            return static::$attributeMutatorCache[get_class($this)][$key];
         }
 
         if (! method_exists($this, $method = Str::camel($key))) {
-            return static::$attributeMutatorCache[$this::class][$key] = false;
+            return static::$attributeMutatorCache[get_class($this)][$key] = false;
         }
 
         $returnType = (new ReflectionMethod($this, $method))->getReturnType();
 
-        return static::$attributeMutatorCache[$this::class][$key] =
+        return static::$attributeMutatorCache[get_class($this)][$key] =
                     $returnType instanceof ReflectionNamedType &&
                     $returnType->getName() === Attribute::class;
     }
@@ -740,15 +681,15 @@ trait HasAttributes
      */
     public function hasAttributeGetMutator($key)
     {
-        if (isset(static::$getAttributeMutatorCache[$this::class][$key])) {
-            return static::$getAttributeMutatorCache[$this::class][$key];
+        if (isset(static::$getAttributeMutatorCache[get_class($this)][$key])) {
+            return static::$getAttributeMutatorCache[get_class($this)][$key];
         }
 
         if (! $this->hasAttributeMutator($key)) {
-            return static::$getAttributeMutatorCache[$this::class][$key] = false;
+            return static::$getAttributeMutatorCache[get_class($this)][$key] = false;
         }
 
-        return static::$getAttributeMutatorCache[$this::class][$key] = is_callable($this->{Str::camel($key)}()->get);
+        return static::$getAttributeMutatorCache[get_class($this)][$key] = is_callable($this->{Str::camel($key)}()->get);
     }
 
     /**
@@ -817,8 +758,8 @@ trait HasAttributes
     {
         if ($this->isClassCastable($key)) {
             $value = $this->getClassCastableAttributeValue($key, $value);
-        } elseif (isset(static::$getAttributeMutatorCache[$this::class][$key]) &&
-                  static::$getAttributeMutatorCache[$this::class][$key] === true) {
+        } elseif (isset(static::$getAttributeMutatorCache[get_class($this)][$key]) &&
+                  static::$getAttributeMutatorCache[get_class($this)][$key] === true) {
             $value = $this->mutateAttributeMarkedAttribute($key, $value);
 
             $value = $value instanceof DateTimeInterface
@@ -851,29 +792,31 @@ trait HasAttributes
      *
      * @param  array  $casts
      * @return array
-     *
-     * @throws \InvalidArgumentException
      */
     protected function ensureCastsAreStringValues($casts)
     {
         foreach ($casts as $attribute => $cast) {
-            if (is_object($cast)) {
-                if (! $cast instanceof Stringable) {
+            $casts[$attribute] = match (true) {
+                is_object($cast) => value(function () use ($cast, $attribute) {
+                    if ($cast instanceof Stringable) {
+                        return (string) $cast;
+                    }
+
                     throw new InvalidArgumentException(
                         "The cast object for the {$attribute} attribute must implement Stringable."
                     );
-                }
+                }),
+                is_array($cast) => value(function () use ($cast) {
+                    if (count($cast) === 1) {
+                        return $cast[0];
+                    }
 
-                $casts[$attribute] = (string) $cast;
-            } elseif (is_array($cast)) {
-                if (count($cast) === 1) {
-                    $casts[$attribute] = $cast[0];
-                } else {
                     [$cast, $arguments] = [array_shift($cast), $cast];
 
-                    $casts[$attribute] = $cast.':'.implode(',', $arguments);
-                }
-            }
+                    return $cast.':'.implode(',', $arguments);
+                }),
+                default => $cast,
+            };
         }
 
         return $casts;
@@ -897,7 +840,7 @@ trait HasAttributes
         // If the key is one of the encrypted castable types, we'll first decrypt
         // the value and update the cast type so we may leverage the following
         // logic for casting this value to any additionally specified types.
-        if (str_starts_with($castType, 'encrypted') && $this->isEncryptedCastable($key)) {
+        if ($this->isEncryptedCastable($key)) {
             $value = $this->fromEncryptedString($value);
 
             $castType = Str::after($castType, 'encrypted:');
@@ -1171,8 +1114,6 @@ trait HasAttributes
 
         $this->attributes[$key] = $value;
 
-        unset($this->attributeCastCache[$key]);
-
         return $this;
     }
 
@@ -1184,7 +1125,7 @@ trait HasAttributes
      */
     public function hasSetMutator($key)
     {
-        return static::$setMutatorCache[$this::class][$key] ??= method_exists($this, 'set'.Str::studly($key).'Attribute');
+        return method_exists($this, 'set'.Str::studly($key).'Attribute');
     }
 
     /**
@@ -1195,7 +1136,7 @@ trait HasAttributes
      */
     public function hasAttributeSetMutator($key)
     {
-        $class = $this::class;
+        $class = get_class($this);
 
         if (isset(static::$setAttributeMutatorCache[$class][$key])) {
             return static::$setAttributeMutatorCache[$class][$key];
@@ -1240,7 +1181,7 @@ trait HasAttributes
 
         $attribute = $this->{Str::camel($key)}();
 
-        $callback = $attribute->set ?: function ($value) use ($key): void {
+        $callback = $attribute->set ?: function ($value) use ($key) {
             $this->attributes[$key] = $value;
         };
 
@@ -1283,23 +1224,17 @@ trait HasAttributes
     {
         [$key, $path] = explode('->', $key, 2);
 
-        $this->mergeAttributeFromCachedCasts($key);
-
-        $value = $this->castAttributeAsJson($key, $this->getArrayAttributeWithValue(
+        $value = $this->asJson($this->getArrayAttributeWithValue(
             $path, $key, $value
-        ));
+        ), $this->getJsonCastFlags($key));
 
-        $this->attributes[$key] = match (true) {
-            $this->isEncryptedCastable($key) => $this->castAttributeAsEncryptedString($key, $value),
-            $this->isEncryptedClassCastable($key) => Crypt::encryptString($value),
-            default => $value,
-        };
+        $this->attributes[$key] = $this->isEncryptedCastable($key)
+            ? $this->castAttributeAsEncryptedString($key, $value)
+            : $value;
 
         if ($this->isClassCastable($key)) {
             unset($this->classCastCache[$key]);
         }
-
-        unset($this->attributeCastCache[$key]);
 
         return $this;
     }
@@ -1373,8 +1308,6 @@ trait HasAttributes
      * @param  string  $expectedEnum
      * @param  \UnitEnum  $value
      * @return string|int
-     *
-     * @throws \ValueError
      */
     protected function getStorableEnumValue($expectedEnum, $value)
     {
@@ -1395,7 +1328,7 @@ trait HasAttributes
      */
     protected function getArrayAttributeWithValue($path, $key, $value)
     {
-        return tap($this->getArrayAttributeByKey($key), function (&$array) use ($path, $value): void {
+        return tap($this->getArrayAttributeByKey($key), function (&$array) use ($path, $value) {
             Arr::set($array, str_replace('->', '.', $path), $value);
         });
     }
@@ -1412,11 +1345,11 @@ trait HasAttributes
             return [];
         }
 
-        return $this->fromJson(match (true) {
-            $this->isEncryptedCastable($key) => $this->fromEncryptedString($this->attributes[$key]),
-            $this->isEncryptedClassCastable($key) => Crypt::decryptString($this->attributes[$key]),
-            default => $this->attributes[$key],
-        });
+        return $this->fromJson(
+            $this->isEncryptedCastable($key)
+                ? $this->fromEncryptedString($this->attributes[$key])
+                : $this->attributes[$key]
+        );
     }
 
     /**
@@ -1425,8 +1358,6 @@ trait HasAttributes
      * @param  string  $key
      * @param  mixed  $value
      * @return string
-     *
-     * @throws \Illuminate\Database\Eloquent\JsonEncodingException
      */
     protected function castAttributeAsJson($key, $value)
     {
@@ -1535,9 +1466,7 @@ trait HasAttributes
      *
      * @param  string  $key
      * @param  mixed  $value
-     * @return string|null
-     *
-     * @throws \RuntimeException
+     * @return string
      */
     protected function castAttributeAsHashedString($key, #[\SensitiveParameter] $value)
     {
@@ -1579,8 +1508,6 @@ trait HasAttributes
      * @param  float|string  $value
      * @param  int  $decimals
      * @return string
-     *
-     * @throws \Illuminate\Support\Exceptions\MathException
      */
     protected function asDecimal($value, $decimals)
     {
@@ -1591,7 +1518,7 @@ trait HasAttributes
         }
 
         try {
-            return (string) BigDecimal::of($value)->toScale($decimals, RoundingMode::HalfUp);
+            return (string) BigDecimal::of($value)->toScale($decimals, RoundingMode::HALF_UP);
         } catch (BrickMathException $e) {
             throw new MathException('Unable to cast value to a decimal.', previous: $e);
         }
@@ -1698,6 +1625,7 @@ trait HasAttributes
     /**
      * Prepare a date for array / JSON serialization.
      *
+     * @param  \DateTimeInterface  $date
      * @return string
      */
     protected function serializeDate(DateTimeInterface $date)
@@ -1766,52 +1694,21 @@ trait HasAttributes
      */
     public function getCasts()
     {
-        if (! $this->getIncrementing()) {
-            return $this->casts;
+        if ($this->getIncrementing()) {
+            return array_merge([$this->getKeyName() => $this->getKeyType()], $this->casts);
         }
 
-        $keyName = $this->getKeyName();
-        $keyType = $this->getKeyType();
-
-        if ($this->casts === []) {
-            return [$keyName => $keyType];
-        }
-
-        $cached = (static::$mergedCastsCache ??= new WeakMap)[$this] ?? null;
-
-        if ($cached !== null && $cached[0] === $this->casts && $cached[1] === $keyName && $cached[2] === $keyType) {
-            return $cached[3];
-        }
-
-        $casts = array_merge([$keyName => $keyType], $this->casts);
-
-        static::$mergedCastsCache[$this] = [$this->casts, $keyName, $keyType, $casts];
-
-        return $casts;
+        return $this->casts;
     }
 
     /**
      * Get the attributes that should be cast.
      *
-     * @return array<string, Stringable|string>
+     * @return array<string, string>
      */
     protected function casts()
     {
         return [];
-    }
-
-    /**
-     * Merge the default values into the model's attributes.
-     *
-     * @return void
-     */
-    protected function mergeDefaultAttributes()
-    {
-        if (! (static::$classAttributes[static::class.'@defaults'] ??= in_array(HasDefaultAttributes::class, class_uses_recursive(static::class), true))) {
-            return;
-        }
-
-        $this->attributes = array_merge($this->attributes, $this->defaults());
     }
 
     /**
@@ -1856,18 +1753,6 @@ trait HasAttributes
     protected function isEncryptedCastable($key)
     {
         return $this->hasCast($key, ['encrypted', 'encrypted:array', 'encrypted:collection', 'encrypted:json', 'encrypted:object']);
-    }
-
-    /**
-     * Determine whether a value is an encrypted class castable for inbound manipulation.
-     *
-     * @param  string  $key
-     * @return bool
-     */
-    protected function isEncryptedClassCastable($key)
-    {
-        return $this->isClassCastable($key) &&
-            Str::startsWith($this->getCasts()[$key], [AsEncryptedArrayObject::class, AsEncryptedCollection::class]);
     }
 
     /**
@@ -2028,7 +1913,7 @@ trait HasAttributes
     }
 
     /**
-     * Merge the cast class and attribute cast attribute back into the model.
+     * Merge the a cast class and attribute cast attribute back into the model.
      *
      * @return void
      */
@@ -2052,6 +1937,8 @@ trait HasAttributes
 
     /**
      * Merge the cast class attribute back into the model.
+     *
+     * @return void
      */
     protected function mergeAttributeFromClassCasts(string $key): void
     {
@@ -2085,6 +1972,8 @@ trait HasAttributes
 
     /**
      * Merge the cast class attribute back into the model.
+     *
+     * @return void
      */
     protected function mergeAttributeFromAttributeCasts(string $key): void
     {
@@ -2100,7 +1989,7 @@ trait HasAttributes
             return;
         }
 
-        $callback = $attribute->set ?: function ($value) use ($key): void {
+        $callback = $attribute->set ?: function ($value) use ($key) {
             $this->attributes[$key] = $value;
         };
 
@@ -2149,6 +2038,7 @@ trait HasAttributes
     /**
      * Set the array of model attributes. No checking is done.
      *
+     * @param  array  $attributes
      * @param  bool  $sync
      * @return $this
      */
@@ -2176,7 +2066,7 @@ trait HasAttributes
     public function getOriginal($key = null, $default = null)
     {
         return (new static)->setRawAttributes(
-            $this->original, sync: true
+            $this->original, $sync = true
         )->getOriginalWithoutRewindingModel($key, $default);
     }
 
@@ -2196,7 +2086,7 @@ trait HasAttributes
         }
 
         return (new Collection($this->original))
-            ->mapWithKeys(fn ($value, $key): array => [$key => $this->transformModelValue($key, $value)])
+            ->mapWithKeys(fn ($value, $key) => [$key => $this->transformModelValue($key, $value)])
             ->all();
     }
 
@@ -2445,11 +2335,8 @@ trait HasAttributes
             return false;
         }
 
-        $attribute = array_key_exists($key, $this->attributes)
-            ? $this->attributes[$key]
-            : Arr::get($this->attributes, $key);
-
-        $original = $this->original[$key];
+        $attribute = Arr::get($this->attributes, $key);
+        $original = Arr::get($this->original, $key);
 
         if ($attribute === $original) {
             return true;
@@ -2469,9 +2356,6 @@ trait HasAttributes
             return abs($this->castAttribute($key, $attribute) - $this->castAttribute($key, $original)) < PHP_FLOAT_EPSILON * 4;
         } elseif ($this->isEncryptedCastable($key) && ! empty(static::currentEncrypter()->getPreviousKeys())) {
             return false;
-        } elseif ($original !== null && $this->hasCast($key, ['encrypted:object', 'encrypted:collection'])) {
-            return $this->fromJson($this->fromEncryptedString($attribute)) ===
-                $this->fromJson($this->fromEncryptedString($original));
         } elseif ($this->hasCast($key, static::$primitiveCastTypes)) {
             return $this->castAttribute($key, $attribute) ===
                 $this->castAttribute($key, $original);
@@ -2529,7 +2413,7 @@ trait HasAttributes
         // instance on retrieval, which makes it quite convenient to work with
         // date fields without having to create a mutator for each property.
         if ($value !== null
-            && in_array($key, $this->getDates(), false)) {
+            && \in_array($key, $this->getDates(), false)) {
             return $this->asDateTime($value);
         }
 
@@ -2564,6 +2448,7 @@ trait HasAttributes
     /**
      * Set the accessors to append to model arrays.
      *
+     * @param  array  $appends
      * @return $this
      */
     public function setAppends(array $appends)
@@ -2581,10 +2466,6 @@ trait HasAttributes
      */
     public function mergeAppends(array $appends)
     {
-        if ($appends === []) {
-            return $this;
-        }
-
         $this->appends = array_values(array_unique(array_merge($this->appends, $appends)));
 
         return $this;
@@ -2598,7 +2479,7 @@ trait HasAttributes
      */
     public function hasAppended($attribute)
     {
-        return in_array($attribute, $this->getAppends());
+        return in_array($attribute, $this->appends);
     }
 
     /**
@@ -2638,7 +2519,7 @@ trait HasAttributes
         $class = $reflection->getName();
 
         static::$getAttributeMutatorCache[$class] = (new Collection($attributeMutatorMethods = static::getAttributeMarkedMutatorMethods($classOrInstance)))
-            ->mapWithKeys(fn ($match): array => [lcfirst(static::$snakeAttributes ? Str::snake($match) : $match) => true])
+            ->mapWithKeys(fn ($match) => [lcfirst(static::$snakeAttributes ? Str::snake($match) : $match) => true])
             ->all();
 
         static::$mutatorCache[$class] = (new Collection(static::getMutatorMethods($class)))
@@ -2670,7 +2551,7 @@ trait HasAttributes
     {
         $instance = is_object($class) ? $class : new $class;
 
-        return (new Collection((new ReflectionClass($instance))->getMethods()))->filter(function ($method) use ($instance): bool {
+        return (new Collection((new ReflectionClass($instance))->getMethods()))->filter(function ($method) use ($instance) {
             $returnType = $method->getReturnType();
 
             if ($returnType instanceof ReflectionNamedType &&

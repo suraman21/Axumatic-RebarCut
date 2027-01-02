@@ -10,14 +10,6 @@ use Illuminate\Support\Collection;
 use ReflectionFunction;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function call_user_func;
-use function count;
-use function in_array;
-use function is_array;
-use function is_null;
-use function is_object;
-use function is_string;
-
 #[AsCommand(name: 'event:list')]
 class EventListCommand extends Command
 {
@@ -73,11 +65,12 @@ class EventListCommand extends Command
     /**
      * Display events and their listeners in JSON.
      *
+     * @param  \Illuminate\Support\Collection  $events
      * @return void
      */
     protected function displayJson(Collection $events)
     {
-        $data = $events->map(function ($listeners, $event): array {
+        $data = $events->map(function ($listeners, $event) {
             return [
                 'event' => strip_tags($this->appendEventInterfaces($event)),
                 'listeners' => (new Collection($listeners))->map(fn ($listener) => strip_tags($listener))->values()->all(),
@@ -90,13 +83,14 @@ class EventListCommand extends Command
     /**
      * Display the events and their listeners for the CLI.
      *
+     * @param  \Illuminate\Support\Collection  $events
      * @return void
      */
     protected function displayForCli(Collection $events)
     {
         $this->newLine();
 
-        $events->each(function ($listeners, $event): void {
+        $events->each(function ($listeners, $event) {
             $this->components->twoColumnDetail($this->appendEventInterfaces($event));
             $this->components->bulletList($listeners);
         });
@@ -137,7 +131,7 @@ class EventListCommand extends Command
                     $events[$event][] = $this->stringifyClosure($rawListener);
                 } elseif (is_array($rawListener) && count($rawListener) === 2) {
                     if (is_object($rawListener[0])) {
-                        $rawListener[0] = $rawListener[0]::class;
+                        $rawListener[0] = get_class($rawListener[0]);
                     }
 
                     $events[$event][] = $this->appendListenerInterfaces(implode('@', $rawListener));
@@ -193,6 +187,7 @@ class EventListCommand extends Command
     /**
      * Get a displayable string representation of a Closure listener.
      *
+     * @param  \Closure  $rawListener
      * @return string
      */
     protected function stringifyClosure(Closure $rawListener)

@@ -3,12 +3,8 @@
 namespace Illuminate\Queue;
 
 use Illuminate\Queue\Attributes\WithoutRelations;
-use Illuminate\Support\Reflector;
 use ReflectionClass;
 use ReflectionProperty;
-
-use function array_key_exists;
-use function is_null;
 
 trait SerializesModels
 {
@@ -26,9 +22,9 @@ trait SerializesModels
         $reflectionClass = new ReflectionClass($this);
 
         [$class, $properties, $classLevelWithoutRelations] = [
-            $this::class,
+            get_class($this),
             $reflectionClass->getProperties(),
-            ! is_null(Reflector::getClassAttribute($this, WithoutRelations::class, ascend: true)),
+            ! empty($reflectionClass->getAttributes(WithoutRelations::class)),
         ];
 
         foreach ($properties as $property) {
@@ -71,13 +67,14 @@ trait SerializesModels
     /**
      * Restore the model after serialization.
      *
+     * @param  array  $values
      * @return void
      */
     public function __unserialize(array $values)
     {
         $properties = (new ReflectionClass($this))->getProperties();
 
-        $class = $this::class;
+        $class = get_class($this);
 
         foreach ($properties as $property) {
             if ($property->isStatic()) {
@@ -105,6 +102,7 @@ trait SerializesModels
     /**
      * Get the property value for the given property.
      *
+     * @param  \ReflectionProperty  $property
      * @return mixed
      */
     protected function getPropertyValue(ReflectionProperty $property)

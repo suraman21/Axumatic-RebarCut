@@ -5,14 +5,12 @@ namespace Illuminate\Validation\Rules;
 use Illuminate\Contracts\Support\Arrayable;
 use Stringable;
 
-use function func_get_args;
 use function Illuminate\Support\enum_value;
-use function is_array;
 
 class DoesntContain implements Stringable
 {
     /**
-     * The values that should not be contained in the attribute.
+     * The values that should be contained in the attribute.
      *
      * @var array
      */
@@ -39,10 +37,10 @@ class DoesntContain implements Stringable
      */
     public function __toString()
     {
-        $values = array_map(function ($value): string {
+        $values = array_map(function ($value) {
             $value = enum_value($value);
 
-            return '"'.str_replace('"', '""', (string) $value).'"';
+            return '"'.str_replace('"', '""', $value).'"';
         }, $this->values);
 
         return 'doesnt_contain:'.implode(',', $values);

@@ -14,18 +14,12 @@ class PaginationServiceProvider extends ServiceProvider
     public function boot()
     {
         $this->loadViewsFrom(__DIR__.'/resources/views', 'pagination');
-    }
 
-    /**
-     * Bootstrap any console services.
-     *
-     * @return void
-     */
-    public function bootConsole()
-    {
-        $this->publishes([
-            __DIR__.'/resources/views' => $this->app->resourcePath('views/vendor/pagination'),
-        ], 'laravel-pagination');
+        if ($this->app->runningInConsole()) {
+            $this->publishes([
+                __DIR__.'/resources/views' => $this->app->resourcePath('views/vendor/pagination'),
+            ], 'laravel-pagination');
+        }
     }
 
     /**

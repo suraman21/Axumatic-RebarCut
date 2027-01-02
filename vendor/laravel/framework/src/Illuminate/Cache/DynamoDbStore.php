@@ -95,15 +95,16 @@ class DynamoDbStore implements LockProvider, Store
      *
      * Items not found in the cache will have a null value.
      *
+     * @param  array  $keys
      * @return array
      */
     public function many(array $keys)
     {
-        if ($keys === []) {
+        if (count($keys) === 0) {
             return [];
         }
 
-        $prefixedKeys = array_map(function ($key): string {
+        $prefixedKeys = array_map(function ($key) {
             return $this->prefix.$key;
         }, $keys);
 
@@ -111,7 +112,7 @@ class DynamoDbStore implements LockProvider, Store
             'RequestItems' => [
                 $this->table => [
                     'ConsistentRead' => false,
-                    'Keys' => (new Collection($prefixedKeys))->map(fn ($key): array => [
+                    'Keys' => (new Collection($prefixedKeys))->map(fn ($key) => [
                         $this->keyAttribute => [
                             'S' => $key,
                         ],
@@ -122,9 +123,9 @@ class DynamoDbStore implements LockProvider, Store
 
         $now = Carbon::now();
 
-        return array_replace(
-            Arr::mapWithKeys($keys, fn ($key): array => [$key => null]),
-            (new Collection($response['Responses'][$this->table]))->mapWithKeys(function ($response) use ($now): array {
+        return array_merge(
+            Arr::mapWithKeys($keys, fn ($key) => [$key => null]),
+            (new Collection($response['Responses'][$this->table]))->mapWithKeys(function ($response) use ($now) {
                 if ($this->isExpired($response, $now)) {
                     $value = null;
                 } else {
@@ -142,6 +143,7 @@ class DynamoDbStore implements LockProvider, Store
     /**
      * Determine if the given item is expired.
      *
+     * @param  array  $item
      * @param  \DateTimeInterface|null  $expiration
      * @return bool
      */
@@ -184,12 +186,13 @@ class DynamoDbStore implements LockProvider, Store
     /**
      * Store multiple items in the cache for a given number of seconds.
      *
+     * @param  array  $values
      * @param  int  $seconds
      * @return bool
      */
     public function putMany(array $values, $seconds)
     {
-        if ($values === []) {
+        if (count($values) === 0) {
             return true;
         }
 
@@ -197,7 +200,7 @@ class DynamoDbStore implements LockProvider, Store
 
         $this->dynamo->batchWriteItem([
             'RequestItems' => [
-                $this->table => (new Collection($values))->map(function ($value, $key) use ($expiration): array {
+                $this->table => (new Collection($values))->map(function ($value, $key) use ($expiration) {
                     return [
                         'PutRequest' => [
                             'Item' => [
@@ -227,8 +230,6 @@ class DynamoDbStore implements LockProvider, Store
      * @param  mixed  $value
      * @param  int  $seconds
      * @return bool
-     *
-     * @throws \Aws\DynamoDb\Exception\DynamoDbException
      */
     public function add($key, $value, $seconds)
     {
@@ -445,43 +446,6 @@ class DynamoDbStore implements LockProvider, Store
 
             throw $e;
         }
-    }
-
-    /**
-     * Adjust the expiration time of a cached item.
-     *
-     * @param  string  $key
-     * @param  int  $seconds
-     * @return bool
-     *
-     * @throws DynamoDbException
-     */
-    public function touch($key, $seconds)
-    {
-        try {
-            $this->dynamo->updateItem([
-                'TableName' => $this->table,
-                'Key' => [$this->keyAttribute => ['S' => $this->getPrefix().$key]],
-                'UpdateExpression' => 'SET #expiry = :expiry',
-                'ConditionExpression' => 'attribute_exists(#key) AND #expiry > :now',
-                'ExpressionAttributeNames' => [
-                    '#key' => $this->keyAttribute,
-                    '#expiry' => $this->expirationAttribute,
-                ],
-                'ExpressionAttributeValues' => [
-                    ':expiry' => ['N' => (string) $this->toTimestamp($seconds)],
-                    ':now' => ['N' => (string) $this->currentTime()],
-                ],
-            ]);
-        } catch (DynamoDbException $e) {
-            if (str_contains($e->getMessage(), 'ConditionalCheckFailed')) {
-                return false;
-            }
-
-            throw $e;
-        }
-
-        return true;
     }
 
     /**

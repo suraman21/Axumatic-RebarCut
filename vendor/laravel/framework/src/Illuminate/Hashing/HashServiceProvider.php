@@ -14,7 +14,7 @@ class HashServiceProvider extends ServiceProvider implements DeferrableProvider
      */
     public function register()
     {
-        $this->app->singleton('hash', function ($app): HashManager {
+        $this->app->singleton('hash', function ($app) {
             return new HashManager($app);
         });
 

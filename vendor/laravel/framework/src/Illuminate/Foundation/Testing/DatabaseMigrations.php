@@ -20,7 +20,7 @@ trait DatabaseMigrations
         $this->refreshTestDatabase();
         $this->afterRefreshingDatabase();
 
-        $this->beforeApplicationDestroyed(function (): void {
+        $this->beforeApplicationDestroyed(function () {
             $this->artisan('migrate:rollback');
 
             RefreshDatabaseState::$migrated = false;

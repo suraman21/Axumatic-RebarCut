@@ -10,11 +10,6 @@ use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Collection;
 
-use function count;
-use function in_array;
-use function is_array;
-use function is_null;
-
 trait SerializesAndRestoresModelIdentifiers
 {
     /**
@@ -33,7 +28,7 @@ trait SerializesAndRestoresModelIdentifiers
                 $withRelations ? $value->getQueueableRelations() : [],
                 $value->getQueueableConnection()
             ))->useCollectionClass(
-                ($collectionClass = $value::class) !== EloquentCollection::class
+                ($collectionClass = get_class($value)) !== EloquentCollection::class
                     ? $collectionClass
                     : null
             );
@@ -41,7 +36,7 @@ trait SerializesAndRestoresModelIdentifiers
 
         if ($value instanceof QueueableEntity) {
             return new ModelIdentifier(
-                $value::class,
+                get_class($value),
                 $value->getQueueableId(),
                 $withRelations ? $value->getQueueableRelations() : [],
                 $value->getQueueableConnection()
@@ -93,15 +88,15 @@ trait SerializesAndRestoresModelIdentifiers
             return $collection;
         }
 
-        $collection = $collection->keyBy->getQueueableId();
+        $collection = $collection->keyBy->getKey();
 
-        $collectionClass = $collection::class;
+        $collectionClass = get_class($collection);
 
-        return (new $collectionClass(
+        return new $collectionClass(
             (new Collection($value->id))
                 ->map(fn ($id) => $collection[$id] ?? null)
                 ->filter()
-        ))->loadMissing($value->relations ?? []);
+        );
     }
 
     /**

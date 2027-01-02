@@ -2,8 +2,6 @@
 
 namespace Illuminate\Console\View\Components\Mutators;
 
-use function function_exists;
-
 class EnsureRelativePaths
 {
     /**

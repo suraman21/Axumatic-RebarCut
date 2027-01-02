@@ -2,8 +2,6 @@
 
 namespace Illuminate\Filesystem;
 
-use function function_exists;
-
 if (! function_exists('Illuminate\Filesystem\join_paths')) {
     /**
      * Join the given paths together.

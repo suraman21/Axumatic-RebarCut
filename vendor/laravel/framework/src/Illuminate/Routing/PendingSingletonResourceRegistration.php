@@ -5,9 +5,6 @@ namespace Illuminate\Routing;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Macroable;
 
-use function func_get_args;
-use function is_array;
-
 class PendingSingletonResourceRegistration
 {
     use CreatesRegularExpressionRouteConstraints, Macroable;
@@ -50,8 +47,10 @@ class PendingSingletonResourceRegistration
     /**
      * Create a new pending singleton resource registration instance.
      *
+     * @param  \Illuminate\Routing\ResourceRegistrar  $registrar
      * @param  string  $name
      * @param  string  $controller
+     * @param  array  $options
      */
     public function __construct(ResourceRegistrar $registrar, $name, $controller, array $options)
     {
@@ -267,24 +266,9 @@ class PendingSingletonResourceRegistration
     }
 
     /**
-     * Add metadata to the registered singleton resource routes.
-     *
-     * @return $this
-     */
-    public function metadata(array $metadata)
-    {
-        $this->options['metadata'] = RouteGroup::mergeMetadata(
-            $this->options['metadata'] ?? [],
-            $metadata
-        );
-
-        return $this;
-    }
-
-    /**
      * Register the singleton resource route.
      *
-     * @return \Illuminate\Routing\RouteCollection|null
+     * @return \Illuminate\Routing\RouteCollection
      */
     public function register()
     {
@@ -297,6 +281,8 @@ class PendingSingletonResourceRegistration
 
     /**
      * Handle the object's destruction.
+     *
+     * @return void
      */
     public function __destruct()
     {

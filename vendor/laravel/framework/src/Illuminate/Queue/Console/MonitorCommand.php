@@ -8,7 +8,6 @@ use Illuminate\Contracts\Queue\Factory;
 use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Stringable;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'queue:monitor')]
@@ -47,6 +46,9 @@ class MonitorCommand extends Command
 
     /**
      * Create a new queue monitor command.
+     *
+     * @param  \Illuminate\Contracts\Queue\Factory  $manager
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      */
     public function __construct(Factory $manager, Dispatcher $events)
     {
@@ -86,7 +88,7 @@ class MonitorCommand extends Command
      */
     protected function parseQueues($queues)
     {
-        return (new Stringable($queues))->explode(',')->map(function ($queue): array {
+        return (new Collection(explode(',', $queues)))->map(function ($queue) {
             [$connection, $queue] = array_pad(explode(':', $queue, 2), 2, null);
 
             if (! isset($queue)) {
@@ -98,10 +100,18 @@ class MonitorCommand extends Command
                 'connection' => $connection,
                 'queue' => $queue,
                 'size' => $size = $this->manager->connection($connection)->size($queue),
-                'pending' => $this->manager->connection($connection)->pendingSize($queue),
-                'delayed' => $this->manager->connection($connection)->delayedSize($queue),
-                'reserved' => $this->manager->connection($connection)->reservedSize($queue),
-                'oldest_pending' => $this->manager->connection($connection)->creationTimeOfOldestPendingJob($queue),
+                'pending' => method_exists($this->manager->connection($connection), 'pendingSize')
+                    ? $this->manager->connection($connection)->pendingSize($queue)
+                    : null,
+                'delayed' => method_exists($this->manager->connection($connection), 'delayedSize')
+                    ? $this->manager->connection($connection)->delayedSize($queue)
+                    : null,
+                'reserved' => method_exists($this->manager->connection($connection), 'reservedSize')
+                    ? $this->manager->connection($connection)->reservedSize($queue)
+                    : null,
+                'oldest_pending' => method_exists($this->manager->connection($connection), 'creationTimeOfOldestPendingJob')
+                    ? $this->manager->connection($connection)->creationTimeOfOldestPendingJob($queue)
+                    : null,
                 'status' => $size >= $this->option('max') ? '<fg=yellow;options=bold>ALERT</>' : '<fg=green;options=bold>OK</>',
             ];
         });
@@ -110,6 +120,7 @@ class MonitorCommand extends Command
     /**
      * Display the queue sizes in the console.
      *
+     * @param  \Illuminate\Support\Collection  $queues
      * @return void
      */
     protected function displaySizes(Collection $queues)
@@ -118,7 +129,7 @@ class MonitorCommand extends Command
 
         $this->components->twoColumnDetail('<fg=gray>Queue name</>', '<fg=gray>Size / Status</>');
 
-        $queues->each(function ($queue): void {
+        $queues->each(function ($queue) {
             $name = '['.$queue['connection'].'] '.$queue['queue'];
             $status = '['.$queue['size'].'] '.$queue['status'];
 
@@ -139,12 +150,13 @@ class MonitorCommand extends Command
     /**
      * Fire the monitoring events.
      *
+     * @param  \Illuminate\Support\Collection  $queues
      * @return void
      */
     protected function dispatchEvents(Collection $queues)
     {
         foreach ($queues as $queue) {
-            if ($queue['status'] === '<fg=green;options=bold>OK</>') {
+            if ($queue['status'] == '<fg=green;options=bold>OK</>') {
                 continue;
             }
 
@@ -153,10 +165,6 @@ class MonitorCommand extends Command
                     $queue['connection'],
                     $queue['queue'],
                     $queue['size'],
-                    $queue['pending'],
-                    $queue['delayed'],
-                    $queue['reserved'],
-                    $queue['oldest_pending'],
                 )
             );
         }

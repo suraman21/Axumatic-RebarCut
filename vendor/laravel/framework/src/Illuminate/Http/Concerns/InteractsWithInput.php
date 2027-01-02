@@ -3,17 +3,12 @@
 namespace Illuminate\Http\Concerns;
 
 use Illuminate\Http\UploadedFile;
-use Illuminate\Image\Image;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Fluent;
 use Illuminate\Support\Traits\Dumpable;
 use Illuminate\Support\Traits\InteractsWithData;
 use SplFileInfo;
 use Symfony\Component\HttpFoundation\InputBag;
-
-use function func_get_args;
-use function is_array;
-use function is_null;
 
 trait InteractsWithInput
 {
@@ -127,9 +122,6 @@ trait InteractsWithInput
                 } elseif (is_array($inputValue) && is_array($value)) {
                     // Recursively merge nested arrays
                     $input[$key] = $this->mergeFilesWithInput($inputValue, $value);
-                } elseif (is_array($value)) {
-                    // Nested files must still be validated
-                    $input[$key] = $value;
                 }
             } else {
                 $input[$key] = $value;
@@ -140,10 +132,10 @@ trait InteractsWithInput
     }
 
     /**
-     * Get the keys of non-empty input values that collide with uploaded files.
+     * Get the keys of non-empty input values that shadow uploaded files.
      *
-     * Because only one of the colliding values is validated, the values that
-     * are returned by "input()" or "file()" may not have been validated.
+     * Because input takes precedence over files with the same key, the data
+     * being validated would not contain the files returned by "file()".
      *
      * @return list<string>
      */
@@ -153,7 +145,7 @@ trait InteractsWithInput
     }
 
     /**
-     * Recursively find non-empty input values that collide with uploaded files.
+     * Recursively find non-empty input values that shadow uploaded files.
      *
      * @param  array  $input
      * @param  array  $files
@@ -195,6 +187,7 @@ trait InteractsWithInput
      * Retrieve input from the request as a Fluent object instance.
      *
      * @param  array|string|null  $key
+     * @param  array  $default
      * @return \Illuminate\Support\Fluent
      */
     public function fluent($key = null, array $default = [])
@@ -260,7 +253,7 @@ trait InteractsWithInput
     {
         $files = $this->files->all();
 
-        return $this->convertedFiles ??= $this->convertUploadedFiles($files);
+        return $this->convertedFiles = $this->convertedFiles ?? $this->convertUploadedFiles($files);
     }
 
     /**
@@ -294,7 +287,13 @@ trait InteractsWithInput
             $files = [$files];
         }
 
-        return array_any($files, fn ($file) => $this->isValidFile($file));
+        foreach ($files as $file) {
+            if ($this->isValidFile($file)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -318,20 +317,6 @@ trait InteractsWithInput
     public function file($key = null, $default = null)
     {
         return data_get($this->allFiles(), $key, $default);
-    }
-
-    /**
-     * Retrieve a file from the request as an image instance.
-     */
-    public function image(string $key): ?Image
-    {
-        $file = $this->file($key);
-
-        if (! $file instanceof UploadedFile) {
-            return null;
-        }
-
-        return new Image(fn () => $file->getContent(), $file);
     }
 
     /**
@@ -377,7 +362,7 @@ trait InteractsWithInput
     {
         $keys = is_array($keys) ? $keys : func_get_args();
 
-        dump($keys !== [] ? $this->only($keys) : $this->all());
+        dump(count($keys) > 0 ? $this->only($keys) : $this->all());
 
         return $this;
     }

@@ -24,10 +24,12 @@ class CacheCommandMutex implements CommandMutex
      *
      * @var string|null
      */
-    public $store;
+    public $store = null;
 
     /**
      * Create a new command mutex.
+     *
+     * @param  \Illuminate\Contracts\Cache\Factory  $cache
      */
     public function __construct(Cache $cache)
     {
@@ -71,7 +73,7 @@ class CacheCommandMutex implements CommandMutex
         if ($this->shouldUseLocks($store->getStore())) {
             $lock = $store->getStore()->lock($this->commandMutexName($command));
 
-            return tap(! $lock->get(), function ($exists) use ($lock): void {
+            return tap(! $lock->get(), function ($exists) use ($lock) {
                 if ($exists) {
                     $lock->release();
                 }

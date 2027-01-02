@@ -5,7 +5,6 @@ namespace Illuminate\Broadcasting;
 use Illuminate\Support\Arr;
 
 use function Illuminate\Support\enum_value;
-use function is_null;
 
 trait InteractsWithBroadcasting
 {

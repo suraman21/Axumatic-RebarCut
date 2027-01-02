@@ -8,9 +8,6 @@ use Illuminate\Support\InteractsWithTime;
 use Illuminate\Support\Traits\Macroable;
 use Symfony\Component\HttpFoundation\Cookie;
 
-use function is_bool;
-use function is_null;
-
 class CookieJar implements JarContract
 {
     use InteractsWithTime, Macroable;
@@ -39,14 +36,14 @@ class CookieJar implements JarContract
     /**
      * The default SameSite option (defaults to lax).
      *
-     * @var string|null
+     * @var string
      */
     protected $sameSite = 'lax';
 
     /**
-     * All of the cookies queued for sending, keyed by name and then by path.
+     * All of the cookies queued for sending.
      *
-     * @var array<string, array<string, \Symfony\Component\HttpFoundation\Cookie>>
+     * @var \Symfony\Component\HttpFoundation\Cookie[]
      */
     protected $queued = [];
 
@@ -119,26 +116,20 @@ class CookieJar implements JarContract
     /**
      * Get a queued cookie instance.
      *
-     * @template TQueuedDefault
-     *
      * @param  string  $key
-     * @param  TQueuedDefault|(\Closure(): TQueuedDefault)  $default
+     * @param  mixed  $default
      * @param  string|null  $path
-     * @return \Symfony\Component\HttpFoundation\Cookie|TQueuedDefault
+     * @return \Symfony\Component\HttpFoundation\Cookie|null
      */
     public function queued($key, $default = null, $path = null)
     {
-        $queued = $this->queued[$key] ?? null;
-
-        if ($queued === null) {
-            return value($default);
-        }
+        $queued = Arr::get($this->queued, $key, $default);
 
         if ($path === null) {
             return Arr::last($queued, null, $default);
         }
 
-        return $queued[$path] ?? value($default);
+        return Arr::get($queued, $path, $default);
     }
 
     /**
@@ -152,10 +143,12 @@ class CookieJar implements JarContract
         if (isset($parameters[0]) && $parameters[0] instanceof Cookie) {
             $cookie = $parameters[0];
         } else {
-            $cookie = $this->make(...$parameters);
+            $cookie = $this->make(...array_values($parameters));
         }
 
-        $this->queued[$cookie->getName()] ??= [];
+        if (! isset($this->queued[$cookie->getName()])) {
+            $this->queued[$cookie->getName()] = [];
+        }
 
         $this->queued[$cookie->getName()][$cookie->getPath()] = $cookie;
     }

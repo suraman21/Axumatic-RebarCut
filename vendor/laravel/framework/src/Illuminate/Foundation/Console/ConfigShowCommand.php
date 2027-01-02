@@ -6,13 +6,6 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function is_array;
-use function is_bool;
-use function is_null;
-use function is_object;
-use function is_string;
-use function sprintf;
-
 #[AsCommand(name: 'config:show')]
 class ConfigShowCommand extends Command
 {
@@ -47,7 +40,7 @@ class ConfigShowCommand extends Command
         $this->render($config);
         $this->newLine();
 
-        return self::SUCCESS;
+        return Command::SUCCESS;
     }
 
     /**
@@ -121,7 +114,7 @@ class ConfigShowCommand extends Command
             is_null($value) => '<fg=#ef8414;options=bold>null</>',
             is_numeric($value) => "<fg=#ef8414;options=bold>{$value}</>",
             is_array($value) => '[]',
-            is_object($value) => $value::class,
+            is_object($value) => get_class($value),
             is_string($value) => $value,
             default => print_r($value, true),
         };

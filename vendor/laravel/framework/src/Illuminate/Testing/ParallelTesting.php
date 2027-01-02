@@ -5,8 +5,6 @@ namespace Illuminate\Testing;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Str;
 
-use function call_user_func;
-
 class ParallelTesting
 {
     /**
@@ -74,6 +72,8 @@ class ParallelTesting
 
     /**
      * Create a new parallel testing instance.
+     *
+     * @param  \Illuminate\Contracts\Container\Container  $container
      */
     public function __construct(Container $container)
     {
@@ -175,7 +175,7 @@ class ParallelTesting
      */
     public function callSetUpProcessCallbacks()
     {
-        $this->whenRunningInParallel(function (): void {
+        $this->whenRunningInParallel(function () {
             foreach ($this->setUpProcessCallbacks as $callback) {
                 $this->container->call($callback, [
                     'token' => $this->token(),
@@ -192,7 +192,7 @@ class ParallelTesting
      */
     public function callSetUpTestCaseCallbacks($testCase)
     {
-        $this->whenRunningInParallel(function () use ($testCase): void {
+        $this->whenRunningInParallel(function () use ($testCase) {
             foreach ($this->setUpTestCaseCallbacks as $callback) {
                 $this->container->call($callback, [
                     'testCase' => $testCase,
@@ -210,7 +210,7 @@ class ParallelTesting
      */
     public function callSetUpTestDatabaseBeforeMigratingCallbacks($database)
     {
-        $this->whenRunningInParallel(function () use ($database): void {
+        $this->whenRunningInParallel(function () use ($database) {
             foreach ($this->setUpTestDatabaseBeforeMigratingCallbacks as $callback) {
                 $this->container->call($callback, [
                     'database' => $database,
@@ -228,7 +228,7 @@ class ParallelTesting
      */
     public function callSetUpTestDatabaseCallbacks($database)
     {
-        $this->whenRunningInParallel(function () use ($database): void {
+        $this->whenRunningInParallel(function () use ($database) {
             foreach ($this->setUpTestDatabaseCallbacks as $callback) {
                 $this->container->call($callback, [
                     'database' => $database,
@@ -245,7 +245,7 @@ class ParallelTesting
      */
     public function callTearDownProcessCallbacks()
     {
-        $this->whenRunningInParallel(function (): void {
+        $this->whenRunningInParallel(function () {
             foreach ($this->tearDownProcessCallbacks as $callback) {
                 $this->container->call($callback, [
                     'token' => $this->token(),
@@ -262,7 +262,7 @@ class ParallelTesting
      */
     public function callTearDownTestCaseCallbacks($testCase)
     {
-        $this->whenRunningInParallel(function () use ($testCase): void {
+        $this->whenRunningInParallel(function () use ($testCase) {
             foreach ($this->tearDownTestCaseCallbacks as $callback) {
                 $this->container->call($callback, [
                     'testCase' => $testCase,

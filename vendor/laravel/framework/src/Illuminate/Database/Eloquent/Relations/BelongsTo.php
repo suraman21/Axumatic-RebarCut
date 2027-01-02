@@ -10,23 +10,18 @@ use Illuminate\Database\Eloquent\Relations\Concerns\InteractsWithDictionary;
 use Illuminate\Database\Eloquent\Relations\Concerns\SupportsDefaultModels;
 
 use function Illuminate\Support\enum_value;
-use function in_array;
-use function is_null;
 
 /**
  * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
  * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
  *
- * @template-covariant TResult of TRelatedModel|null = TRelatedModel|null
- *
- * @extends \Illuminate\Database\Eloquent\Relations\Relation<TRelatedModel, TDeclaringModel, TResult>
+ * @extends \Illuminate\Database\Eloquent\Relations\Relation<TRelatedModel, TDeclaringModel, ?TRelatedModel>
  */
 class BelongsTo extends Relation
 {
-    use ComparesRelatedModels, InteractsWithDictionary;
-
-    /** @use SupportsDefaultModels<TRelatedModel, TDeclaringModel> */
-    use SupportsDefaultModels;
+    use ComparesRelatedModels,
+        InteractsWithDictionary,
+        SupportsDefaultModels;
 
     /**
      * The child model instance of the relation.
@@ -36,21 +31,41 @@ class BelongsTo extends Relation
     protected $child;
 
     /**
+     * The foreign key of the parent model.
+     *
+     * @var string
+     */
+    protected $foreignKey;
+
+    /**
+     * The associated key on the parent model.
+     *
+     * @var string
+     */
+    protected $ownerKey;
+
+    /**
+     * The name of the relationship.
+     *
+     * @var string
+     */
+    protected $relationName;
+
+    /**
      * Create a new belongs to relationship instance.
      *
      * @param  \Illuminate\Database\Eloquent\Builder<TRelatedModel>  $query
      * @param  TDeclaringModel  $child
-     * @param  string  $foreignKey  The foreign key of the parent model.
-     * @param  string  $ownerKey  The associated key on the parent model.
-     * @param  string  $relationName  The name of the relationship.
+     * @param  string  $foreignKey
+     * @param  string  $ownerKey
+     * @param  string  $relationName
      */
-    public function __construct(
-        Builder $query,
-        Model $child,
-        protected $foreignKey,
-        protected $ownerKey,
-        protected $relationName,
-    ) {
+    public function __construct(Builder $query, Model $child, $foreignKey, $ownerKey, $relationName)
+    {
+        $this->ownerKey = $ownerKey;
+        $this->relationName = $relationName;
+        $this->foreignKey = $foreignKey;
+
         // In the underlying base relationship class, this variable is referred to as
         // the "parent" since most relationships are not inversed. But, since this
         // one is we will create a "child" variable for much better readability.
@@ -197,11 +212,9 @@ class BelongsTo extends Relation
     }
 
     /**
-     * Dissociate previously associated model from the given parent.
+     * Alias of "dissociate" method.
      *
      * @return TDeclaringModel
-     *
-     * @deprecated Use the `dissociate()` method instead.
      */
     public function disassociate()
     {

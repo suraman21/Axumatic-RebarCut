@@ -9,20 +9,13 @@ use Illuminate\Contracts\Routing\UrlRoutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\InteractsWithTime;
 use Illuminate\Support\Str;
-use Illuminate\Support\Stringable;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
-
-use function array_key_exists;
-use function call_user_func;
-use function count;
-use function in_array;
-use function is_array;
-use function is_null;
-use function is_string;
 
 class UrlGenerator implements UrlGeneratorContract
 {
@@ -45,21 +38,21 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * The asset root URL.
      *
-     * @var string|null
+     * @var string
      */
     protected $assetRoot;
 
     /**
      * The forced URL root.
      *
-     * @var string|null
+     * @var string
      */
     protected $forcedRoot;
 
     /**
      * The forced scheme for URLs.
      *
-     * @var string|null
+     * @var string
      */
     protected $forceScheme;
 
@@ -129,6 +122,8 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Create a new URL Generator instance.
      *
+     * @param  \Illuminate\Routing\RouteCollectionInterface  $routes
+     * @param  \Illuminate\Http\Request  $request
      * @param  string|null  $assetRoot
      */
     public function __construct(RouteCollectionInterface $routes, Request $request, $assetRoot = null)
@@ -188,17 +183,9 @@ class UrlGenerator implements UrlGeneratorContract
      */
     public function previousPath($fallback = false)
     {
-        $previousPath = parse_url($this->previous($fallback), PHP_URL_PATH);
+        $previousPath = str_replace($this->to('/'), '', rtrim(preg_replace('/\?.*/', '', $this->previous($fallback)), '/'));
 
-        if (! is_string($previousPath) || $previousPath === '') {
-            return '/';
-        }
-
-        $basePath = parse_url($this->to('/'), PHP_URL_PATH) ?: '';
-
-        $previousPath = $basePath !== '/' ? preg_replace('#^'.preg_quote($basePath, '#').'#', '', $previousPath) : $previousPath;
-
-        return rtrim($previousPath, '/') ?: '/';
+        return $previousPath === '' ? '/' : $previousPath;
     }
 
     /**
@@ -229,7 +216,7 @@ class UrlGenerator implements UrlGeneratorContract
         }
 
         $tail = implode('/', array_map(
-            rawurlencode(...), (array) $this->formatParameters($extra))
+            'rawurlencode', (array) $this->formatParameters($extra))
         );
 
         // Once we have the scheme we will compile the "tail" by collapsing the values
@@ -351,7 +338,9 @@ class UrlGenerator implements UrlGeneratorContract
             return $secure ? 'https://' : 'http://';
         }
 
-        $this->cachedScheme ??= $this->forceScheme ?: $this->request->getScheme().'://';
+        if (is_null($this->cachedScheme)) {
+            $this->cachedScheme = $this->forceScheme ?: $this->request->getScheme().'://';
+        }
 
         return $this->cachedScheme;
     }
@@ -374,7 +363,7 @@ class UrlGenerator implements UrlGeneratorContract
         );
 
         if ($expiration) {
-            $parameters += ['expires' => $this->availableAt($expiration)];
+            $parameters = $parameters + ['expires' => $this->availableAt($expiration)];
         }
 
         ksort($parameters);
@@ -430,7 +419,9 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Determine if the given request has a valid signature.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @param  bool  $absolute
+     * @param  \Closure|array  $ignoreQuery
      * @return bool
      */
     public function hasValidSignature(Request $request, $absolute = true, Closure|array $ignoreQuery = [])
@@ -442,6 +433,8 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Determine if the given request has a valid signature for a relative URL.
      *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \Closure|array  $ignoreQuery
      * @return bool
      */
     public function hasValidRelativeSignature(Request $request, Closure|array $ignoreQuery = [])
@@ -452,22 +445,18 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Determine if the signature from the given request matches the URL.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @param  bool  $absolute
+     * @param  \Closure|array  $ignoreQuery
      * @return bool
      */
     public function hasCorrectSignature(Request $request, $absolute = true, Closure|array $ignoreQuery = [])
     {
-        $signature = $request->query('signature');
-
-        if (! is_string($signature)) {
-            return false;
-        }
-
         $url = $absolute
             ? rtrim($request->getSchemeAndHttpHost().$request->getBaseUrl().$request->getPathInfo(), '/')
             : '/'.$request->path();
 
-        $queryString = (new Stringable((string) ($request->server->get('VAPOR_RAW_QUERY_STRING') ?? $request->server->get('QUERY_STRING'))))->explode('&')
+        $queryString = (new Collection(explode('&', (string) $request->server->get('QUERY_STRING'))))
             ->reject(function ($parameter) use ($ignoreQuery) {
                 $parameter = Str::before($parameter, '=');
 
@@ -476,9 +465,7 @@ class UrlGenerator implements UrlGeneratorContract
                 }
 
                 if ($ignoreQuery instanceof Closure) {
-                    parse_str($parameter.'=', $resolved);
-
-                    return $ignoreQuery((string) (array_key_first($resolved) ?? $parameter));
+                    return $ignoreQuery($parameter);
                 }
 
                 return in_array($parameter, $ignoreQuery);
@@ -491,44 +478,54 @@ class UrlGenerator implements UrlGeneratorContract
 
         $keys = is_array($keys) ? $keys : [$keys];
 
-        return array_any($keys, fn ($key) => hash_equals(
-            hash_hmac('sha256', $original, $key),
-            $signature
-        ));
+        $signature = $request->query('signature');
+
+        if (! is_string($signature)) {
+            return false;
+        }
+
+        foreach ($keys as $key) {
+            if (hash_equals(
+                hash_hmac('sha256', $original, $key),
+                $signature
+            )) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * Determine if the expires timestamp from the given request is not from the past.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @return bool
      */
     public function signatureHasNotExpired(Request $request)
     {
-        $queryString = (string) ($request->server->get('VAPOR_RAW_QUERY_STRING') ?? $request->server->get('QUERY_STRING'));
+        $expires = $request->query('expires');
 
-        $expirations = [];
+        if (is_null($expires)) {
+            $queryString = match (true) {
+                $request->server->has('VAPOR_RAW_QUERY_STRING') => $request->server->get('VAPOR_RAW_QUERY_STRING'),
+                default => (string) $request->server->get('QUERY_STRING'),
+            };
 
-        foreach (explode('&', $queryString) as $parameter) {
-            parse_str($parameter, $query);
+            foreach (explode('&', (string) $queryString) as $parameter) {
+                $query = HeaderUtils::parseQuery($parameter);
 
-            if (array_key_exists('expires', $query)) {
-                $expirations[] = $query['expires'];
+                if (array_key_exists('expires', $query)) {
+                    $expires = $query['expires'];
+                }
             }
         }
 
-        if ($expirations === [] && ! is_null($expires = $request->query('expires'))) {
-            $expirations[] = $expires;
-        }
-
-        if ($expirations === []) {
-            return true;
-        }
-
-        if (count($expirations) > 1 || ! is_string($expirations[0]) || ! ctype_digit($expirations[0])) {
+        if ($expires !== null && ! is_string($expires)) {
             return false;
         }
 
-        return Carbon::now()->getTimestamp() <= (int) $expirations[0];
+        return ! ($expires && Carbon::now()->getTimestamp() > $expires);
     }
 
     /**
@@ -661,7 +658,9 @@ class UrlGenerator implements UrlGeneratorContract
     public function formatRoot($scheme, $root = null)
     {
         if (is_null($root)) {
-            $this->cachedRoot ??= $this->forcedRoot ?: $this->request->root();
+            if (is_null($this->cachedRoot)) {
+                $this->cachedRoot = $this->forcedRoot ?: $this->request->root();
+            }
 
             $root = $this->cachedRoot;
         }
@@ -726,6 +725,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the default named parameters used by the URL generator.
      *
+     * @param  array  $defaults
      * @return void
      */
     public function defaults(array $defaults)
@@ -772,6 +772,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the URL origin for all generated URLs.
      *
+     * @param  string|null  $root
      * @return void
      */
     public function useOrigin(?string $root)
@@ -797,6 +798,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the URL origin for all generated asset URLs.
      *
+     * @param  string|null  $root
      * @return void
      */
     public function useAssetOrigin(?string $root)
@@ -807,6 +809,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set a callback to be used to format the host of generated URLs.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function formatHostUsing(Closure $callback)
@@ -819,6 +822,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set a callback to be used to format the path of generated URLs.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function formatPathUsing(Closure $callback)
@@ -853,6 +857,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the current request instance.
      *
+     * @param  \Illuminate\Http\Request  $request
      * @return void
      */
     public function setRequest(Request $request)
@@ -862,7 +867,7 @@ class UrlGenerator implements UrlGeneratorContract
         $this->cachedRoot = null;
         $this->cachedScheme = null;
 
-        tap($this->routeGenerator?->defaultParameters ?: [], function ($defaults): void {
+        tap($this->routeGenerator?->defaultParameters ?: [], function ($defaults) {
             $this->routeGenerator = null;
 
             if (! empty($defaults)) {
@@ -874,6 +879,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the route collection.
      *
+     * @param  \Illuminate\Routing\RouteCollectionInterface  $routes
      * @return $this
      */
     public function setRoutes(RouteCollectionInterface $routes)
@@ -898,6 +904,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the session resolver for the generator.
      *
+     * @param  callable  $sessionResolver
      * @return $this
      */
     public function setSessionResolver(callable $sessionResolver)
@@ -910,6 +917,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the encryption key resolver.
      *
+     * @param  callable  $keyResolver
      * @return $this
      */
     public function setKeyResolver(callable $keyResolver)
@@ -922,6 +930,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Clone a new instance of the URL generator with a different encryption key resolver.
      *
+     * @param  callable  $keyResolver
      * @return \Illuminate\Routing\UrlGenerator
      */
     public function withKeyResolver(callable $keyResolver)
@@ -932,6 +941,7 @@ class UrlGenerator implements UrlGeneratorContract
     /**
      * Set the callback that should be used to attempt to resolve missing named routes.
      *
+     * @param  callable  $missingNamedRouteResolver
      * @return $this
      */
     public function resolveMissingNamedRoutesUsing(callable $missingNamedRouteResolver)

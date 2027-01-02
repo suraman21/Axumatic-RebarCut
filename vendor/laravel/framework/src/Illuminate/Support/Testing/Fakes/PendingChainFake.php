@@ -6,9 +6,6 @@ use Closure;
 use Illuminate\Foundation\Bus\PendingChain;
 use Illuminate\Queue\CallQueuedClosure;
 
-use function func_get_args;
-use function is_string;
-
 class PendingChainFake extends PendingChain
 {
     /**
@@ -21,6 +18,7 @@ class PendingChainFake extends PendingChain
     /**
      * Create a new pending chain instance.
      *
+     * @param  \Illuminate\Support\Testing\Fakes\BusFake  $bus
      * @param  mixed  $job
      * @param  array  $chain
      */

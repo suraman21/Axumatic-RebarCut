@@ -8,8 +8,6 @@ use Illuminate\Http\Request;
 use Illuminate\Pipeline\Pipeline as BasePipeline;
 use Throwable;
 
-use function is_object;
-
 /**
  * This extended pipeline catches any exceptions that occur during each slice.
  *
@@ -34,6 +32,7 @@ class Pipeline extends BasePipeline
      * Handle the given exception.
      *
      * @param  mixed  $passable
+     * @param  \Throwable  $e
      * @return mixed
      *
      * @throws \Throwable

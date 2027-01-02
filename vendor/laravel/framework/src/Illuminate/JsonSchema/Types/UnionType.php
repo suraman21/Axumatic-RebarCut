@@ -4,8 +4,6 @@ namespace Illuminate\JsonSchema\Types;
 
 use InvalidArgumentException;
 
-use function in_array;
-
 class UnionType extends Type
 {
     /**
@@ -31,12 +29,12 @@ class UnionType extends Type
      */
     public function __construct(array $types)
     {
-        $names = array_map(strval(...), $types);
+        $names = array_map('strval', $types);
 
         if (in_array('null', $names, true)) {
             $this->nullable();
 
-            $names = array_filter($names, static fn (string $name): bool => $name !== 'null');
+            $names = array_filter($names, static fn (string $name) => $name !== 'null');
         }
 
         foreach ($names as $name) {

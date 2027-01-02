@@ -16,11 +16,6 @@ use ReflectionClass;
 use ReflectionFunction;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-use function call_user_func;
-use function is_callable;
-use function is_null;
-use function is_string;
-
 abstract class Broadcaster implements BroadcasterContract
 {
     /**
@@ -28,7 +23,7 @@ abstract class Broadcaster implements BroadcasterContract
      *
      * @var \Closure|null
      */
-    protected $authenticatedUserCallback;
+    protected $authenticatedUserCallback = null;
 
     /**
      * The registered channel authenticators.
@@ -47,7 +42,7 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * The binding registrar instance.
      *
-     * @var \Illuminate\Contracts\Routing\BindingRegistrar|null
+     * @var \Illuminate\Contracts\Routing\BindingRegistrar
      */
     protected $bindingRegistrar;
 
@@ -71,6 +66,7 @@ abstract class Broadcaster implements BroadcasterContract
      *
      * See: https://pusher.com/docs/channels/library_auth_reference/auth-signatures/#user-authentication.
      *
+     * @param  \Closure  $callback
      * @return void
      */
     public function resolveAuthenticatedUserUsing(Closure $callback)
@@ -284,11 +280,12 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * Format the channel array into an array of strings.
      *
+     * @param  array  $channels
      * @return array
      */
     protected function formatChannels(array $channels)
     {
-        return array_map(function ($channel): string {
+        return array_map(function ($channel) {
             return (string) $channel;
         }, $channels);
     }
@@ -296,7 +293,7 @@ abstract class Broadcaster implements BroadcasterContract
     /**
      * Get the model binding registrar instance.
      *
-     * @return \Illuminate\Contracts\Routing\BindingRegistrar|null
+     * @return \Illuminate\Contracts\Routing\BindingRegistrar
      */
     protected function binder()
     {

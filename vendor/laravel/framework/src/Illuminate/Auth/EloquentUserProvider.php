@@ -8,9 +8,6 @@ use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Contracts\Hashing\Hasher as HasherContract;
 use Illuminate\Contracts\Support\Arrayable;
 
-use function is_array;
-use function is_null;
-
 class EloquentUserProvider implements UserProvider
 {
     /**
@@ -37,6 +34,7 @@ class EloquentUserProvider implements UserProvider
     /**
      * Create a new database user provider.
      *
+     * @param  \Illuminate\Contracts\Hashing\Hasher  $hasher
      * @param  string  $model
      */
     public function __construct(HasherContract $hasher, $model)
@@ -107,17 +105,18 @@ class EloquentUserProvider implements UserProvider
     /**
      * Retrieve a user by the given credentials.
      *
+     * @param  array  $credentials
      * @return (\Illuminate\Contracts\Auth\Authenticatable&\Illuminate\Database\Eloquent\Model)|null
      */
     public function retrieveByCredentials(#[\SensitiveParameter] array $credentials)
     {
         $credentials = array_filter(
             $credentials,
-            fn ($key): bool => ! str_contains($key, 'password'),
+            fn ($key) => ! str_contains($key, 'password'),
             ARRAY_FILTER_USE_KEY
         );
 
-        if ($credentials === []) {
+        if (empty($credentials)) {
             return;
         }
 
@@ -142,6 +141,8 @@ class EloquentUserProvider implements UserProvider
     /**
      * Validate a user against the given credentials.
      *
+     * @param  \Illuminate\Contracts\Auth\Authenticatable  $user
+     * @param  array  $credentials
      * @return bool
      */
     public function validateCredentials(UserContract $user, #[\SensitiveParameter] array $credentials)
@@ -161,6 +162,8 @@ class EloquentUserProvider implements UserProvider
      * Rehash the user's password if required and supported.
      *
      * @param  \Illuminate\Contracts\Auth\Authenticatable&\Illuminate\Database\Eloquent\Model  $user
+     * @param  array  $credentials
+     * @param  bool  $force
      * @return void
      */
     public function rehashPasswordIfRequired(UserContract $user, #[\SensitiveParameter] array $credentials, bool $force = false)
@@ -218,6 +221,7 @@ class EloquentUserProvider implements UserProvider
     /**
      * Sets the hasher implementation.
      *
+     * @param  \Illuminate\Contracts\Hashing\Hasher  $hasher
      * @return $this
      */
     public function setHasher(HasherContract $hasher)

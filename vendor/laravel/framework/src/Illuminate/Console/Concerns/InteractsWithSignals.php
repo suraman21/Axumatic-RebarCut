@@ -5,8 +5,6 @@ namespace Illuminate\Console\Concerns;
 use Illuminate\Console\Signals;
 use Illuminate\Support\Collection;
 
-use function is_null;
-
 trait InteractsWithSignals
 {
     /**
@@ -27,7 +25,7 @@ trait InteractsWithSignals
      */
     public function trap($signals, $callback)
     {
-        Signals::whenAvailable(function () use ($signals, $callback): void {
+        Signals::whenAvailable(function () use ($signals, $callback) {
             $this->signals ??= new Signals(
                 $this->getApplication()->getSignalRegistry(),
             );

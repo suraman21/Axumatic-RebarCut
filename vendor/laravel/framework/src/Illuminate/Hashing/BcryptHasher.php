@@ -7,10 +7,6 @@ use Illuminate\Contracts\Hashing\Hasher as HasherContract;
 use InvalidArgumentException;
 use RuntimeException;
 
-use function is_int;
-use function is_null;
-use function strlen;
-
 class BcryptHasher extends AbstractHasher implements HasherContract
 {
     /**
@@ -36,6 +32,8 @@ class BcryptHasher extends AbstractHasher implements HasherContract
 
     /**
      * Create a new hasher instance.
+     *
+     * @param  array  $options
      */
     public function __construct(array $options = [])
     {
@@ -48,6 +46,7 @@ class BcryptHasher extends AbstractHasher implements HasherContract
      * Hash the given value.
      *
      * @param  string  $value
+     * @param  array  $options
      * @return string
      *
      * @throws \RuntimeException
@@ -74,14 +73,15 @@ class BcryptHasher extends AbstractHasher implements HasherContract
      * Check the given plain value against a hash.
      *
      * @param  string  $value
-     * @param  string|null  $hashedValue
+     * @param  string  $hashedValue
+     * @param  array  $options
      * @return bool
      *
      * @throws \RuntimeException
      */
     public function check(#[\SensitiveParameter] $value, $hashedValue, array $options = [])
     {
-        if (is_null($hashedValue) || (string) $hashedValue === '') {
+        if (is_null($hashedValue) || strlen($hashedValue) === 0) {
             return false;
         }
 
@@ -96,6 +96,7 @@ class BcryptHasher extends AbstractHasher implements HasherContract
      * Check if the given hash has been hashed using the given options.
      *
      * @param  string  $hashedValue
+     * @param  array  $options
      * @return bool
      */
     public function needsRehash($hashedValue, array $options = [])
@@ -140,7 +141,11 @@ class BcryptHasher extends AbstractHasher implements HasherContract
             return false;
         }
 
-        return $options['cost'] <= $this->rounds;
+        if ($options['cost'] > $this->rounds) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -159,6 +164,7 @@ class BcryptHasher extends AbstractHasher implements HasherContract
     /**
      * Extract the cost value from the options array.
      *
+     * @param  array  $options
      * @return int
      */
     protected function cost(array $options = [])

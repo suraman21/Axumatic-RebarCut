@@ -2,9 +2,6 @@
 
 namespace Illuminate\Routing;
 
-use function func_get_args;
-use function is_array;
-
 class ControllerMiddlewareOptions
 {
     /**
@@ -16,6 +13,8 @@ class ControllerMiddlewareOptions
 
     /**
      * Create a new middleware option instance.
+     *
+     * @param  array  $options
      */
     public function __construct(array &$options)
     {

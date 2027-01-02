@@ -7,8 +7,6 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
-use function dirname;
-
 abstract class Compiler
 {
     /**
@@ -54,15 +52,9 @@ abstract class Compiler
     protected $shouldCheckTimestamps;
 
     /**
-     * The compiled paths that have already been determined.
-     *
-     * @var array<string, string>
-     */
-    protected $compiledPaths = [];
-
-    /**
      * Create a new compiler instance.
      *
+     * @param  \Illuminate\Filesystem\Filesystem  $files
      * @param  string  $cachePath
      * @param  string  $basePath
      * @param  bool  $shouldCache
@@ -99,7 +91,7 @@ abstract class Compiler
      */
     public function getCompiledPath($path)
     {
-        return $this->compiledPaths[(string) $path] ??= $this->cachePath.'/'.hash('xxh128', 'v2'.Str::after($path, $this->basePath)).'.'.$this->compiledExtension;
+        return $this->cachePath.'/'.hash('xxh128', 'v2'.Str::after($path, $this->basePath)).'.'.$this->compiledExtension;
     }
 
     /**

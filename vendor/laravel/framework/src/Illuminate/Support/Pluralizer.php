@@ -4,15 +4,12 @@ namespace Illuminate\Support;
 
 use Doctrine\Inflector\InflectorFactory;
 
-use function count;
-use function in_array;
-
 class Pluralizer
 {
     /**
      * The cached inflector instance.
      *
-     * @var \Doctrine\Inflector\Inflector|null
+     * @var static
      */
     protected static $inflector;
 
@@ -108,7 +105,9 @@ class Pluralizer
      */
     public static function inflector()
     {
-        static::$inflector ??= InflectorFactory::createForLanguage(static::$language)->build();
+        if (is_null(static::$inflector)) {
+            static::$inflector = InflectorFactory::createForLanguage(static::$language)->build();
+        }
 
         return static::$inflector;
     }
@@ -116,6 +115,7 @@ class Pluralizer
     /**
      * Specify the language that should be used by the inflector.
      *
+     * @param  string  $language
      * @return void
      */
     public static function useLanguage(string $language)

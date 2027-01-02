@@ -9,27 +9,13 @@ use Illuminate\Http\Resources\Json\ResourceCollection;
 use LogicException;
 use ReflectionClass;
 
-use function array_key_exists;
-use function is_object;
-use function is_string;
-use function sprintf;
-
 trait TransformsToResourceCollection
 {
-    /**
-     * @var array<class-string, class-string<*>|null>
-     */
-    protected static array $resolvedResourceClasses = [];
-
-    /**
-     * @var array<class-string, class-string<*>|null>
-     */
-    protected static array $resolvedResourceCollectionClasses = [];
-
     /**
      * Create a new resource collection instance for the given resource.
      *
      * @param  class-string<\Illuminate\Http\Resources\Json\JsonResource>|null  $resourceClass
+     * @return \Illuminate\Http\Resources\Json\ResourceCollection
      *
      * @throws \Throwable
      */
@@ -45,6 +31,8 @@ trait TransformsToResourceCollection
     /**
      * Guess the resource collection for the items.
      *
+     * @return \Illuminate\Http\Resources\Json\ResourceCollection
+     *
      * @throws \Throwable
      */
     protected function guessResourceCollection(): ResourceCollection
@@ -53,21 +41,25 @@ trait TransformsToResourceCollection
             return new ResourceCollection($this);
         }
 
-        $model = $this->first();
+        $model = $this->items[0] ?? null;
 
-        if (! is_object($model)) {
-            throw new LogicException('Resource collection guesser expects the collection to contain objects.');
-        }
+        throw_unless(is_object($model), LogicException::class, 'Resource collection guesser expects the collection to contain objects.');
 
         /** @var class-string<Model> $className */
-        $className = $model::class;
+        $className = get_class($model);
 
-        if (! method_exists($className, 'guessResourceName')) {
-            throw new LogicException(sprintf('Expected class %s to implement guessResourceName method. Make sure the model uses the TransformsToResource trait.', $className));
+        throw_unless(method_exists($className, 'guessResourceName'), LogicException::class, sprintf('Expected class %s to implement guessResourceName method. Make sure the model uses the TransformsToResource trait.', $className));
+
+        $useResourceCollection = $this->resolveResourceCollectionFromAttribute($className);
+
+        if ($useResourceCollection !== null && class_exists($useResourceCollection)) {
+            return new $useResourceCollection($this);
         }
 
-        if ($resourceCollection = $this->newResourceCollectionFromAttributes($className)) {
-            return $resourceCollection;
+        $useResource = $this->resolveResourceFromAttribute($className);
+
+        if ($useResource !== null && class_exists($useResource)) {
+            return $useResource::collection($this);
         }
 
         $resourceClasses = $className::guessResourceName();
@@ -86,35 +78,7 @@ trait TransformsToResourceCollection
             }
         }
 
-        foreach (class_parents($className) as $parentClass) {
-            if ($resourceCollection = $this->newResourceCollectionFromAttributes($parentClass)) {
-                return $resourceCollection;
-            }
-        }
-
         throw new LogicException(sprintf('Failed to find resource class for model [%s].', $className));
-    }
-
-    /**
-     * Create a new resource collection from the attributes declared on the given class.
-     *
-     * @param  class-string  $class
-     */
-    protected function newResourceCollectionFromAttributes(string $class): ?ResourceCollection
-    {
-        $useResourceCollection = $this->resolveResourceCollectionFromAttribute($class);
-
-        if ($useResourceCollection !== null && class_exists($useResourceCollection)) {
-            return new $useResourceCollection($this);
-        }
-
-        $useResource = $this->resolveResourceFromAttribute($class);
-
-        if ($useResource !== null && class_exists($useResource)) {
-            return $useResource::collection($this);
-        }
-
-        return null;
     }
 
     /**
@@ -129,13 +93,9 @@ trait TransformsToResourceCollection
             return null;
         }
 
-        if (array_key_exists($class, static::$resolvedResourceClasses)) {
-            return static::$resolvedResourceClasses[$class];
-        }
-
         $attributes = (new ReflectionClass($class))->getAttributes(UseResource::class);
 
-        return static::$resolvedResourceClasses[$class] = $attributes !== []
+        return $attributes !== []
             ? $attributes[0]->newInstance()->class
             : null;
     }
@@ -152,13 +112,9 @@ trait TransformsToResourceCollection
             return null;
         }
 
-        if (array_key_exists($class, static::$resolvedResourceCollectionClasses)) {
-            return static::$resolvedResourceCollectionClasses[$class];
-        }
-
         $attributes = (new ReflectionClass($class))->getAttributes(UseResourceCollection::class);
 
-        return static::$resolvedResourceCollectionClasses[$class] = $attributes !== []
+        return $attributes !== []
             ? $attributes[0]->newInstance()->class
             : null;
     }

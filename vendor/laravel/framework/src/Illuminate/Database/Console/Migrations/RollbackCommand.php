@@ -2,6 +2,7 @@
 
 namespace Illuminate\Database\Console\Migrations;
 
+use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
 use Illuminate\Console\Prohibitable;
 use Illuminate\Database\Migrations\Migrator;
@@ -36,6 +37,8 @@ class RollbackCommand extends BaseCommand
 
     /**
      * Create a new migration rollback command instance.
+     *
+     * @param  \Illuminate\Database\Migrations\Migrator  $migrator
      */
     public function __construct(Migrator $migrator)
     {
@@ -51,11 +54,12 @@ class RollbackCommand extends BaseCommand
      */
     public function handle()
     {
-        if ($this->isProhibited() || ! $this->confirmToProceed()) {
-            return self::FAILURE;
+        if ($this->isProhibited() ||
+            ! $this->confirmToProceed()) {
+            return Command::FAILURE;
         }
 
-        $this->migrator->usingConnection($this->option('database'), function (): void {
+        $this->migrator->usingConnection($this->option('database'), function () {
             $this->migrator->setOutput($this->output)->rollback(
                 $this->getMigrationPaths(), [
                     'pretend' => $this->option('pretend'),
@@ -65,7 +69,7 @@ class RollbackCommand extends BaseCommand
             );
         });
 
-        return self::SUCCESS;
+        return 0;
     }
 
     /**

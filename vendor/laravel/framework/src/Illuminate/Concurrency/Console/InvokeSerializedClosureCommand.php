@@ -7,9 +7,6 @@ use ReflectionClass;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Throwable;
 
-use function is_null;
-use function is_string;
-
 #[AsCommand(name: 'invoke-serialized-closure')]
 class InvokeSerializedClosureCommand extends Command
 {
@@ -75,7 +72,7 @@ class InvokeSerializedClosureCommand extends Command
 
             $this->output->write($this->frameEnvelope($key, json_encode([
                 'successful' => false,
-                'exception' => $e::class,
+                'exception' => get_class($e),
                 'message' => $e->getMessage(),
                 'file' => $e->getFile(),
                 'line' => $e->getLine(),

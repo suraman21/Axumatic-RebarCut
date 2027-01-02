@@ -6,8 +6,6 @@ use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
-use function is_string;
-
 /**
  * @internal
  */
@@ -16,7 +14,7 @@ class RelationResolver
     /**
      * The relation resolver.
      *
-     * @var \Closure(mixed):(\Illuminate\Database\Eloquent\Collection|\Illuminate\Database\Eloquent\Model|\Illuminate\Http\Resources\JsonApi\JsonApiResource|\Illuminate\Http\Resources\JsonApi\AnonymousResourceCollection|null)
+     * @var \Closure(mixed):(\Illuminate\Database\Eloquent\Collection|\Illuminate\Database\Eloquent\Model|null)
      */
     public Closure $relationResolver;
 
@@ -30,7 +28,7 @@ class RelationResolver
     /**
      * Construct a new resource relationship resolver.
      *
-     * @param  \Closure(mixed):(\Illuminate\Database\Eloquent\Collection|\Illuminate\Database\Eloquent\Model|\Illuminate\Http\Resources\JsonApi\JsonApiResource|\Illuminate\Http\Resources\JsonApi\AnonymousResourceCollection|null)|class-string<\Illuminate\Http\Resources\JsonApi\JsonApiResource>|null  $resolver
+     * @param  \Closure(mixed):(\Illuminate\Database\Eloquent\Collection|\Illuminate\Database\Eloquent\Model|null)|class-string<\Illuminate\Http\Resources\JsonApi\JsonApiResource>|null  $resolver
      */
     public function __construct(public string $relationName, Closure|string|null $resolver = null)
     {
@@ -49,21 +47,7 @@ class RelationResolver
      */
     public function handle(mixed $resource): Collection|Model|null
     {
-        $resolved = value($this->relationResolver, $resource);
-
-        if ($resolved instanceof AnonymousResourceCollection) {
-            $this->relationResourceClass ??= $resolved->collects;
-
-            return new Collection($resolved->collection->map->resource);
-        }
-
-        if ($resolved instanceof JsonApiResource) {
-            $this->relationResourceClass ??= $resolved::class;
-
-            return $resolved->resource;
-        }
-
-        return $resolved;
+        return value($this->relationResolver, $resource);
     }
 
     /**

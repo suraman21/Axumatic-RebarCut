@@ -15,6 +15,8 @@ class UrlWindow
 
     /**
      * Create a new URL window instance.
+     *
+     * @param  \Illuminate\Contracts\Pagination\LengthAwarePaginator  $paginator
      */
     public function __construct(PaginatorContract $paginator)
     {
@@ -24,6 +26,7 @@ class UrlWindow
     /**
      * Create a new URL window instance.
      *
+     * @param  \Illuminate\Contracts\Pagination\LengthAwarePaginator  $paginator
      * @return array
      */
     public static function make(PaginatorContract $paginator)

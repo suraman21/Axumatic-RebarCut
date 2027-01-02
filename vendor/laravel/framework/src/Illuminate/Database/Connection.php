@@ -25,17 +25,7 @@ use PDO;
 use PDOStatement;
 use RuntimeException;
 
-use function call_user_func;
-use function count;
 use function Illuminate\Support\enum_value;
-use function is_array;
-use function is_bool;
-use function is_callable;
-use function is_float;
-use function is_int;
-use function is_null;
-use function is_resource;
-use function is_string;
 
 class Connection implements ConnectionInterface
 {
@@ -48,14 +38,14 @@ class Connection implements ConnectionInterface
     /**
      * The active PDO connection.
      *
-     * @var \PDO|(\Closure(): \PDO)|null
+     * @var \PDO|(\Closure(): \PDO)
      */
     protected $pdo;
 
     /**
      * The active PDO connection used for reads.
      *
-     * @var \PDO|(\Closure(): \PDO)|null
+     * @var \PDO|(\Closure(): \PDO)
      */
     protected $readPdo;
 
@@ -65,20 +55,6 @@ class Connection implements ConnectionInterface
      * @var array
      */
     protected $readPdoConfig = [];
-
-    /**
-     * The active PDO connection used for direct connections.
-     *
-     * @var \PDO|(\Closure(): \PDO)|null
-     */
-    protected $directPdo;
-
-    /**
-     * The database connection configuration options for direct connections.
-     *
-     * @var array
-     */
-    protected $directPdoConfig = [];
 
     /**
      * The name of the connected database.
@@ -116,13 +92,6 @@ class Connection implements ConnectionInterface
     protected $reconnector;
 
     /**
-     * Indicates if the connection is reconnecting after a lost connection.
-     *
-     * @var bool
-     */
-    protected $reconnecting = false;
-
-    /**
      * The query grammar implementation.
      *
      * @var \Illuminate\Database\Query\Grammars\Grammar
@@ -132,7 +101,7 @@ class Connection implements ConnectionInterface
     /**
      * The schema grammar implementation.
      *
-     * @var \Illuminate\Database\Schema\Grammars\Grammar|null
+     * @var \Illuminate\Database\Schema\Grammars\Grammar
      */
     protected $schemaGrammar;
 
@@ -244,9 +213,9 @@ class Connection implements ConnectionInterface
     /**
      * The last retrieved PDO read / write type.
      *
-     * @var null|'read'|'write'|'direct'
+     * @var null|'read'|'write'
      */
-    protected $latestPdoTypeRetrieved;
+    protected $latestPdoTypeRetrieved = null;
 
     /**
      * Create a new database connection instance.
@@ -254,6 +223,7 @@ class Connection implements ConnectionInterface
      * @param  \PDO|(\Closure(): \PDO)  $pdo
      * @param  string  $database
      * @param  string  $tablePrefix
+     * @param  array  $config
      */
     public function __construct($pdo, $database = '', $tablePrefix = '', array $config = [])
     {
@@ -436,9 +406,9 @@ class Connection implements ConnectionInterface
      * @param  bool  $useReadPdo
      * @return array
      */
-    public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
+    public function select($query, $bindings = [], $useReadPdo = true)
     {
-        return $this->run($query, $bindings, function ($query, $bindings) use ($useReadPdo, $fetchUsing) {
+        return $this->run($query, $bindings, function ($query, $bindings) use ($useReadPdo) {
             if ($this->pretending()) {
                 return [];
             }
@@ -454,7 +424,7 @@ class Connection implements ConnectionInterface
 
             $statement->execute();
 
-            return $statement->fetchAll(...$fetchUsing);
+            return $statement->fetchAll();
         });
     }
 
@@ -466,9 +436,9 @@ class Connection implements ConnectionInterface
      * @param  bool  $useReadPdo
      * @return array
      */
-    public function selectResultSets($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
+    public function selectResultSets($query, $bindings = [], $useReadPdo = true)
     {
-        return $this->run($query, $bindings, function ($query, $bindings) use ($useReadPdo, $fetchUsing): array {
+        return $this->run($query, $bindings, function ($query, $bindings) use ($useReadPdo) {
             if ($this->pretending()) {
                 return [];
             }
@@ -484,7 +454,7 @@ class Connection implements ConnectionInterface
             $sets = [];
 
             do {
-                $sets[] = $statement->fetchAll(...$fetchUsing);
+                $sets[] = $statement->fetchAll();
             } while ($statement->nextRowset());
 
             return $sets;
@@ -499,7 +469,7 @@ class Connection implements ConnectionInterface
      * @param  bool  $useReadPdo
      * @return \Generator<int, \stdClass>
      */
-    public function cursor($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
+    public function cursor($query, $bindings = [], $useReadPdo = true)
     {
         $statement = $this->run($query, $bindings, function ($query, $bindings) use ($useReadPdo) {
             if ($this->pretending()) {
@@ -524,7 +494,7 @@ class Connection implements ConnectionInterface
             return $statement;
         });
 
-        while ($record = $statement->fetch(...$fetchUsing)) {
+        while ($record = $statement->fetch()) {
             yield $record;
         }
     }
@@ -532,6 +502,7 @@ class Connection implements ConnectionInterface
     /**
      * Configure the PDO prepared statement.
      *
+     * @param  \PDOStatement  $statement
      * @return \PDOStatement
      */
     protected function prepared(PDOStatement $statement)
@@ -648,7 +619,7 @@ class Connection implements ConnectionInterface
     /**
      * Run a raw, unprepared query against the PDO connection.
      *
-     * @param  literal-string  $query
+     * @param  string  $query
      * @return bool
      */
     public function unprepared($query)
@@ -705,10 +676,8 @@ class Connection implements ConnectionInterface
     /**
      * Execute the given callback without "pretending".
      *
-     * @template TReturn
-     *
-     * @param  \Closure(): TReturn  $callback
-     * @return TReturn
+     * @param  \Closure  $callback
+     * @return mixed
      */
     public function withoutPretending(Closure $callback)
     {
@@ -745,11 +714,11 @@ class Connection implements ConnectionInterface
         // Now we'll execute this callback and capture the result. Once it has been
         // executed we will restore the value of query logging and give back the
         // value of the callback so the original callers can have the results.
-        try {
-            return $callback();
-        } finally {
-            $this->loggingQueries = $loggingQueries;
-        }
+        $result = $callback();
+
+        $this->loggingQueries = $loggingQueries;
+
+        return $result;
     }
 
     /**
@@ -765,7 +734,11 @@ class Connection implements ConnectionInterface
             $statement->bindValue(
                 is_string($key) ? $key : $key + 1,
                 $value,
-                is_int($value) ? PDO::PARAM_INT : (is_resource($value) ? PDO::PARAM_LOB : PDO::PARAM_STR),
+                match (true) {
+                    is_int($value) => PDO::PARAM_INT,
+                    is_resource($value) => PDO::PARAM_LOB,
+                    default => PDO::PARAM_STR
+                },
             );
         }
     }
@@ -773,6 +746,7 @@ class Connection implements ConnectionInterface
     /**
      * Prepare the query bindings for execution.
      *
+     * @param  array  $bindings
      * @return array
      */
     public function prepareBindings(array $bindings)
@@ -798,6 +772,7 @@ class Connection implements ConnectionInterface
      *
      * @param  string  $query
      * @param  array  $bindings
+     * @param  \Closure  $callback
      * @return mixed
      *
      * @throws \Illuminate\Database\QueryException
@@ -838,6 +813,7 @@ class Connection implements ConnectionInterface
      *
      * @param  string  $query
      * @param  array  $bindings
+     * @param  \Closure  $callback
      * @return mixed
      *
      * @throws \Illuminate\Database\QueryException
@@ -855,48 +831,30 @@ class Connection implements ConnectionInterface
         // message to include the bindings with SQL, which will make this exception a
         // lot more helpful to the developer instead of just the database's errors.
         catch (Exception $e) {
-            $exceptionType = ($isUniqueConstraintError = $this->isUniqueConstraintError($e))
+            $exceptionType = $this->isUniqueConstraintError($e)
                 ? UniqueConstraintViolationException::class
                 : QueryException::class;
 
-            $exception = new $exceptionType(
+            throw new $exceptionType(
                 $this->getNameWithReadWriteType(),
                 $query,
                 $this->prepareBindings($bindings),
                 $e,
                 $this->getConnectionDetails(),
                 $this->latestReadWriteTypeUsed(),
-                (bool) $this->getConfig('mask_bindings_in_exception_messages'),
             );
-
-            if ($isUniqueConstraintError) {
-                ['index' => $index, 'columns' => $columns] = $this->parseUniqueConstraintViolation($e);
-
-                $exception->setIndex($index)->setColumns($columns);
-            }
-
-            throw $exception;
         }
     }
 
     /**
      * Determine if the given database exception was caused by a unique constraint violation.
      *
+     * @param  \Exception  $exception
      * @return bool
      */
     protected function isUniqueConstraintError(Exception $exception)
     {
         return false;
-    }
-
-    /**
-     * Extract the index and columns that caused a unique constraint violation.
-     *
-     * @return array{index: string|null, columns: list<string>}
-     */
-    protected function parseUniqueConstraintViolation(Exception $exception): array
-    {
-        return ['index' => null, 'columns' => []];
     }
 
     /**
@@ -920,7 +878,7 @@ class Connection implements ConnectionInterface
             : $query;
 
         if ($this->loggingQueries) {
-            $this->queryLog[] = ['query' => $query, 'bindings' => $bindings, 'time' => $time, 'readWriteType' => $readWriteType];
+            $this->queryLog[] = compact('query', 'bindings', 'time', 'readWriteType');
         }
     }
 
@@ -959,7 +917,7 @@ class Connection implements ConnectionInterface
 
         $key = count($this->queryDurationHandlers) - 1;
 
-        $this->listen(function ($event) use ($threshold, $handler, $key): void {
+        $this->listen(function ($event) use ($threshold, $handler, $key) {
             if (! $this->queryDurationHandlers[$key]['has_run'] && $this->totalQueryDuration() > $threshold) {
                 $handler($this, $event);
 
@@ -1001,50 +959,12 @@ class Connection implements ConnectionInterface
     }
 
     /**
-     * Register a callback to be invoked when a transaction runs for longer than a given amount of time.
-     *
-     * @param  \DateTimeInterface|\Carbon\CarbonInterval|float|int  $threshold
-     * @param  (callable(\Illuminate\Database\Connection, \Illuminate\Database\Events\TransactionCommitted|\Illuminate\Database\Events\TransactionRolledBack, float): mixed)  $handler
-     * @return void
-     */
-    public function whenTransactionRunsLongerThan($threshold, $handler)
-    {
-        $threshold = $threshold instanceof DateTimeInterface
-            ? $this->secondsUntil($threshold) * 1000
-            : $threshold;
-
-        $threshold = $threshold instanceof CarbonInterval
-            ? $threshold->totalMilliseconds
-            : $threshold;
-
-        $startedAt = null;
-
-        $this->events?->listen(TransactionBeginning::class, function ($event) use (&$startedAt): void {
-            if ($event->connection === $this && $this->transactionLevel() === 1) {
-                $startedAt = microtime(true);
-            }
-        });
-
-        $this->events?->listen([TransactionCommitted::class, TransactionRolledBack::class], function ($event) use (&$startedAt, $threshold, $handler): void {
-            if ($event->connection !== $this || $this->transactionLevel() !== 0 || is_null($startedAt)) {
-                return;
-            }
-
-            $duration = $this->getElapsedTime($startedAt);
-
-            $startedAt = null;
-
-            if ($duration > $threshold) {
-                $handler($this, $event, $duration);
-            }
-        });
-    }
-
-    /**
      * Handle a query exception.
      *
+     * @param  \Illuminate\Database\QueryException  $e
      * @param  string  $query
      * @param  array  $bindings
+     * @param  \Closure  $callback
      * @return mixed
      *
      * @throws \Illuminate\Database\QueryException
@@ -1063,23 +983,18 @@ class Connection implements ConnectionInterface
     /**
      * Handle a query exception that occurred during query execution.
      *
+     * @param  \Illuminate\Database\QueryException  $e
      * @param  string  $query
      * @param  array  $bindings
+     * @param  \Closure  $callback
      * @return mixed
      *
      * @throws \Illuminate\Database\QueryException
      */
     protected function tryAgainIfCausedByLostConnection(QueryException $e, $query, $bindings, Closure $callback)
     {
-        // Queries run while reconnecting (e.g. from ConnectionEstablished listeners) must not reconnect again...
-        if (! $this->reconnecting && $this->causedByLostConnection($e->getPrevious())) {
-            $this->reconnecting = true;
-
-            try {
-                $this->reconnect();
-            } finally {
-                $this->reconnecting = false;
-            }
+        if ($this->causedByLostConnection($e->getPrevious())) {
+            $this->reconnect();
 
             return $this->runQueryCallback($query, $bindings, $callback);
         }
@@ -1122,14 +1037,13 @@ class Connection implements ConnectionInterface
      */
     public function disconnect()
     {
-        $this->transactionsManager?->rollback($this->getName(), 0);
-
-        @$this->setPdo(null)->setReadPdo(null)->setDirectPdo(null);
+        $this->setPdo(null)->setReadPdo(null);
     }
 
     /**
      * Register a hook to be run just before a database transaction is started.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function beforeStartingTransaction(Closure $callback)
@@ -1142,6 +1056,7 @@ class Connection implements ConnectionInterface
     /**
      * Register a hook to be run just before a database query is executed.
      *
+     * @param  \Closure  $callback
      * @return $this
      */
     public function beforeExecuting(Closure $callback)
@@ -1154,7 +1069,7 @@ class Connection implements ConnectionInterface
     /**
      * Register a database query listener with the connection.
      *
-     * @param  \Closure(\Illuminate\Database\Events\QueryExecuted): mixed  $callback
+     * @param  \Closure(\Illuminate\Database\Events\QueryExecuted)  $callback
      * @return void
      */
     public function listen(Closure $callback)
@@ -1193,7 +1108,7 @@ class Connection implements ConnectionInterface
     /**
      * Get a new raw query expression.
      *
-     * @param  literal-string|int|float  $value
+     * @param  mixed  $value
      * @return \Illuminate\Contracts\Database\Query\Expression
      */
     public function raw($value)
@@ -1296,6 +1211,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the record modification state.
      *
+     * @param  bool  $value
      * @return $this
      */
     public function setRecordModificationState(bool $value)
@@ -1316,25 +1232,6 @@ class Connection implements ConnectionInterface
     }
 
     /**
-     * Execute the given callback without affecting the connection's read / write stickiness.
-     *
-     * @template TReturn
-     *
-     * @param  (\Closure($this): TReturn)  $callback
-     * @return TReturn
-     */
-    public function withoutAffectingStickiness(Closure $callback): mixed
-    {
-        $recordsModified = $this->recordsModified;
-
-        try {
-            return $callback($this);
-        } finally {
-            $this->recordsModified = $recordsModified;
-        }
-    }
-
-    /**
      * Indicate that the connection should use the write PDO connection for reads.
      *
      * @param  bool  $value
@@ -1345,51 +1242,6 @@ class Connection implements ConnectionInterface
         $this->readOnWriteConnection = $value;
 
         return $this;
-    }
-
-    /**
-     * Execute the given callback using the write PDO connection for reads.
-     *
-     * @template TReturn
-     *
-     * @param  (\Closure($this): TReturn)  $callback
-     * @return TReturn
-     */
-    public function usingWritePdo(Closure $callback): mixed
-    {
-        $readOnWriteConnection = $this->readOnWriteConnection;
-
-        $this->useWriteConnectionWhenReading();
-
-        try {
-            return $callback($this);
-        } finally {
-            $this->useWriteConnectionWhenReading($readOnWriteConnection);
-        }
-    }
-
-    /**
-     * Execute the given callback using the read PDO connection for reads, even if the connection is sticky.
-     *
-     * @template TReturn
-     *
-     * @param  (\Closure($this): TReturn)  $callback
-     * @return TReturn
-     */
-    public function usingReadPdo(Closure $callback): mixed
-    {
-        $readOnWriteConnection = $this->readOnWriteConnection;
-        $recordsModified = $this->recordsModified;
-
-        $this->readOnWriteConnection = false;
-        $this->recordsModified = false;
-
-        try {
-            return $callback($this);
-        } finally {
-            $this->readOnWriteConnection = $readOnWriteConnection;
-            $this->recordsModified = $recordsModified || $this->recordsModified;
-        }
     }
 
     /**
@@ -1454,32 +1306,6 @@ class Connection implements ConnectionInterface
     }
 
     /**
-     * Get the current PDO connection used for direct connections.
-     *
-     * @return \PDO
-     */
-    public function getDirectPdo()
-    {
-        $this->latestPdoTypeRetrieved = 'direct';
-
-        if ($this->directPdo instanceof Closure) {
-            return $this->directPdo = call_user_func($this->directPdo);
-        }
-
-        return $this->directPdo ?: $this->getPdo();
-    }
-
-    /**
-     * Get the current direct PDO connection parameter without executing any reconnect logic.
-     *
-     * @return \PDO|\Closure|null
-     */
-    public function getRawDirectPdo()
-    {
-        return $this->directPdo;
-    }
-
-    /**
      * Set the PDO connection.
      *
      * @param  \PDO|\Closure|null  $pdo
@@ -1510,6 +1336,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the read PDO connection configuration.
      *
+     * @param  array  $config
      * @return $this
      */
     public function setReadPdoConfig(array $config)
@@ -1517,51 +1344,6 @@ class Connection implements ConnectionInterface
         $this->readPdoConfig = $config;
 
         return $this;
-    }
-
-    /**
-     * Set the PDO connection used for direct connections.
-     *
-     * @param  \PDO|\Closure|null  $pdo
-     * @return $this
-     */
-    public function setDirectPdo($pdo)
-    {
-        $this->directPdo = $pdo;
-
-        return $this;
-    }
-
-    /**
-     * Set the direct PDO connection configuration.
-     *
-     * @return $this
-     */
-    public function setDirectPdoConfig(array $config)
-    {
-        $this->directPdoConfig = $config;
-
-        return $this;
-    }
-
-    /**
-     * Get the direct PDO connection configuration.
-     *
-     * @return array
-     */
-    public function getDirectPdoConfig()
-    {
-        return $this->directPdoConfig;
-    }
-
-    /**
-     * Determine if this connection has a direct PDO connection configured.
-     *
-     * @return bool
-     */
-    public function hasDirectConnection()
-    {
-        return ! empty($this->directPdoConfig);
     }
 
     /**
@@ -1584,11 +1366,7 @@ class Connection implements ConnectionInterface
      */
     public function getName()
     {
-        $name = $this->getConfig('name');
-
-        return $this->readWriteType === 'direct' && $name
-            ? $name.'::direct'
-            : $name;
+        return $this->getConfig('name');
     }
 
     /**
@@ -1598,7 +1376,7 @@ class Connection implements ConnectionInterface
      */
     public function getNameWithReadWriteType()
     {
-        $name = $this->getConfig('name').($this->readWriteType ? '::'.$this->readWriteType : '');
+        $name = $this->getName().($this->readWriteType ? '::'.$this->readWriteType : '');
 
         return empty($name) ? null : $name;
     }
@@ -1621,11 +1399,9 @@ class Connection implements ConnectionInterface
      */
     protected function getConnectionDetails()
     {
-        $config = match ($this->latestReadWriteTypeUsed()) {
-            'read' => $this->readPdoConfig,
-            'direct' => $this->directPdoConfig,
-            default => $this->config,
-        };
+        $config = $this->latestReadWriteTypeUsed() === 'read'
+            ? $this->readPdoConfig
+            : $this->config;
 
         return [
             'driver' => $this->getDriverName(),
@@ -1670,6 +1446,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the query grammar used by the connection.
      *
+     * @param  \Illuminate\Database\Query\Grammars\Grammar  $grammar
      * @return $this
      */
     public function setQueryGrammar(Query\Grammars\Grammar $grammar)
@@ -1692,6 +1469,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the schema grammar used by the connection.
      *
+     * @param  \Illuminate\Database\Schema\Grammars\Grammar  $grammar
      * @return $this
      */
     public function setSchemaGrammar(Schema\Grammars\Grammar $grammar)
@@ -1714,6 +1492,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the query post processor used by the connection.
      *
+     * @param  \Illuminate\Database\Query\Processors\Processor  $processor
      * @return $this
      */
     public function setPostProcessor(Processor $processor)
@@ -1736,6 +1515,7 @@ class Connection implements ConnectionInterface
     /**
      * Set the event dispatcher instance on the connection.
      *
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      * @return $this
      */
     public function setEventDispatcher(Dispatcher $events)
@@ -1815,7 +1595,7 @@ class Connection implements ConnectionInterface
      */
     public function getRawQueryLog()
     {
-        return array_map(fn (array $log): array => [
+        return array_map(fn (array $log) => [
             'raw_query' => $this->queryGrammar->substituteBindingsIntoRawSql(
                 $log['query'],
                 $this->prepareBindings($log['bindings'])
@@ -1903,7 +1683,7 @@ class Connection implements ConnectionInterface
     /**
      * Retrieve the latest read / write type used.
      *
-     * @return 'read'|'write'|'direct'|null
+     * @return 'read'|'write'|null
      */
     protected function latestReadWriteTypeUsed()
     {
@@ -1936,10 +1716,8 @@ class Connection implements ConnectionInterface
     /**
      * Execute the given callback without table prefix.
      *
-     * @template TReturn
-     *
-     * @param  (\Closure($this): TReturn)  $callback
-     * @return TReturn
+     * @param  \Closure  $callback
+     * @return mixed
      */
     public function withoutTablePrefix(Closure $callback): mixed
     {
@@ -1956,6 +1734,8 @@ class Connection implements ConnectionInterface
 
     /**
      * Get the server version for the connection.
+     *
+     * @return string
      */
     public function getServerVersion(): string
     {
@@ -1963,46 +1743,10 @@ class Connection implements ConnectionInterface
     }
 
     /**
-     * Get the ID of the last committed transaction.
-     *
-     * @return string
-     *
-     * @throws \RuntimeException
-     */
-    public function getLastCommitId()
-    {
-        throw new RuntimeException('The database connection does not support retrieving the last commit ID.');
-    }
-
-    /**
-     * Calculate the commit ID for a set of commit IDs that includes all of them.
-     *
-     * @param  string[]  $values
-     * @return string
-     *
-     * @throws \RuntimeException
-     */
-    public function mergeCommitIds(array $values)
-    {
-        throw new RuntimeException('The database connection does not support managing commit IDs.');
-    }
-
-    /**
-     * Determine if the given commit ID has been applied.
-     *
-     * @return bool
-     *
-     * @throws \RuntimeException
-     */
-    public function hasCommitId(string $value, int $wait = 0)
-    {
-        throw new RuntimeException('The database connection does not support checking a commit ID.');
-    }
-
-    /**
      * Register a connection resolver.
      *
      * @param  string  $driver
+     * @param  \Closure  $callback
      * @return void
      */
     public static function resolverFor($driver, Closure $callback)
@@ -2023,6 +1767,8 @@ class Connection implements ConnectionInterface
 
     /**
      * Prepare the instance for cloning.
+     *
+     * @return void
      */
     public function __clone()
     {

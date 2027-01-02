@@ -21,7 +21,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        $this->booting(function (): void {
+        $this->booting(function () {
             $this->registerPolicies();
         });
     }

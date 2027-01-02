@@ -24,7 +24,7 @@ class ViewServiceProvider extends ServiceProvider
         $this->registerBladeCompiler();
         $this->registerEngineResolver();
 
-        $this->app->terminating(static function (): void {
+        $this->app->terminating(static function () {
             Component::flushCache();
         });
     }
@@ -53,7 +53,7 @@ class ViewServiceProvider extends ServiceProvider
 
             $factory->share('app', $app);
 
-            $app->terminating(static function (): void {
+            $app->terminating(static function () {
                 Component::forgetFactory();
             });
 
@@ -81,7 +81,7 @@ class ViewServiceProvider extends ServiceProvider
      */
     public function registerViewFinder()
     {
-        $this->app->bind('view.finder', function ($app): FileViewFinder {
+        $this->app->bind('view.finder', function ($app) {
             return new FileViewFinder($app['files'], $app['config']['view.paths']);
         });
     }
@@ -101,7 +101,7 @@ class ViewServiceProvider extends ServiceProvider
                 $app['config']->get('view.cache', true),
                 $app['config']->get('view.compiled_extension', 'php'),
                 $app['config']->get('view.check_cache_timestamps', true),
-            ), function ($blade): void {
+            ), function ($blade) {
                 $blade->component('dynamic-component', DynamicComponent::class);
             });
         });
@@ -136,7 +136,7 @@ class ViewServiceProvider extends ServiceProvider
      */
     public function registerFileEngine($resolver)
     {
-        $resolver->register('file', function (): FileEngine {
+        $resolver->register('file', function () {
             return new FileEngine(Container::getInstance()->make('files'));
         });
     }
@@ -149,7 +149,7 @@ class ViewServiceProvider extends ServiceProvider
      */
     public function registerPhpEngine($resolver)
     {
-        $resolver->register('php', function (): PhpEngine {
+        $resolver->register('php', function () {
             return new PhpEngine(Container::getInstance()->make('files'));
         });
     }
@@ -170,7 +170,7 @@ class ViewServiceProvider extends ServiceProvider
                 $app->make('files'),
             );
 
-            $app->terminating(static function () use ($compiler): void {
+            $app->terminating(static function () use ($compiler) {
                 $compiler->forgetCompiledOrNotExpired();
             });
 

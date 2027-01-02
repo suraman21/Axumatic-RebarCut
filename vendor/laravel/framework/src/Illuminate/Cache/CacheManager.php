@@ -8,17 +8,9 @@ use Illuminate\Contracts\Cache\Factory as FactoryContract;
 use Illuminate\Contracts\Cache\Store;
 use Illuminate\Contracts\Events\Dispatcher as DispatcherContract;
 use Illuminate\Support\Arr;
-use Illuminate\Support\RebindsCallbacksToSelf;
 use InvalidArgumentException;
-use JMac\Testing\Double;
-use JMac\Testing\DoubleInterface;
 use Mockery;
 use Mockery\LegacyMockInterface;
-use ReflectionException;
-use RuntimeException;
-
-use function Illuminate\Support\enum_value;
-use function is_null;
 
 /**
  * @mixin \Illuminate\Cache\Repository
@@ -26,7 +18,12 @@ use function is_null;
  */
 class CacheManager implements FactoryContract
 {
-    use RebindsCallbacksToSelf;
+    /**
+     * The application instance.
+     *
+     * @var \Illuminate\Contracts\Foundation\Application
+     */
+    protected $app;
 
     /**
      * The array of resolved cache stores.
@@ -45,21 +42,22 @@ class CacheManager implements FactoryContract
     /**
      * Create a new Cache manager instance.
      *
-     * @param  \Illuminate\Contracts\Foundation\Application  $app  The application instance.
+     * @param  \Illuminate\Contracts\Foundation\Application  $app
      */
-    public function __construct(protected $app)
+    public function __construct($app)
     {
+        $this->app = $app;
     }
 
     /**
      * Get a cache store instance by name, wrapped in a repository.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return \Illuminate\Contracts\Cache\Repository
      */
     public function store($name = null)
     {
-        $name = enum_value($name) ?? $this->getDefaultDriver();
+        $name = $name ?? $this->getDefaultDriver();
 
         return $this->stores[$name] ??= $this->resolve($name);
     }
@@ -67,7 +65,7 @@ class CacheManager implements FactoryContract
     /**
      * Get a cache driver instance.
      *
-     * @param  \UnitEnum|string|null  $driver
+     * @param  string|null  $driver
      * @return \Illuminate\Contracts\Cache\Repository
      */
     public function driver($driver = null)
@@ -78,12 +76,12 @@ class CacheManager implements FactoryContract
     /**
      * Get a memoized cache driver instance.
      *
-     * @param  \UnitEnum|string|null  $driver
+     * @param  string|null  $driver
      * @return \Illuminate\Contracts\Cache\Repository
      */
     public function memo($driver = null)
     {
-        $driver = enum_value($driver) ?? $this->getDefaultDriver();
+        $driver = $driver ?? $this->getDefaultDriver();
 
         $bindingKey = "cache.__memoized:{$driver}";
 
@@ -93,10 +91,6 @@ class CacheManager implements FactoryContract
             $repository = $this->repository(
                 new MemoizedStore($driver, $this->store($driver)), ['events' => false]
             );
-
-            if (isset($this->app['cache']) && $this->app['cache'] instanceof DoubleInterface) {
-                return Double::for($repository)->passthru();
-            }
 
             return $isSpy ? Mockery::spy($repository) : $repository;
         });
@@ -128,6 +122,7 @@ class CacheManager implements FactoryContract
     /**
      * Build a cache repository with the given configuration.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      *
      * @throws \InvalidArgumentException
@@ -152,6 +147,7 @@ class CacheManager implements FactoryContract
     /**
      * Call a custom driver creator.
      *
+     * @param  array  $config
      * @return mixed
      */
     protected function callCustomCreator(array $config)
@@ -162,6 +158,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the APC cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createApcDriver(array $config)
@@ -174,6 +171,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the array cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createArrayDriver(array $config)
@@ -187,6 +185,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the database cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createDatabaseDriver(array $config)
@@ -214,6 +213,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the DynamoDB cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createDynamodbDriver(array $config)
@@ -263,6 +263,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the failover cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createFailoverDriver(array $config)
@@ -277,6 +278,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the file cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createFileDriver(array $config)
@@ -294,23 +296,9 @@ class CacheManager implements FactoryContract
     }
 
     /**
-     * Create an instance of the storage cache driver.
-     *
-     * @return \Illuminate\Cache\Repository
-     */
-    protected function createStorageDriver(array $config)
-    {
-        return $this->repository(new StorageStore(
-            $this->app['filesystem']->disk($config['disk'] ?? null),
-            $config['path'] ?? '',
-            $this->getPrefix($config),
-            $this->getSerializableClasses($config),
-        ), $config);
-    }
-
-    /**
      * Create an instance of the Memcached cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createMemcachedDriver(array $config)
@@ -340,6 +328,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the Redis cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createRedisDriver(array $config)
@@ -364,6 +353,7 @@ class CacheManager implements FactoryContract
     /**
      * Create an instance of the session cache driver.
      *
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     protected function createSessionDriver(array $config)
@@ -398,11 +388,13 @@ class CacheManager implements FactoryContract
     /**
      * Create a new cache repository with the given implementation.
      *
+     * @param  \Illuminate\Contracts\Cache\Store  $store
+     * @param  array  $config
      * @return \Illuminate\Cache\Repository
      */
     public function repository(Store $store, array $config = [])
     {
-        return tap(new Repository($store, Arr::only($config, ['store'])), function ($repository) use ($config): void {
+        return tap(new Repository($store, Arr::only($config, ['store'])), function ($repository) use ($config) {
             if ($config['events'] ?? true) {
                 $this->setEventDispatcher($repository);
             }
@@ -412,6 +404,7 @@ class CacheManager implements FactoryContract
     /**
      * Set the event dispatcher on the given repository instance.
      *
+     * @param  \Illuminate\Cache\Repository  $repository
      * @return void
      */
     protected function setEventDispatcher(Repository $repository)
@@ -438,6 +431,7 @@ class CacheManager implements FactoryContract
     /**
      * Get the cache prefix.
      *
+     * @param  array  $config
      * @return string
      */
     protected function getPrefix(array $config)
@@ -448,6 +442,7 @@ class CacheManager implements FactoryContract
     /**
      * Get the classes that should be allowed during unserialization.
      *
+     * @param  array  $config
      * @return array|bool|null
      */
     protected function getSerializableClasses(array $config)
@@ -481,18 +476,18 @@ class CacheManager implements FactoryContract
     /**
      * Set the default cache driver name.
      *
-     * @param  \UnitEnum|string  $name
+     * @param  string  $name
      * @return void
      */
     public function setDefaultDriver($name)
     {
-        $this->app['config']['cache.default'] = enum_value($name);
+        $this->app['config']['cache.default'] = $name;
     }
 
     /**
      * Unset the given driver instances.
      *
-     * @param  array|\UnitEnum|string|null  $name
+     * @param  array|string|null  $name
      * @return $this
      */
     public function forgetDriver($name = null)
@@ -500,8 +495,6 @@ class CacheManager implements FactoryContract
         $name ??= $this->getDefaultDriver();
 
         foreach ((array) $name as $cacheName) {
-            $cacheName = enum_value($cacheName);
-
             if (isset($this->stores[$cacheName])) {
                 unset($this->stores[$cacheName]);
             }
@@ -513,12 +506,12 @@ class CacheManager implements FactoryContract
     /**
      * Disconnect the given driver and remove from local cache.
      *
-     * @param  \UnitEnum|string|null  $name
+     * @param  string|null  $name
      * @return void
      */
     public function purge($name = null)
     {
-        $name = enum_value($name) ?? $this->getDefaultDriver();
+        $name ??= $this->getDefaultDriver();
 
         unset($this->stores[$name]);
     }
@@ -527,6 +520,7 @@ class CacheManager implements FactoryContract
      * Register a custom driver creator Closure.
      *
      * @param  string  $driver
+     * @param  \Closure  $callback
      *
      * @param-closure-this  $this  $callback
      *
@@ -534,13 +528,7 @@ class CacheManager implements FactoryContract
      */
     public function extend($driver, Closure $callback)
     {
-        try {
-            $callback = $this->bindCallbackToSelf($callback) ?? throw new RuntimeException('Unable to bind custom driver callback');
-        } catch (ReflectionException $e) {
-            throw new RuntimeException('Unable to bind custom driver callback', previous: $e);
-        }
-
-        $this->customCreators[$driver] = $callback;
+        $this->customCreators[$driver] = $callback->bindTo($this, $this);
 
         return $this;
     }
@@ -556,14 +544,6 @@ class CacheManager implements FactoryContract
         $this->app = $app;
 
         return $this;
-    }
-
-    /**
-     * Register a callback to be invoked when an unserializable class is encountered.
-     */
-    public function handleUnserializableClassUsing(?callable $callback): void
-    {
-        Repository::handleUnserializableClassUsing($callback);
     }
 
     /**

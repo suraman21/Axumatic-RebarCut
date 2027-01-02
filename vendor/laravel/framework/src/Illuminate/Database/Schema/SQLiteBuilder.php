@@ -6,8 +6,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 
-use function is_null;
-
 class SQLiteBuilder extends Builder
 {
     /**
@@ -57,7 +55,7 @@ class SQLiteBuilder extends Builder
 
         return $this->connection->getPostProcessor()->processTables(
             $this->connection->selectFromWriteConnection(
-                $this->grammar->compileTables($schema)
+                $this->grammar->compileTables($schema, $withSize)
             )
         );
     }
@@ -166,7 +164,7 @@ class SQLiteBuilder extends Builder
     /**
      * Get the names of current schemas for the connection.
      *
-     * @return string[]
+     * @return string[]|null
      */
     public function getCurrentSchemaListing()
     {

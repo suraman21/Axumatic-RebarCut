@@ -5,10 +5,6 @@ namespace Illuminate\View\Compilers\Concerns;
 use Closure;
 use Illuminate\Support\Stringable;
 
-use function call_user_func;
-use function is_object;
-use function sprintf;
-
 trait CompilesEchos
 {
     /**
@@ -162,8 +158,8 @@ trait CompilesEchos
      */
     public function applyEchoHandler($value)
     {
-        if (is_object($value) && isset($this->echoHandlers[$value::class])) {
-            return call_user_func($this->echoHandlers[$value::class], $value);
+        if (is_object($value) && isset($this->echoHandlers[get_class($value)])) {
+            return call_user_func($this->echoHandlers[get_class($value)], $value);
         }
 
         if (is_iterable($value) && isset($this->echoHandlers['iterable'])) {

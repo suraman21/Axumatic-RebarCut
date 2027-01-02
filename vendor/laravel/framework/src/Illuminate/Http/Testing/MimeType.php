@@ -9,8 +9,10 @@ class MimeType
 {
     /**
      * The MIME types instance.
+     *
+     * @var \Symfony\Component\Mime\MimeTypes|null
      */
-    private static ?\Symfony\Component\Mime\MimeTypes $mime = null;
+    private static $mime;
 
     /**
      * Get the MIME types instance.
@@ -19,7 +21,9 @@ class MimeType
      */
     public static function getMimeTypes()
     {
-        self::$mime ??= new MimeTypes;
+        if (self::$mime === null) {
+            self::$mime = new MimeTypes;
+        }
 
         return self::$mime;
     }

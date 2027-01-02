@@ -3,20 +3,15 @@
 namespace Illuminate\Console\Concerns;
 
 use Closure;
-use Illuminate\Console\CommandInput;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Formatter\OutputFormatterStyle;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ChoiceQuestion;
 use Symfony\Component\Console\Question\Question;
-
-use function count;
-use function is_callable;
-use function is_int;
-use function is_null;
 
 trait InteractsWithIO
 {
@@ -60,20 +55,6 @@ trait InteractsWithIO
         'quiet' => OutputInterface::VERBOSITY_QUIET,
         'normal' => OutputInterface::VERBOSITY_NORMAL,
     ];
-
-    /**
-     * Retrieve the command's input as a CommandInput instance or retrieve an input item.
-     *
-     * @param  string|null  $key
-     * @param  mixed  $default
-     * @return ($key is null ? \Illuminate\Console\CommandInput : mixed)
-     */
-    public function input($key = null, $default = null)
-    {
-        $input = new CommandInput($this->arguments(), $this->options());
-
-        return is_null($key) ? $input : data_get($input->all(), $key, $default);
-    }
 
     /**
      * Determine if the given argument is present.
@@ -390,7 +371,7 @@ trait InteractsWithIO
      */
     public function alert($string, $verbosity = null)
     {
-        $length = mb_strwidth(strip_tags($string)) + 12;
+        $length = Str::length(strip_tags($string)) + 12;
 
         $this->comment(str_repeat('*', $length), $verbosity);
         $this->comment('*     '.$string.'     *', $verbosity);
@@ -415,6 +396,7 @@ trait InteractsWithIO
     /**
      * Set the input interface implementation.
      *
+     * @param  \Symfony\Component\Console\Input\InputInterface  $input
      * @return void
      */
     public function setInput(InputInterface $input)
@@ -425,6 +407,7 @@ trait InteractsWithIO
     /**
      * Set the output interface implementation.
      *
+     * @param  \Illuminate\Console\OutputStyle  $output
      * @return void
      */
     public function setOutput(OutputStyle $output)

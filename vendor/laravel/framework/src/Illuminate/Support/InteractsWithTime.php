@@ -6,8 +6,6 @@ use Carbon\CarbonInterval;
 use DateInterval;
 use DateTimeInterface;
 
-use function is_int;
-
 trait InteractsWithTime
 {
     /**
@@ -33,10 +31,6 @@ trait InteractsWithTime
      */
     protected function availableAt($delay = 0)
     {
-        if (is_int($delay)) {
-            return Carbon::now()->getTimestamp() + $delay;
-        }
-
         $delay = $this->parseDateInterval($delay);
 
         return $delay instanceof DateTimeInterface

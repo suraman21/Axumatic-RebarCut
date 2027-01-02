@@ -19,7 +19,6 @@ use Illuminate\Support\Traits\Dumpable;
 use Illuminate\Support\Traits\Macroable;
 use Illuminate\Support\Traits\Tappable;
 use Illuminate\Support\ViewErrorBag;
-use Illuminate\Testing\Constraints\SeeInHtml;
 use Illuminate\Testing\Constraints\SeeInOrder;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponseAssert as PHPUnit;
@@ -28,12 +27,6 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\StreamedJsonResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-
-use function count;
-use function is_array;
-use function is_bool;
-use function is_int;
-use function is_null;
 
 /**
  * @template TResponse of \Symfony\Component\HttpFoundation\Response
@@ -70,16 +63,9 @@ class TestResponse implements ArrayAccess
     /**
      * The streamed content of the response.
      *
-     * @var string|null
+     * @var string
      */
     protected $streamedContent;
-
-    /**
-     * The decoded response JSON.
-     *
-     * @var \Illuminate\Testing\AssertableJsonString|null
-     */
-    protected $decodedResponseJson;
 
     /**
      * Create a new test response instance.
@@ -206,7 +192,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert whether the response is redirecting to a given URI.
      *
-     * @param  \Illuminate\Support\Uri|string|null  $uri
+     * @param  string|null  $uri
      * @return $this
      */
     public function assertRedirect($uri = null)
@@ -226,7 +212,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert whether the response is redirecting to a URI that contains the given URI.
      *
-     * @param  \Illuminate\Support\Uri|string  $uri
+     * @param  string  $uri
      * @return $this
      */
     public function assertRedirectContains($uri)
@@ -237,7 +223,7 @@ class TestResponse implements ArrayAccess
         );
 
         PHPUnit::withResponse($this)->assertTrue(
-            Str::contains($this->headers->get('Location'), (string) $uri), 'Redirect location ['.$this->headers->get('Location').'] does not contain ['.$uri.'].'
+            Str::contains($this->headers->get('Location'), $uri), 'Redirect location ['.$this->headers->get('Location').'] does not contain ['.$uri.'].'
         );
 
         return $this;
@@ -438,13 +424,13 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the current location header matches the given URI.
      *
-     * @param  \Illuminate\Support\Uri|string  $uri
+     * @param  string  $uri
      * @return $this
      */
     public function assertLocation($uri)
     {
         PHPUnit::withResponse($this)->assertEquals(
-            app('url')->to((string) $uri), app('url')->to($this->headers->get('Location', ''))
+            app('url')->to($uri), app('url')->to($this->headers->get('Location', ''))
         );
 
         return $this;
@@ -558,7 +544,7 @@ class TestResponse implements ArrayAccess
         $expiresAt = Carbon::createFromTimestamp($cookie->getExpiresTime(), date_default_timezone_get());
 
         PHPUnit::withResponse($this)->assertTrue(
-            $cookie->getExpiresTime() !== 0 && $expiresAt->isPast(),
+            $cookie->getExpiresTime() !== 0 && $expiresAt->lessThan(Carbon::now()),
             "Cookie [{$cookieName}] is not expired, it expires at [{$expiresAt}]."
         );
 
@@ -581,7 +567,7 @@ class TestResponse implements ArrayAccess
         $expiresAt = Carbon::createFromTimestamp($cookie->getExpiresTime(), date_default_timezone_get());
 
         PHPUnit::withResponse($this)->assertTrue(
-            $cookie->getExpiresTime() === 0 || $expiresAt->isFuture(),
+            $cookie->getExpiresTime() === 0 || $expiresAt->greaterThan(Carbon::now()),
             "Cookie [{$cookieName}] is expired, it expired at [{$expiresAt}]."
         );
 
@@ -701,8 +687,6 @@ class TestResponse implements ArrayAccess
      *
      * @param  array  $value
      * @return $this
-     *
-     * @throws \JsonException
      */
     public function assertStreamedJsonContent($value)
     {
@@ -780,7 +764,11 @@ class TestResponse implements ArrayAccess
 
         $values = $escape ? array_map(e(...), $value) : $value;
 
-        PHPUnit::withResponse($this)->assertThat($values, new SeeInHtml($this->getContent()));
+        $content = strip_tags($this->getContent());
+
+        foreach ($values as $value) {
+            PHPUnit::withResponse($this)->assertStringContainsString((string) $value, $content);
+        }
 
         return $this;
     }
@@ -796,7 +784,7 @@ class TestResponse implements ArrayAccess
     {
         $values = $escape ? array_map(e(...), $values) : $values;
 
-        PHPUnit::withResponse($this)->assertThat($values, new SeeInHtml($this->getContent(), true));
+        PHPUnit::withResponse($this)->assertThat($values, new SeeInOrder(strip_tags($this->getContent())));
 
         return $this;
     }
@@ -845,7 +833,11 @@ class TestResponse implements ArrayAccess
 
         $values = $escape ? array_map(e(...), $value) : $value;
 
-        PHPUnit::withResponse($this)->assertThat($values, new SeeInHtml($this->getContent(), negate: true));
+        $content = strip_tags($this->getContent());
+
+        foreach ($values as $value) {
+            PHPUnit::withResponse($this)->assertStringNotContainsString((string) $value, $content);
+        }
 
         return $this;
     }
@@ -891,37 +883,10 @@ class TestResponse implements ArrayAccess
     }
 
     /**
-     * Assert that the expected values and types exist at the given paths in the response.
-     *
-     * @return $this
-     */
-    public function assertJsonPaths(array $paths)
-    {
-        foreach ($paths as $path => $expected) {
-            $this->assertJsonPath($path, $expected);
-        }
-
-        return $this;
-    }
-
-    /**
-     * Assert that the given paths in the response contain all of the expected values without looking at the order.
-     *
-     * @return $this
-     */
-    public function assertJsonPathsCanonicalizing(array $paths)
-    {
-        foreach ($paths as $path => $expected) {
-            $this->assertJsonPathCanonicalizing($path, $expected);
-        }
-
-        return $this;
-    }
-
-    /**
      * Assert that the given path in the response contains all of the expected values without looking at the order.
      *
      * @param  string  $path
+     * @param  array  $expect
      * @return $this
      */
     public function assertJsonPathCanonicalizing($path, array $expect)
@@ -934,6 +899,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response has the exact given JSON.
      *
+     * @param  array  $data
      * @return $this
      */
     public function assertExactJson(array $data)
@@ -946,6 +912,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response has the similar JSON as given.
      *
+     * @param  array  $data
      * @return $this
      */
     public function assertSimilarJson(array $data)
@@ -958,6 +925,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response contains the given JSON fragments.
      *
+     * @param  array  $data
      * @return $this
      */
     public function assertJsonFragments(array $data)
@@ -972,6 +940,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response contains the given JSON fragment.
      *
+     * @param  array  $data
      * @return $this
      */
     public function assertJsonFragment(array $data)
@@ -984,6 +953,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response does not contain the given JSON fragment.
      *
+     * @param  array  $data
      * @param  bool  $exact
      * @return $this
      */
@@ -997,6 +967,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response does not contain the exact JSON fragment.
      *
+     * @param  array  $data
      * @return $this
      */
     public function assertJsonMissingExact(array $data)
@@ -1009,6 +980,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response does not contain the given path.
      *
+     * @param  string  $path
      * @return $this
      */
     public function assertJsonMissingPath(string $path)
@@ -1019,22 +991,10 @@ class TestResponse implements ArrayAccess
     }
 
     /**
-     * Assert that the response does not contain the given paths.
-     *
-     * @return $this
-     */
-    public function assertJsonMissingPaths(array $paths)
-    {
-        foreach ($paths as $path) {
-            $this->assertJsonMissingPath($path);
-        }
-
-        return $this;
-    }
-
-    /**
      * Assert that the response has a given JSON structure.
      *
+     * @param  array|null  $structure
+     * @param  array|null  $responseData
      * @return $this
      */
     public function assertJsonStructure(?array $structure = null, ?array $responseData = null)
@@ -1047,6 +1007,8 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response has the exact JSON structure.
      *
+     * @param  array|null  $structure
+     * @param  array|null  $responseData
      * @return $this
      */
     public function assertExactJsonStructure(?array $structure = null, ?array $responseData = null)
@@ -1059,6 +1021,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response JSON has the expected count of items at the given key.
      *
+     * @param  int  $count
      * @param  string|null  $key
      * @return $this
      */
@@ -1141,7 +1104,7 @@ class TestResponse implements ArrayAccess
 
         PHPUnit::withResponse($this)->assertTrue(
             count($unexpectedErrorKeys) === 0,
-            'Response has unexpected validation errors: '.(new Collection($unexpectedErrorKeys))->keys()->map(fn ($key): string => "'{$key}'")->join(', ')
+            'Response has unexpected validation errors: '.(new Collection($unexpectedErrorKeys))->keys()->map(fn ($key) => "'{$key}'")->join(', ')
         );
 
         return $this;
@@ -1265,10 +1228,6 @@ class TestResponse implements ArrayAccess
      */
     public function decodeResponseJson()
     {
-        if (! is_null($this->decodedResponseJson)) {
-            return $this->decodedResponseJson;
-        }
-
         if ($this->baseResponse instanceof StreamedResponse ||
             $this->baseResponse instanceof StreamedJsonResponse) {
             $testJson = new AssertableJsonString($this->streamedContent());
@@ -1286,7 +1245,7 @@ class TestResponse implements ArrayAccess
             }
         }
 
-        return $this->decodedResponseJson = $testJson;
+        return $testJson;
     }
 
     /**
@@ -1364,6 +1323,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the response view has a given list of bound data.
      *
+     * @param  array  $bindings
      * @return $this
      */
     public function assertViewHasAll(array $bindings)
@@ -1447,7 +1407,7 @@ class TestResponse implements ArrayAccess
      */
     public function assertValid($keys = null, $errorBag = 'default', $responseKey = 'errors')
     {
-        if ($this->hasJsonContentType()) {
+        if ($this->baseResponse->headers->get('Content-Type') === 'application/json') {
             return $this->assertJsonMissingValidationErrors($keys, $responseKey);
         }
 
@@ -1492,7 +1452,7 @@ class TestResponse implements ArrayAccess
                                   $errorBag = 'default',
                                   $responseKey = 'errors')
     {
-        if ($this->hasJsonContentType()) {
+        if ($this->baseResponse->headers->get('Content-Type') === 'application/json') {
             return $this->assertJsonValidationErrors($errors, $responseKey);
         }
 
@@ -1546,7 +1506,7 @@ class TestResponse implements ArrayAccess
      */
     public function assertOnlyInvalid($errors = null, $errorBag = 'default', $responseKey = 'errors')
     {
-        if ($this->hasJsonContentType()) {
+        if ($this->baseResponse->headers->get('Content-Type') === 'application/json') {
             return $this->assertOnlyJsonValidationErrors($errors, $responseKey);
         }
 
@@ -1564,7 +1524,7 @@ class TestResponse implements ArrayAccess
 
         PHPUnit::withResponse($this)->assertTrue(
             count($unexpectedErrorKeys) === 0,
-            'Response has unexpected validation errors: '.(new Collection($unexpectedErrorKeys))->keys()->map(fn ($key): string => "'{$key}'")->join(', ')
+            'Response has unexpected validation errors: '.(new Collection($unexpectedErrorKeys))->keys()->map(fn ($key) => "'{$key}'")->join(', ')
         );
 
         return $this;
@@ -1600,6 +1560,7 @@ class TestResponse implements ArrayAccess
     /**
      * Assert that the session has a given list of values.
      *
+     * @param  array  $bindings
      * @return $this
      */
     public function assertSessionHasAll(array $bindings)
@@ -1618,7 +1579,7 @@ class TestResponse implements ArrayAccess
             }
         }
 
-        if ($expected !== []) {
+        if (! empty($expected)) {
             PHPUnit::withResponse($this)->assertEquals($expected, $actual);
         }
 
@@ -1656,30 +1617,6 @@ class TestResponse implements ArrayAccess
         } else {
             PHPUnit::withResponse($this)->assertEquals($value, $this->session()->getOldInput($key));
         }
-
-        return $this;
-    }
-
-    /**
-     * Assert that the session is missing a given key in the flashed input array.
-     *
-     * @param  string|array  $key
-     * @return $this
-     */
-    public function assertSessionMissingInput($key)
-    {
-        if (is_array($key)) {
-            foreach ($key as $k) {
-                $this->assertSessionMissingInput($k);
-            }
-
-            return $this;
-        }
-
-        PHPUnit::withResponse($this)->assertFalse(
-            $this->session()->hasOldInput($key),
-            "Session has unexpected key [{$key}]."
-        );
 
         return $this;
     }
@@ -1723,7 +1660,7 @@ class TestResponse implements ArrayAccess
     {
         $keys = (array) $keys;
 
-        if ($keys === []) {
+        if (empty($keys)) {
             return $this->assertSessionHasNoErrors();
         }
 
@@ -1750,8 +1687,6 @@ class TestResponse implements ArrayAccess
      * Assert that the session has no errors.
      *
      * @return $this
-     *
-     * @throws \JsonException
      */
     public function assertSessionHasNoErrors()
     {
@@ -1760,7 +1695,7 @@ class TestResponse implements ArrayAccess
         PHPUnit::withResponse($this)->assertFalse(
             $hasErrors,
             'Session has unexpected errors: '.PHP_EOL.PHP_EOL.
-            json_encode((function () use ($hasErrors): array {
+            json_encode((function () use ($hasErrors) {
                 $errors = [];
 
                 $sessionErrors = $this->session()->get('errors');
@@ -1838,16 +1773,6 @@ class TestResponse implements ArrayAccess
         }
 
         return $session;
-    }
-
-    /**
-     * Determine if the response has a JSON content type.
-     *
-     * @return bool
-     */
-    protected function hasJsonContentType()
-    {
-        return strtolower(trim(Str::before((string) $this->baseResponse->headers->get('Content-Type'), ';'))) === 'application/json';
     }
 
     /**
@@ -1950,7 +1875,7 @@ class TestResponse implements ArrayAccess
     {
         $keys = (array) $keys;
 
-        if ($keys === []) {
+        if (empty($keys)) {
             dump($this->session()->all());
         } else {
             dump($this->session()->only($keys));
@@ -1991,6 +1916,7 @@ class TestResponse implements ArrayAccess
     /**
      * Set the previous exceptions on the response.
      *
+     * @param  \Illuminate\Support\Collection  $exceptions
      * @return $this
      */
     public function withExceptions(Collection $exceptions)
@@ -2026,6 +1952,7 @@ class TestResponse implements ArrayAccess
      * Determine if the given offset exists.
      *
      * @param  string  $offset
+     * @return bool
      */
     public function offsetExists($offset): bool
     {
@@ -2038,6 +1965,7 @@ class TestResponse implements ArrayAccess
      * Get the value for a given offset.
      *
      * @param  string  $offset
+     * @return mixed
      */
     public function offsetGet($offset): mixed
     {
@@ -2051,6 +1979,7 @@ class TestResponse implements ArrayAccess
      *
      * @param  string  $offset
      * @param  mixed  $value
+     * @return void
      *
      * @throws \LogicException
      */
@@ -2063,6 +1992,7 @@ class TestResponse implements ArrayAccess
      * Unset the value at the given offset.
      *
      * @param  string  $offset
+     * @return void
      *
      * @throws \LogicException
      */

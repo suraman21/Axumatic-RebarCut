@@ -4,13 +4,8 @@ namespace Illuminate\Testing;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Str;
-use Illuminate\Support\ViewErrorBag;
 use PHPUnit\Framework\ExpectationFailedException;
 use ReflectionProperty;
-
-use function is_null;
-use function is_string;
 
 /**
  * @internal
@@ -83,21 +78,11 @@ class TestResponseAssert
             $session = $this->response->baseResponse->getSession();
 
             if (! is_null($session) && $session->has('errors')) {
-                $errors = $session->get('errors');
-
-                if (! $errors instanceof ViewErrorBag && ! $session->isStarted()) {
-                    $session->start();
-
-                    $errors = $session->get('errors');
-                }
-
-                if ($errors instanceof ViewErrorBag) {
-                    return $this->appendErrorsToException($errors->all(), $exception);
-                }
+                return $this->appendErrorsToException($session->get('errors')->all(), $exception);
             }
         }
 
-        if (strtolower(trim(Str::before((string) $this->response->baseResponse->headers->get('Content-Type'), ';'))) === 'application/json') {
+        if ($this->response->baseResponse->headers->get('Content-Type') === 'application/json') {
             $testJson = new AssertableJsonString($this->response->getContent());
 
             if (isset($testJson['errors'])) {

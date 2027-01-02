@@ -4,9 +4,6 @@ namespace Illuminate\Database\Eloquent\Factories;
 
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 
-use function is_array;
-use function is_callable;
-
 /**
  * @template TFactory of \Illuminate\Database\Eloquent\Factories\Factory
  */

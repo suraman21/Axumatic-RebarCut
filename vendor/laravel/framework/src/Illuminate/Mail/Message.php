@@ -11,10 +11,6 @@ use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Part\DataPart;
 use Symfony\Component\Mime\Part\File;
 
-use function is_array;
-use function is_null;
-use function is_string;
-
 /**
  * @mixin \Symfony\Component\Mime\Email
  */
@@ -40,6 +36,8 @@ class Message
 
     /**
      * Create a new message instance.
+     *
+     * @param  \Symfony\Component\Mime\Email  $message
      */
     public function __construct(Email $message)
     {
@@ -220,7 +218,7 @@ class Message
      * Add a recipient to the message.
      *
      * @param  string|array  $address
-     * @param  string|null  $name
+     * @param  string  $name
      * @param  string  $type
      * @return $this
      */
@@ -287,16 +285,18 @@ class Message
     /**
      * Ensure the given addresses cannot inject additional headers or commands.
      *
+     * @param  array  $addresses
      * @return array
      */
     protected function ensureAddressesAreSafe(array $addresses)
     {
-        return array_map($this->ensureAddressIsSafe(...), $addresses);
+        return array_map(fn ($address) => $this->ensureAddressIsSafe($address), $addresses);
     }
 
     /**
      * Add an address debug header for a list of recipients.
      *
+     * @param  string  $header
      * @param  \Symfony\Component\Mime\Address[]  $addresses
      * @return $this
      */
@@ -304,7 +304,7 @@ class Message
     {
         $this->message->getHeaders()->addTextHeader(
             $header,
-            implode(', ', array_map(fn (Address $a) => $a->toString(), $addresses)),
+            implode(', ', array_map(fn ($a) => $a->toString(), $addresses)),
         );
 
         return $this;
@@ -340,6 +340,7 @@ class Message
      * Attach a file to the message.
      *
      * @param  string|\Illuminate\Contracts\Mail\Attachable|\Illuminate\Mail\Attachment  $file
+     * @param  array  $options
      * @return $this
      */
     public function attach($file, array $options = [])
@@ -362,6 +363,7 @@ class Message
      *
      * @param  string|resource  $data
      * @param  string  $name
+     * @param  array  $options
      * @return $this
      */
     public function attachData($data, $name, array $options = [])
@@ -385,16 +387,16 @@ class Message
 
         if ($file instanceof Attachment) {
             return $file->attachWith(
-                function ($path) use ($file): string {
+                function ($path) use ($file) {
                     $part = (new DataPart(new File($path), $file->as, $file->mime))->asInline();
 
                     $this->message->addPart($part);
 
                     return "cid:{$part->getContentId()}";
                 },
-                function ($data) use ($file): string {
+                function ($data) use ($file) {
                     $this->message->addPart(
-                        $part = (new DataPart($data(), $file->as, $file->mime))->asInline()
+                        $part = $part = (new DataPart($data(), $file->as, $file->mime))->asInline()
                     );
 
                     return "cid:{$part->getContentId()}";

@@ -4,8 +4,6 @@ namespace Illuminate\View\Compilers\Concerns;
 
 use Illuminate\Support\Str;
 
-use function count;
-
 trait CompilesConditionals
 {
     /**
@@ -23,7 +21,7 @@ trait CompilesConditionals
      */
     protected function compileAuth($guard = null)
     {
-        $guard ??= '()';
+        $guard = is_null($guard) ? '()' : $guard;
 
         return "<?php if(auth()->guard{$guard}->check()): ?>";
     }
@@ -36,7 +34,7 @@ trait CompilesConditionals
      */
     protected function compileElseAuth($guard = null)
     {
-        $guard ??= '()';
+        $guard = is_null($guard) ? '()' : $guard;
 
         return "<?php elseif(auth()->guard{$guard}->check()): ?>";
     }
@@ -100,7 +98,7 @@ trait CompilesConditionals
      */
     protected function compileGuest($guard = null)
     {
-        $guard ??= '()';
+        $guard = is_null($guard) ? '()' : $guard;
 
         return "<?php if(auth()->guard{$guard}->guest()): ?>";
     }
@@ -113,7 +111,7 @@ trait CompilesConditionals
      */
     protected function compileElseGuest($guard = null)
     {
-        $guard ??= '()';
+        $guard = is_null($guard) ? '()' : $guard;
 
         return "<?php elseif(auth()->guard{$guard}->guest()): ?>";
     }
@@ -303,7 +301,7 @@ trait CompilesConditionals
      */
     protected function compileOnce($id = null)
     {
-        $id = $id ? $this->stripParentheses($id) : "'".Str::uuid()."'";
+        $id = $id ? $this->stripParentheses($id) : "'".(string) Str::uuid()."'";
 
         return '<?php if (! $__env->hasRenderedOnce('.$id.')): $__env->markAsRenderedOnce('.$id.'); ?>';
     }
@@ -414,16 +412,7 @@ trait CompilesConditionals
      */
     protected function compileElsePushIf($expression)
     {
-        $parts = explode(',', $this->stripParentheses($expression));
-
-        if (count($parts) > 2) {
-            $last = array_pop($parts);
-
-            $parts = [
-                implode(',', $parts),
-                trim($last),
-            ];
-        }
+        $parts = explode(',', $this->stripParentheses($expression), 2);
 
         return "<?php \$__env->stopPush(); elseif({$parts[0]}): \$__env->startPush({$parts[1]}); ?>";
     }

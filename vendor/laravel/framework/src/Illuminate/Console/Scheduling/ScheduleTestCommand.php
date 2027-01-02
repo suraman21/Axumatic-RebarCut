@@ -6,9 +6,7 @@ use Illuminate\Console\Application;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function count;
 use function Laravel\Prompts\select;
-use function sprintf;
 
 #[AsCommand(name: 'schedule:test')]
 class ScheduleTestCommand extends Command
@@ -30,6 +28,7 @@ class ScheduleTestCommand extends Command
     /**
      * Execute the console command.
      *
+     * @param  \Illuminate\Console\Scheduling\Schedule  $schedule
      * @return void
      */
     public function handle(Schedule $schedule)
@@ -44,14 +43,14 @@ class ScheduleTestCommand extends Command
             $commandNames[] = $command->command ?? $command->getSummaryForDisplay();
         }
 
-        if ($commandNames === []) {
+        if (empty($commandNames)) {
             return $this->components->info('No scheduled commands have been defined.');
         }
 
         if (! empty($name = $this->option('name'))) {
             $commandBinary = $phpBinary.' '.Application::artisanBinary();
 
-            $matches = array_filter($commandNames, function ($commandName) use ($commandBinary, $name): bool {
+            $matches = array_filter($commandNames, function ($commandName) use ($commandBinary, $name) {
                 return trim(str_replace($commandBinary, '', $commandName)) === $name;
             });
 
@@ -94,13 +93,14 @@ class ScheduleTestCommand extends Command
     /**
      * Get the selected command name by index.
      *
+     * @param  array  $commandNames
      * @return int
      */
     protected function getSelectedCommandByIndex(array $commandNames)
     {
         if (count($commandNames) !== count(array_unique($commandNames))) {
             // Some commands (likely closures) have the same name, append unique indexes to each one...
-            $uniqueCommandNames = array_map(function ($index, $value): string {
+            $uniqueCommandNames = array_map(function ($index, $value) {
                 return "$value [$index]";
             }, array_keys($commandNames), $commandNames);
 

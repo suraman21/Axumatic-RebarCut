@@ -6,26 +6,16 @@ use Illuminate\Contracts\Database\LostConnectionDetector as LostConnectionDetect
 use Illuminate\Support\Str;
 use Throwable;
 
-use function call_user_func;
-
 class LostConnectionDetector implements LostConnectionDetectorContract
 {
     /**
-     * The callback that should be used to detect additional lost connections.
-     *
-     * @var (callable(\Throwable): bool)|null
-     */
-    protected static $detectUsingCallback;
-
-    /**
      * Determine if the given exception was caused by a lost connection.
+     *
+     * @param  \Throwable  $e
+     * @return bool
      */
     public function causedByLostConnection(Throwable $e): bool
     {
-        if (static::$detectUsingCallback && call_user_func(static::$detectUsingCallback, $e)) {
-            return true;
-        }
-
         $message = $e->getMessage();
 
         return Str::contains($message, [
@@ -58,7 +48,7 @@ class LostConnectionDetector implements LostConnectionDetectorContract
             'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo failed: Try again',
             'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo failed: Name or service not known',
             'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo for',
-            'SSL SYSCALL error: EOF detected',
+            'SQLSTATE[HY000]: General error: 7 SSL SYSCALL error: EOF detected',
             'SSL error: unexpected eof',
             'SQLSTATE[HY000] [2002] Connection timed out',
             'SSL: Connection timed out',
@@ -95,8 +85,6 @@ class LostConnectionDetector implements LostConnectionDetectorContract
             'Connection lost',
             'Broken pipe',
             'SQLSTATE[25006]: Read only sql transaction: 7',
-            'failed: Connection refused',
-            'Cannot execute queries while other unbuffered queries are active',
 
             // PlanetScale MySQL / Vitess related things...
             'vtgate connection error: no healthy endpoints',
@@ -105,7 +93,6 @@ class LostConnectionDetector implements LostConnectionDetectorContract
             'no healthy tablet available',
             'transaction pool connection limit exceeded',
             'SSL operation failed with code 5',
-            'vttablet: rpc error: code = Canceled desc = QueryList.TerminateAll()',
 
             // PlanetScale PostgreSQL / pg_bouncer related things...
             'no primary available for branch',
@@ -116,16 +103,5 @@ class LostConnectionDetector implements LostConnectionDetectorContract
             'failed to read startup message',
             'canceling statement due to conflict with recovery',
         ]);
-    }
-
-    /**
-     * Register a callback to detect additional lost connections.
-     *
-     * @param  (callable(\Throwable): bool)|null  $callback
-     * @return void
-     */
-    public static function detectUsing(?callable $callback)
-    {
-        static::$detectUsingCallback = $callback;
     }
 }

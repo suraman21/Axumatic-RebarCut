@@ -14,9 +14,6 @@ use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Finder\Finder;
 
-use function in_array;
-use function sprintf;
-
 #[AsCommand(name: 'model:prune')]
 class PruneCommand extends Command
 {
@@ -42,6 +39,7 @@ class PruneCommand extends Command
     /**
      * Execute the console command.
      *
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      * @return void
      */
     public function handle(Dispatcher $events)
@@ -55,7 +53,7 @@ class PruneCommand extends Command
         }
 
         if ($this->option('pretend')) {
-            $models->each(function ($model): void {
+            $models->each(function ($model) {
                 $this->pretendToPrune($model);
             });
 
@@ -64,7 +62,7 @@ class PruneCommand extends Command
 
         $pruning = [];
 
-        $events->listen(ModelsPruned::class, function ($event) use (&$pruning): void {
+        $events->listen(ModelsPruned::class, function ($event) use (&$pruning) {
             if (! in_array($event->model, $pruning)) {
                 $pruning[] = $event->model;
 
@@ -78,7 +76,7 @@ class PruneCommand extends Command
 
         $events->dispatch(new ModelPruningStarting($models->all()));
 
-        $models->each(function ($model): void {
+        $models->each(function ($model) {
             $this->pruneModel($model);
         });
 
@@ -90,6 +88,7 @@ class PruneCommand extends Command
     /**
      * Prune the given model.
      *
+     * @param  string  $model
      * @return void
      */
     protected function pruneModel(string $model)
@@ -113,8 +112,6 @@ class PruneCommand extends Command
      * Determine the models that should be pruned.
      *
      * @return \Illuminate\Support\Collection
-     *
-     * @throws \InvalidArgumentException
      */
     protected function models()
     {
@@ -122,7 +119,7 @@ class PruneCommand extends Command
         $except = $this->option('except');
 
         if ($models && $except) {
-            throw new InvalidArgumentException('The --model and --except options cannot be combined.');
+            throw new InvalidArgumentException('The --models and --except options cannot be combined.');
         }
 
         if ($models) {
@@ -132,7 +129,7 @@ class PruneCommand extends Command
         }
 
         return (new Collection(Finder::create()->in($this->getPath())->files()->name('*.php')))
-            ->map(function ($model): string {
+            ->map(function ($model) {
                 $namespace = $this->laravel->getNamespace();
 
                 return $namespace.str_replace(
@@ -173,7 +170,7 @@ class PruneCommand extends Command
         $instance = new $model;
 
         $count = $instance->prunable()
-            ->when($model::isSoftDeletable(), function ($query): void {
+            ->when($model::isSoftDeletable(), function ($query) {
                 $query->withTrashed();
             })->count();
 
@@ -187,6 +184,7 @@ class PruneCommand extends Command
     /**
      * Determine if the given model is prunable.
      *
+     * @param  string  $model
      * @return bool
      */
     protected function isPrunable(string $model)

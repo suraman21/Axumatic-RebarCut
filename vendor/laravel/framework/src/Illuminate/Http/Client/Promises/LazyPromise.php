@@ -6,8 +6,6 @@ use Closure;
 use GuzzleHttp\Promise\PromiseInterface;
 use RuntimeException;
 
-use function call_user_func;
-
 class LazyPromise implements PromiseInterface
 {
     /**
@@ -19,6 +17,8 @@ class LazyPromise implements PromiseInterface
 
     /**
      * The promise built by the creator.
+     *
+     * @var \GuzzleHttp\Promise\PromiseInterface
      */
     protected PromiseInterface $guzzlePromise;
 
@@ -33,6 +33,8 @@ class LazyPromise implements PromiseInterface
 
     /**
      * Build the promise from the promise builder.
+     *
+     * @return \GuzzleHttp\Promise\PromiseInterface
      *
      * @throws \RuntimeException If the promise has already been built
      */
@@ -88,7 +90,7 @@ class LazyPromise implements PromiseInterface
     }
 
     #[\Override]
-    public function resolve($value = null): void
+    public function resolve($value): void
     {
         throw new \LogicException('Cannot resolve a lazy promise.');
     }
@@ -117,6 +119,8 @@ class LazyPromise implements PromiseInterface
 
     /**
      * Determine if the promise has been created from the promise builder.
+     *
+     * @return bool
      */
     public function promiseNeedsBuilt(): bool
     {

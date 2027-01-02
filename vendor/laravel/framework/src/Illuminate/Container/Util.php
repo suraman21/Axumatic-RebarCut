@@ -7,9 +7,6 @@ use Illuminate\Contracts\Container\ContextualAttribute;
 use ReflectionAttribute;
 use ReflectionNamedType;
 
-use function is_array;
-use function is_null;
-
 /**
  * @internal
  */

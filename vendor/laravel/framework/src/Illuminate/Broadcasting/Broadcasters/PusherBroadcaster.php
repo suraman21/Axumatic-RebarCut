@@ -9,9 +9,6 @@ use Pusher\ApiErrorException;
 use Pusher\Pusher;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-use function is_string;
-use function sprintf;
-
 class PusherBroadcaster extends Broadcaster
 {
     use UsePusherChannelConventions;
@@ -32,6 +29,8 @@ class PusherBroadcaster extends Broadcaster
 
     /**
      * Create a new broadcaster instance.
+     *
+     * @param  \Pusher\Pusher  $pusher
      */
     public function __construct(Pusher $pusher, bool $allowJsonp = false)
     {
@@ -82,10 +81,6 @@ class PusherBroadcaster extends Broadcaster
      */
     public function auth($request)
     {
-        if (! is_string($request->channel_name)) {
-            throw new AccessDeniedHttpException;
-        }
-
         $channelName = $this->normalizeChannelName($request->channel_name);
 
         if (empty($request->channel_name) ||
@@ -138,7 +133,7 @@ class PusherBroadcaster extends Broadcaster
      *
      * @param  \Illuminate\Http\Request  $request
      * @param  mixed  $response
-     * @return array|\Illuminate\Http\JsonResponse
+     * @return array
      */
     protected function decodePusherResponse($request, $response)
     {
@@ -153,7 +148,9 @@ class PusherBroadcaster extends Broadcaster
     /**
      * Broadcast the given event.
      *
+     * @param  array  $channels
      * @param  string  $event
+     * @param  array  $payload
      * @return void
      *
      * @throws \Illuminate\Broadcasting\BroadcastException
@@ -164,16 +161,11 @@ class PusherBroadcaster extends Broadcaster
 
         $parameters = $socket !== null ? ['socket_id' => $socket] : [];
 
-        [$encryptedChannels, $channels] = (new Collection($this->formatChannels($channels)))
-            ->partition(fn ($channel) => str_starts_with($channel, 'private-encrypted-'));
+        $channels = new Collection($this->formatChannels($channels));
 
         try {
-            $channels->chunk(100)->each(function ($channels) use ($event, $payload, $parameters): void {
-                $this->pusher->trigger($channels->values()->all(), $event, $payload, $parameters);
-            });
-
-            $encryptedChannels->each(function ($channel) use ($event, $payload, $parameters): void {
-                $this->pusher->trigger([$channel], $event, $payload, $parameters);
+            $channels->chunk(100)->each(function ($channels) use ($event, $payload, $parameters) {
+                $this->pusher->trigger($channels->toArray(), $event, $payload, $parameters);
             });
         } catch (ApiErrorException $e) {
             throw new BroadcastException(

@@ -4,9 +4,6 @@ namespace Illuminate\Auth;
 
 use InvalidArgumentException;
 
-use function call_user_func;
-use function is_null;
-
 trait CreatesUserProviders
 {
     /**

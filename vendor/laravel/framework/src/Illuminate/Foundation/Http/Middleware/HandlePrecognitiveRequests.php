@@ -19,6 +19,8 @@ class HandlePrecognitiveRequests
 
     /**
      * Create a new middleware instance.
+     *
+     * @param  \Illuminate\Container\Container  $container
      */
     public function __construct(Container $container)
     {
@@ -44,7 +46,7 @@ class HandlePrecognitiveRequests
 
         $this->prepareForPrecognition($request);
 
-        return tap($next($request), function ($response) use ($request, $callableBinding, $controllerBinding): void {
+        return tap($next($request), function ($response) use ($request, $callableBinding, $controllerBinding) {
             $response->headers->set('Precognition', 'true');
 
             $this->appendVaryHeader($request, $response);
@@ -63,8 +65,8 @@ class HandlePrecognitiveRequests
     {
         $request->attributes->set('precognitive', true);
 
-        $this->container->bind(CallableDispatcherContract::class, fn ($app): PrecognitionCallableDispatcher => new PrecognitionCallableDispatcher($app));
-        $this->container->bind(ControllerDispatcherContract::class, fn ($app): PrecognitionControllerDispatcher => new PrecognitionControllerDispatcher($app));
+        $this->container->bind(CallableDispatcherContract::class, fn ($app) => new PrecognitionCallableDispatcher($app));
+        $this->container->bind(ControllerDispatcherContract::class, fn ($app) => new PrecognitionControllerDispatcher($app));
     }
 
     /**

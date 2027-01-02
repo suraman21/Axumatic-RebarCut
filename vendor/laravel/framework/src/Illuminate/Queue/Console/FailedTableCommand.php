@@ -5,23 +5,22 @@ namespace Illuminate\Queue\Console;
 use Illuminate\Console\MigrationGeneratorCommand;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-use function count;
 use function Illuminate\Filesystem\join_paths;
 
 #[AsCommand(name: 'make:queue-failed-table', aliases: ['queue:failed-table'])]
 class FailedTableCommand extends MigrationGeneratorCommand
 {
     /**
-     * The name and signature of the console command.
+     * The console command name.
      *
      * @var string
      */
-    protected $signature = 'make:queue-failed-table';
+    protected $name = 'make:queue-failed-table';
 
     /**
      * The console command name aliases.
      *
-     * @var string[]
+     * @var array
      */
     protected $aliases = ['queue:failed-table'];
 
@@ -64,9 +63,15 @@ class FailedTableCommand extends MigrationGeneratorCommand
             return parent::migrationExists($table);
         }
 
-        return array_any([
+        foreach ([
             join_paths($this->laravel->databasePath('migrations'), '*_*_*_*_create_'.$table.'_table.php'),
             join_paths($this->laravel->databasePath('migrations'), '0001_01_01_000002_create_jobs_table.php'),
-        ], fn ($path): bool => count($this->files->glob($path)) !== 0);
+        ] as $path) {
+            if (count($this->files->glob($path)) !== 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
