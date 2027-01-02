@@ -29,7 +29,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "resources"
-CSS = RESOURCES / "styles" / "app.css"
+CSS_DIR = RESOURCES / "styles"
+CSS_FILES = sorted(CSS_DIR.glob("*.css"))
 
 # The two forms this codebase uses: a plain attribute and a template literal.
 CLASS_STATIC = re.compile(r'className="([^"]*)"')
@@ -47,7 +48,7 @@ CUSTOM_PROP_USE = re.compile(r"var\((--[a-z0-9-]+)")
 
 
 def read_css() -> str:
-    return CSS.read_text(encoding="utf-8")
+    return "\n".join(path.read_text(encoding="utf-8") for path in CSS_FILES)
 
 
 def strip_comments(css: str) -> str:
@@ -141,8 +142,8 @@ def main() -> int:
     parser.add_argument("--verbose", action="store_true", help="list unused CSS classes too")
     args = parser.parse_args()
 
-    if not CSS.is_file():
-        print(f"FAIL  {CSS.relative_to(ROOT)} is missing")
+    if not (CSS_DIR / "app.css").is_file() or not CSS_FILES:
+        print(f"FAIL  {CSS_DIR.relative_to(ROOT)} is missing app.css or any stylesheets")
         return 1
 
     css = read_css()
