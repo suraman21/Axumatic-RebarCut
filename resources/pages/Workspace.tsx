@@ -403,16 +403,12 @@ export function Workspace({ path }: { path: string }) {
   };
 
   return (
-    <div className="app">
-      <aside className="sidebar">
+    <div className="workspace">
+      <aside className="workspace-sidebar">
         <a className="sidebar__brand" href="/" aria-label="Back to the Axumatic RebarCut website">
           <BrandMark size={28} />
-          <span style={{ fontWeight: 660, letterSpacing: '-0.02em', fontSize: '0.95rem' }}>
-            Axumatic
-            <span className="muted" style={{ fontWeight: 520 }}>
-              {' '}
-              RebarCut
-            </span>
+          <span className="workspace-brand__wordmark">
+            Axumatic <strong>RebarCut</strong>
           </span>
         </a>
 
@@ -452,11 +448,14 @@ export function Workspace({ path }: { path: string }) {
           >
             <IconSettings width={13} height={13} /> System status
           </a>
+          <span className="workspace-copyright">
+            © {new Date().getFullYear()} Axumatic RebarCut
+          </span>
         </div>
       </aside>
 
-      <div className="main">
-        <div className="topbar">
+      <div className="workspace-main">
+        <div className="workspace-topbar">
           <nav className="progress" aria-label="Cutting plan steps">
             {STEPS.map((step, index) => {
               const done = index < current;
@@ -483,13 +482,13 @@ export function Workspace({ path }: { path: string }) {
           </nav>
           <div className="topbar__actions">
             {fileLabel ? <span className="topbar__title">{fileLabel}</span> : null}
-            <span className="avatar" aria-hidden="true">
-              AR
+            <span className="workspace-topbar__badge">
+              <span aria-hidden="true" /> BBS workspace
             </span>
           </div>
         </div>
 
-        <main className="content">
+        <main className="workspace-content">
           {onSettings ? <Settings state={state} /> : null}
 
           {!onSettings ? (
@@ -559,7 +558,7 @@ export function Workspace({ path }: { path: string }) {
         {/* The bar is always on screen: the step's own action, and the way back
             one step. Nothing that matters lives below the fold any more. */}
         {!onSettings ? (
-          <div className="work-bar">
+          <div className="workspace-workbar">
             <span className="work-bar__where">
               <span className="work-bar__step">Step {current + 1} of 4</span>
               {current === 1 && preview

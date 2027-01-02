@@ -2,17 +2,16 @@ export function BrandMark({ size = 30 }: { size?: number }) {
   return (
     <span className="brand__mark" style={{ width: size, height: size }} aria-hidden="true">
       <svg
-        viewBox="0 0 32 32"
+        viewBox="0 0 40 40"
         fill="none"
         stroke="currentColor"
-        strokeWidth={2.1}
-        strokeLinecap="round"
+        strokeWidth={3.4}
+        strokeLinecap="square"
         strokeLinejoin="round"
+        shapeRendering="geometricPrecision"
       >
-        <path d="M7 25 15.5 7 25 25" />
-        <path d="M11.5 18h9" />
-        <path className="brand__mark-cut" d="m21 5-5.5 9" />
-        <circle className="brand__mark-spark" cx="26" cy="7" r="1.8" />
+        <path d="M11 32V8h10c6 0 9 3 9 8s-3 8-9 8h-10M21 24l9 8" />
+        <path className="brand__mark-cut" d="M7 28 33 12" strokeWidth={3} />
       </svg>
     </span>
   );

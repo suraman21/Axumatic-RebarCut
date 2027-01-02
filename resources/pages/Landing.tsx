@@ -38,6 +38,13 @@ const REVEAL_SELECTOR = [
   '.landing-footer__bottom',
 ].join(',');
 
+const LANDING_MOTION_CLASSES = [
+  'landing-motion-left',
+  'landing-motion-right',
+  'landing-motion-zoom',
+  'landing-motion-rise',
+] as const;
+
 function useLandingMotion(): void {
   useLayoutEffect(() => {
     const elements = Array.from(document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR));
@@ -51,7 +58,10 @@ function useLandingMotion(): void {
     }
 
     elements.forEach((element, index) => {
-      element.classList.add('landing-reveal-ready');
+      element.classList.add(
+        'landing-reveal-ready',
+        LANDING_MOTION_CLASSES[index % LANDING_MOTION_CLASSES.length] ?? 'landing-motion-rise',
+      );
       element.style.transitionDelay = `${(index % 4) * 70}ms`;
     });
 
@@ -72,6 +82,7 @@ function useLandingMotion(): void {
       observer.disconnect();
       elements.forEach((element) => {
         element.classList.remove('landing-reveal-ready');
+        LANDING_MOTION_CLASSES.forEach((motionClass) => element.classList.remove(motionClass));
         element.style.transitionDelay = '';
       });
     };
@@ -276,7 +287,10 @@ function LandingFooter() {
               Axumatic <strong>RebarCut</strong>
             </span>
           </a>
-          <p>Cutting plans for reinforcement bar, built for the people who use them.</p>
+          <p>
+            Reinforcement cutting optimisation for fabrication teams. Traceable schedules, clear
+            cutting lists, and responsible planning.
+          </p>
         </div>
         <div className="landing-footer__links">
           <div>
@@ -294,10 +308,10 @@ function LandingFooter() {
         </div>
       </div>
       <div className="landing-shell landing-footer__bottom">
-        <span>© {new Date().getFullYear()} Axumatic RebarCut</span>
-        <span>
-          <IconAlert width={14} height={14} /> Verify every plan against your approved schedule before
-          cutting.
+        <span>© {new Date().getFullYear()} Axumatic RebarCut. All rights reserved.</span>
+        <span className="landing-footer__legal">
+          <IconAlert width={14} height={14} /> Engineering decision support. Verify every plan against
+          approved project specifications before fabrication.
         </span>
       </div>
     </footer>

@@ -402,17 +402,12 @@ svg {
 }
 
 .brand__mark svg {
-  width: 19px;
-  height: 19px;
+  width: 21px;
+  height: 21px;
 }
 
 .brand__mark-cut {
   stroke: #ff6538;
-}
-
-.brand__mark-spark {
-  fill: #ff6538;
-  stroke: none;
 }
 
 .brand__wordmark strong {

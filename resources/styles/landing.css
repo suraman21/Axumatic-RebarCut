@@ -80,8 +80,8 @@
 }
 
 .landing-brand .brand__mark svg {
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
 }
 
 .landing-nav {
@@ -1323,6 +1323,10 @@
   gap: 6px;
 }
 
+.landing-footer__legal {
+  max-width: 620px;
+}
+
 /* Responsive ------------------------------------------------------------- */
 @media (max-width: 1080px) {
   .landing-hero__grid {
@@ -1792,15 +1796,30 @@
 @media (prefers-reduced-motion: no-preference) {
   .landing-reveal-ready {
     opacity: 0;
-    transform: translateY(24px);
     transition: opacity 720ms cubic-bezier(0.2, 0.75, 0.25, 1),
       transform 720ms cubic-bezier(0.2, 0.75, 0.25, 1);
     will-change: opacity, transform;
   }
 
+  .landing-motion-left {
+    transform: translateX(-42px);
+  }
+
+  .landing-motion-right {
+    transform: translateX(42px);
+  }
+
+  .landing-motion-zoom {
+    transform: scale(0.92);
+  }
+
+  .landing-motion-rise {
+    transform: translateY(24px);
+  }
+
   .landing-reveal-ready.is-visible {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
     will-change: auto;
   }
 
@@ -1816,6 +1835,25 @@
   .landing-reveal-ready.is-visible .landing-capability,
   .landing-reveal-ready.is-visible .landing-proof__grid > div {
     animation: landing-card-in 620ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+  }
+
+  .landing-reveal-ready.is-visible .landing-step:nth-child(1),
+  .landing-reveal-ready.is-visible .landing-capability:nth-child(1) {
+    animation-name: landing-card-left;
+  }
+
+  .landing-reveal-ready.is-visible .landing-step:nth-child(2),
+  .landing-reveal-ready.is-visible .landing-capability:nth-child(2) {
+    animation-name: landing-card-zoom;
+  }
+
+  .landing-reveal-ready.is-visible .landing-step:nth-child(3),
+  .landing-reveal-ready.is-visible .landing-capability:nth-child(3) {
+    animation-name: landing-card-right;
+  }
+
+  .landing-reveal-ready.is-visible .landing-capability:nth-child(4) {
+    animation-name: landing-card-zoom;
   }
 
   .landing-reveal-ready.is-visible .landing-step:nth-child(2),
@@ -1941,6 +1979,39 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes landing-card-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes landing-card-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes landing-card-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
