@@ -244,6 +244,24 @@ return [
         Assert::same(64, strlen((string) $stored['fingerprint']));
     },
 
+    'a stock-length comparison is temporary until the operator chooses a plan' => static function (): void {
+        $store = test_store();
+        $runner = engine_runner();
+        $runner->queue(new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)));
+        $api = api($store, $runner);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+
+        $comparison = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000, 'save_plan' => false]);
+        Assert::false($comparison['saved']);
+        Assert::same('', $comparison['plan']['id']);
+        Assert::same([], $store->listPlans());
+
+        $selected = $api->optimise(['upload_id' => $id, 'stock_len_mm' => 12000]);
+        Assert::same(23, $selected['plan']['bars_needed']);
+        Assert::same(1, count($store->listPlans()));
+        Assert::notNull($store->findPlan($selected['plan']['id']));
+    },
+
     'a plan reports three verification levels and both masses' => static function (): void {
         $api = api(test_store(), engine_runner());
         $id = $api->upload(uploaded_schedule())['upload']['id'];

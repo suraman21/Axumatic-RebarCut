@@ -1,22 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   runOptimisation,
   type PlanDetail,
   type Preview,
+  type PreviewRow,
   type RunRequest,
   type UploadRecord,
 } from '../api/client';
-import { qty } from '../lib/format';
-import { IconAlert, IconScissors } from './Icons';
+import { pct, qty } from '../lib/format';
+import { IconAlert, IconCheck, IconScissors } from './Icons';
 
-const PRESETS_MM = [6000, 9000, 12000, 15000];
+export const STOCK_PRESETS_MM = [6000, 9000, 12000, 15000];
+const MAX_COMPARISONS = 6;
 
 export type Params = {
+  /** The selected length when the user chooses one of the compared plans. */
   stock: number;
+  /** Candidate lengths for this project. Older callers may only provide stock. */
+  stockLengths?: number[];
   kerf: number;
   trim: number;
   offcut: number;
+};
+
+export const DEFAULT_PARAMS: Params = {
+  stock: 12000,
+  stockLengths: [12000, 15000],
+  kerf: 5,
+  trim: 20,
+  offcut: 1000,
 };
 
 /** Build the run request without hiding the automatic-import scope in a click handler. */
@@ -24,8 +37,10 @@ export function optimisationRequest(
   upload: UploadRecord,
   preview: Preview,
   params: Params,
+  stockLengthMm: number = params.stock,
+  savePlan = true,
 ): RunRequest {
-  return {
+  const request: RunRequest = {
     upload_id: upload.id,
     // Automatic import reads every schedule worksheet. Sending the preview's
     // leading sheet here would silently narrow the plan to that one sheet;
@@ -37,11 +52,73 @@ export function optimisationRequest(
     mapping: preview.answers?.mapping,
     dedupe: preview.answers?.dedupe ?? undefined,
     incomplete: preview.answers?.incomplete ?? undefined,
-    stock_len_mm: params.stock,
+    stock_len_mm: stockLengthMm,
     kerf_mm: params.kerf,
     trim_mm: params.trim,
     min_reusable_offcut_mm: params.offcut,
   };
+  if (!savePlan) request.save_plan = false;
+  return request;
+}
+
+export function roundUpTo500(value: number): number {
+  return Math.max(1000, Math.ceil(value / 500) * 500);
+}
+
+export function normaliseStockLengths(values: number[]): number[] {
+  return Array.from(
+    new Set(
+      values.filter(
+        (value) => Number.isFinite(value) && Number.isInteger(value) && value >= 1000 && value <= 30000,
+      ),
+    ),
+  ).sort((left, right) => left - right);
+}
+
+export function stockLengthLabel(value: number): string {
+  const metresValue = value / 1000;
+  return Number.isInteger(metresValue) ? `${metresValue} m` : `${qty(value)} mm`;
+}
+
+export type StockLengthGuidance = {
+  longest: PreviewRow | null;
+  /** Longest cut + kerf + end trim, before supplier rounding. */
+  requiredMm: number;
+  /** A practical length, rounded up to the next 500 mm. */
+  recommendedMm: number;
+};
+
+/**
+ * The same geometry check as JobBuilder, expressed in the preview the operator
+ * can see. This is guidance, not a second optimiser: the API remains the source
+ * of the verified cutting plan.
+ */
+export function stockLengthGuidance(preview: Preview, params: Pick<Params, 'kerf' | 'trim'>): StockLengthGuidance {
+  let longest: PreviewRow | null = null;
+  for (const row of preview.rows) {
+    if (
+      row.status !== 'ok' ||
+      typeof row.length_mm !== 'number' ||
+      !Number.isFinite(row.length_mm) ||
+      typeof row.quantity !== 'number' ||
+      row.quantity <= 0
+    ) {
+      continue;
+    }
+    if (longest === null || (row.length_mm ?? 0) > (longest.length_mm ?? 0)) longest = row;
+  }
+  const requiredMm = longest?.length_mm ? longest.length_mm + params.kerf + params.trim : 0;
+  return {
+    longest,
+    requiredMm,
+    recommendedMm: requiredMm > 0 ? roundUpTo500(requiredMm) : 1000,
+  };
+}
+
+function rowLocation(row: PreviewRow, preview: Preview): string {
+  const sheet = row.sheet_name || row.sheet || preview.sheet.name;
+  const mark = row.bar_mark || row.member_ref || `row ${row.source_row}`;
+  return `${mark} · ${sheet} row ${row.source_row}`;
 }
 
 function NumberField({
@@ -84,187 +161,360 @@ function NumberField({
   );
 }
 
-/**
- * Stock length is the question the customer actually asks ("12 m bars"), so it
- * leads the form; kerf, end trim and the reusable-offcut threshold are the shop's
- * cutting rules and default to the configured values.
- *
- * The run is one synchronous request: PHP writes the job, starts the optimiser,
- * verifies the result bar by bar and stores the plan. The button is disabled when
- * the engine probe says the engine is not ready, so a click cannot fail for a
- * reason the screen already knew.
- */
-export type RunAction = { label: string; disabled: boolean; hint: string; run: () => void };
+type ComparisonStatus = 'pending' | 'running' | 'ready' | 'too-short' | 'failed';
+type ComparisonItem = {
+  stock: number;
+  status: ComparisonStatus;
+  plan?: PlanDetail;
+  error?: ApiError;
+};
 
+function itemMinimumStock(item: ComparisonItem, fallback: number): number {
+  const fromApi = item.error?.context.minimum_stock_len_mm;
+  return typeof fromApi === 'number' && Number.isFinite(fromApi) && fromApi >= 1000 ? fromApi : fallback;
+}
+
+function optionClass(status: ComparisonStatus): string {
+  if (status === 'ready') return 'stock-option stock-option--ready';
+  if (status === 'too-short') return 'stock-option stock-option--warn';
+  if (status === 'failed') return 'stock-option stock-option--danger';
+  return 'stock-option';
+}
+
+/**
+ * Compare candidate stock lengths as separate, temporary optimisation runs.
+ * The final cutting list still has one stock length, as required by the solver
+ * and its exports; choosing a card saves only that chosen plan.
+ */
 export function RunForm({
   upload,
   preview,
   onPlan,
   engineReady,
-  inlineAction = true,
-  onAction,
+  params,
+  onParamsChange,
+  onCancel,
+  onBusyChange,
 }: {
   upload: UploadRecord;
   preview: Preview;
   onPlan: (plan: PlanDetail) => void;
   engineReady: boolean;
-  /**
-   * Whether the form draws its own button. The workspace keeps the action in the
-   * bar that is always on screen, and registers it through `onAction`, so the one
-   * button that starts the plan never needs to be scrolled for.
-   */
-  inlineAction?: boolean;
-  onAction?: (action: RunAction) => void;
+  params: Params;
+  onParamsChange: (params: Params) => void;
+  onCancel?: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
-  const [params, setParams] = useState<Params>({ stock: 12000, kerf: 5, trim: 20, offcut: 1000 });
+  const [customLength, setCustomLength] = useState('15000');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-
-  const set = <K extends keyof Params>(key: K) => (value: Params[K]): void =>
-    setParams((current) => ({ ...current, [key]: value }));
-
-  // The workspace keeps the primary action in a bar that is always on screen. It
-  // needs the action as data: its label (which stock length it will buy), whether
-  // it can be pressed, and the words that explain when it cannot.
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [results, setResults] = useState<ComparisonItem[]>([]);
+  const [selectedStock, setSelectedStock] = useState<number | null>(null);
+  const operation = useRef(0);
+  useEffect(() => () => {
+    // Closing the dialog invalidates an in-flight comparison or save. The API
+    // request may finish, but it must not update a reopened form or trigger a
+    // stale navigation. The workspace keeps the dialog open while busy.
+    operation.current += 1;
+  }, []);
   useEffect(() => {
-    onAction?.({
-      label: busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`,
-      disabled: busy,
-      hint: engineReady
-        ? `${params.stock / 1000} m stock · ${params.kerf} mm kerf · ${params.trim} mm end trim`
-        : 'The engine probe has not passed — the run may still work, and the API will say if it does not.',
-      run: () => void run(),
-    });
-    // `run` closes over the same params the effect depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, params.stock, params.kerf, params.trim, engineReady, onAction]);
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+  const lengths = normaliseStockLengths(params.stockLengths ?? [params.stock]);
+  const guidance = stockLengthGuidance(preview, params);
 
-  async function run(): Promise<void> {
+  function updateParams(next: Params): void {
+    setResults([]);
+    setSelectedStock(null);
+    setFormError(null);
+    onParamsChange(next);
+  }
+
+  function patchResult(stock: number, patch: Partial<ComparisonItem>): void {
+    setResults((current) =>
+      current.map((item) => (item.stock === stock ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function toggleLength(length: number): void {
     if (busy) return;
+    const current = lengths.includes(length) ? lengths.filter((value) => value !== length) : [...lengths, length];
+    if (current.length > MAX_COMPARISONS) {
+      setFormError(`Compare at most ${MAX_COMPARISONS} lengths at a time.`);
+      return;
+    }
+    const next = normaliseStockLengths(current);
+    updateParams({
+      ...params,
+      stockLengths: next,
+      stock: next.includes(params.stock) ? params.stock : next[0] ?? params.stock,
+    });
+  }
+
+  function addLength(length: number): void {
+    if (busy || lengths.includes(length)) return;
+    if (!Number.isInteger(length) || length < 1000 || length > 30000) {
+      setFormError('This schedule needs a stock length above the supported 30 000 mm maximum. Split the schedule before planning.');
+      return;
+    }
+    if (lengths.length >= MAX_COMPARISONS) {
+      setFormError(`Compare at most ${MAX_COMPARISONS} lengths at a time.`);
+      return;
+    }
+    const next = normaliseStockLengths([...lengths, length]);
+    updateParams({ ...params, stockLengths: next, stock: length });
+  }
+
+  function addCustomLength(): void {
+    const value = Number(customLength);
+    if (!Number.isInteger(value) || value < 1000 || value > 30000) {
+      setFormError('Enter a whole stock length between 1 000 and 30 000 mm.');
+      return;
+    }
+    if (lengths.includes(value)) {
+      setFormError(`${stockLengthLabel(value)} is already in the comparison.`);
+      return;
+    }
+    addLength(value);
+  }
+
+  async function compare(): Promise<void> {
+    if (busy) return;
+    if (lengths.length === 0) {
+      setFormError('Choose at least one stock length to compare.');
+      return;
+    }
+    const token = ++operation.current;
     setBusy(true);
-    setError(null);
+    setSaving(false);
+    setSelectedStock(null);
+    setFormError(null);
+    setResults(lengths.map((stock) => ({ stock, status: 'pending' })));
+
+    // The API allows one solve per upload at a time. Run candidates sequentially
+    // rather than firing a lock conflict for every card.
+    for (const stock of lengths) {
+      if (token !== operation.current) return;
+      if (guidance.longest && stock < guidance.requiredMm) {
+        patchResult(stock, { status: 'too-short' });
+        continue;
+      }
+      patchResult(stock, { status: 'running' });
+      try {
+        const response = await runOptimisation(optimisationRequest(upload, preview, params, stock, false));
+        if (token !== operation.current) return;
+        patchResult(stock, { status: 'ready', plan: response.plan, error: undefined });
+      } catch (failure) {
+        if (token !== operation.current) return;
+        const error = failure instanceof ApiError ? failure : new ApiError('E9000', 'The comparison failed.', '', '');
+        patchResult(stock, { status: error.code === 'E3001' ? 'too-short' : 'failed', error });
+      }
+    }
+    if (token === operation.current) setBusy(false);
+  }
+
+  async function useLength(stock: number): Promise<void> {
+    if (busy) return;
+    const item = results.find((candidate) => candidate.stock === stock);
+    if (item?.status !== 'ready') return;
+    const token = ++operation.current;
+    setBusy(true);
+    setSaving(true);
+    setSelectedStock(stock);
+    setFormError(null);
     try {
-      const result = await runOptimisation(optimisationRequest(upload, preview, params));
-      onPlan(result.plan);
+      // Unlike comparison runs, this request persists the selected plan.
+      const response = await runOptimisation(optimisationRequest(upload, preview, params, stock, true));
+      if (token !== operation.current) return;
+      updateParams({ ...params, stock });
+      onPlan(response.plan);
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure : new ApiError('E9000', 'The run failed.', '', ''));
+      if (token !== operation.current) return;
+      const error = failure instanceof ApiError ? failure : new ApiError('E9000', 'The plan could not be saved.', '', '');
+      patchResult(stock, { status: error.code === 'E3001' ? 'too-short' : 'failed', error });
+      setFormError(error.code === 'E3001' ? null : error.describe());
     } finally {
-      setBusy(false);
+      if (token === operation.current) {
+        setBusy(false);
+        setSaving(false);
+      }
     }
   }
 
+  const tooShort = guidance.longest !== null && lengths.some((stock) => stock < guidance.requiredMm);
+  const recommendedIsSelected = lengths.includes(guidance.recommendedMm);
+
   return (
-    <div className="panel">
+    <div className="panel run-form">
       <div className="panel__head">
         <div>
           <h2>Cutting parameters</h2>
           <p className="muted small-note">
             {upload.filename} · {qty(preview.summary.pieces)} pieces ·{' '}
-            {preview.summary.by_diameter
-              .map((group) => `Ø${group.diameter_mm}`)
-              .join(' · ')}
+            {preview.summary.by_diameter.map((group) => `Ø${group.diameter_mm}`).join(' · ')}
           </p>
         </div>
         <span className="pill" style={{ marginLeft: 'auto' }}>
-          <span className={`pill__dot${engineReady ? '' : ' pill__dot--warn'}`} />{' '}
-          {engineReady ? 'engine ready' : 'engine not ready'}
+          <span className={`pill__dot${engineReady ? '' : ' pill__dot--warn'}`} /> {engineReady ? 'engine ready' : 'engine not ready'}
         </span>
       </div>
 
       <div className="panel__body">
-        {error ? (
+        {formError ? (
           <div className="banner banner--danger" role="alert">
-            <span className="banner__icon">
-              <IconAlert width={15} height={15} />
-            </span>
-            <div>
-              <strong>{error.message}</strong>
-              {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
-              <p className="mono muted">{error.code}</p>
-            </div>
+            <span className="banner__icon"><IconAlert width={15} height={15} /></span>
+            <div><strong>{formError}</strong></div>
           </div>
         ) : null}
 
         <div className="field">
-          <span>Stock bar length</span>
-          <div className="segmented" role="group" aria-label="Stock bar length">
-            {PRESETS_MM.map((length) => (
+          <span>Stock lengths to compare</span>
+          <p className="muted small-note">
+            Select several options for this project. Each option is optimised separately; choose one for the final cutting list.
+          </p>
+          <div className="stock-length-options" role="group" aria-label="Stock lengths to compare">
+            {STOCK_PRESETS_MM.map((length) => (
               <button
                 type="button"
                 key={length}
-                className={params.stock === length ? 'segmented__item segmented__item--active' : 'segmented__item'}
+                className={`stock-length-option${lengths.includes(length) ? ' stock-length-option--active' : ''}`}
+                aria-pressed={lengths.includes(length)}
                 disabled={busy}
-                onClick={() => set('stock')(length)}
+                onClick={() => toggleLength(length)}
               >
-                {length / 1000} m
+                {stockLengthLabel(length)}
               </button>
             ))}
           </div>
-          <small>Bars are bought in these lengths; the plan tells you how many of them the schedule needs.</small>
+          {lengths.some((length) => !STOCK_PRESETS_MM.includes(length)) ? (
+            <div className="stock-length-chips" aria-label="Custom stock lengths">
+              {lengths.filter((length) => !STOCK_PRESETS_MM.includes(length)).map((length) => (
+                <span className="stock-length-chip" key={length}>
+                  {stockLengthLabel(length)}
+                  <button type="button" aria-label={`Remove ${stockLengthLabel(length)}`} disabled={busy} onClick={() => toggleLength(length)}>×</button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="stock-length-custom">
+            <label className="field">
+              <span>Custom length (mm)</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1000}
+                max={30000}
+                step={100}
+                value={customLength}
+                disabled={busy}
+                onChange={(event) => setCustomLength(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addCustomLength();
+                  }
+                }}
+              />
+            </label>
+            <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={addCustomLength}>Add length</button>
+          </div>
+          <small>Add custom supplier lengths, such as 12 500 or 13 000 mm. Up to six options can be compared.</small>
+        </div>
+
+        <div className={`stock-guide${tooShort ? ' stock-guide--warn' : ''}`}>
+          <span className="stock-guide__icon">{tooShort ? <IconAlert width={16} height={16} /> : <IconCheck width={16} height={16} />}</span>
+          <div>
+            <strong>Stock-length guide</strong>
+            {guidance.longest ? (
+              <>
+                <p>
+                  Longest importable cut: <strong>{qty(guidance.longest.length_mm)} mm</strong> ({rowLocation(guidance.longest, preview)}).
+                </p>
+                <p>
+                  With {params.kerf} mm kerf and {params.trim} mm end trim, the exact requirement is <strong>{qty(guidance.requiredMm)} mm</strong>.
+                  Choose at least <strong>{qty(guidance.recommendedMm)} mm</strong> ({stockLengthLabel(guidance.recommendedMm)}).
+                </p>
+              </>
+            ) : (
+              <p>No importable cutting lengths are available yet. Check the schedule before comparing stock.</p>
+            )}
+            {tooShort ? (
+              <p className="stock-guide__action">
+                {lengths.filter((stock) => stock < guidance.requiredMm).map(stockLengthLabel).join(', ')} is too short for this schedule.
+                {!recommendedIsSelected ? ' Add the recommended length to compare a viable option.' : ''}
+              </p>
+            ) : lengths.length > 0 ? (
+              <p className="stock-guide__action">All selected lengths fit the longest importable cut.</p>
+            ) : null}
+            {guidance.longest && !recommendedIsSelected ? (
+              <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => addLength(guidance.recommendedMm)}>
+                Add {stockLengthLabel(guidance.recommendedMm)}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="field-row">
-          <NumberField
-            label="Stock length (mm)"
-            hint="1 000 – 30 000 mm. A cut longer than this is refused with the row it came from."
-            value={params.stock}
-            min={1000}
-            max={30000}
-            step={100}
-            disabled={busy}
-            onChange={set('stock')}
-          />
-          <NumberField
-            label="Saw kerf (mm)"
-            hint="Width lost on every cut."
-            value={params.kerf}
-            min={0}
-            max={50}
-            step={1}
-            disabled={busy}
-            onChange={set('kerf')}
-          />
-          <NumberField
-            label="End trim (mm)"
-            hint="Trimmed off each bar before cutting."
-            value={params.trim}
-            min={0}
-            max={500}
-            step={5}
-            disabled={busy}
-            onChange={set('trim')}
-          />
-          <NumberField
-            label="Min reusable offcut (mm)"
-            hint="Offcuts shorter than this are counted as scrap."
-            value={params.offcut}
-            min={0}
-            max={5000}
-            step={100}
-            disabled={busy}
-            onChange={set('offcut')}
-          />
+          <NumberField label="Saw kerf (mm)" hint="Width lost on every cut." value={params.kerf} min={0} max={50} step={1} disabled={busy} onChange={(kerf) => updateParams({ ...params, kerf })} />
+          <NumberField label="End trim (mm)" hint="Trimmed off each bar before cutting." value={params.trim} min={0} max={500} step={5} disabled={busy} onChange={(trim) => updateParams({ ...params, trim })} />
+          <NumberField label="Min reusable offcut (mm)" hint="Offcuts shorter than this are counted as scrap." value={params.offcut} min={0} max={5000} step={100} disabled={busy} onChange={(offcut) => updateParams({ ...params, offcut })} />
         </div>
 
-        {inlineAction ? (
-          <div className="row row--end">
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy}
-              onClick={() => void run()}
-            >
-              <IconScissors width={15} height={15} />
-              {busy ? 'Optimising…' : `Plan ${params.stock / 1000} m bars`}
-            </button>
-          </div>
+        {results.length > 0 ? (
+          <section className="stock-comparison" aria-live="polite">
+            <div className="stock-comparison__head">
+              <h3>Compare stock options</h3>
+              <span className="muted small-note">Temporary results · only your choice is saved</span>
+            </div>
+            <div className="stock-comparison__grid">
+              {results.map((item) => (
+                <article className={optionClass(item.status)} key={item.stock}>
+                  <div className="stock-option__head">
+                    <strong>{stockLengthLabel(item.stock)}</strong>
+                    <span className={`tag ${item.status === 'ready' ? 'tag--ok' : item.status === 'failed' ? 'tag--plain' : 'tag--warn'}`}>
+                      {item.status === 'ready' ? 'Ready' : item.status === 'too-short' ? 'Too short' : item.status === 'failed' ? 'Failed' : item.status === 'running' ? 'Optimising' : 'Queued'}
+                    </span>
+                  </div>
+                  {item.status === 'ready' && item.plan ? (
+                    <>
+                      <dl className="stock-option__stats">
+                        <div><dt>Bars</dt><dd>{qty(item.plan.bars_needed)}</dd></div>
+                        <div><dt>Used</dt><dd>{pct(item.plan.utilisation_pct)}</dd></div>
+                        <div><dt>Waste</dt><dd>{pct(item.plan.waste_pct)}</dd></div>
+                        <div><dt>Steel</dt><dd>{qty(item.plan.stock_weight_kg)} kg</dd></div>
+                      </dl>
+                      <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => void useLength(item.stock)}>
+                        {saving && selectedStock === item.stock ? 'Saving plan…' : `Use ${stockLengthLabel(item.stock)}`}
+                      </button>
+                    </>
+                  ) : null}
+                  {item.status === 'running' || item.status === 'pending' ? <p className="muted small-note">Optimising this length…</p> : null}
+                  {item.status === 'too-short' ? (
+                    <div className="stock-option__message">
+                      <p>This length cannot make the longest cut with the current kerf and trim.</p>
+                      <p>Use at least <strong>{qty(itemMinimumStock(item, guidance.recommendedMm))} mm</strong> or choose a longer option.</p>
+                      {item.error ? <p className="mono muted">{item.error.code}</p> : null}
+                      {!lengths.includes(itemMinimumStock(item, guidance.recommendedMm)) ? <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => addLength(itemMinimumStock(item, guidance.recommendedMm))}>Add {stockLengthLabel(itemMinimumStock(item, guidance.recommendedMm))}</button> : null}
+                    </div>
+                  ) : null}
+                  {item.status === 'failed' && item.error ? <p className="stock-option__message">{item.error.describe()} <span className="mono">{item.error.code}</span></p> : null}
+                </article>
+              ))}
+            </div>
+          </section>
         ) : null}
+
         {!engineReady ? (
-          <p className="muted small-note">
-            The engine probe has not passed on the Overview — the run may still work, and if it does
-            not the API answers with its own code (E3003 engine failed, E3004 verification failed).
-          </p>
+          <p className="muted small-note">The engine probe has not passed. The API will report a specific code if the run cannot start.</p>
         ) : null}
+        <div className="row row--end run-form__actions">
+          {onCancel ? <button type="button" className="btn btn--ghost" disabled={busy} onClick={onCancel}>Cancel</button> : null}
+          <button type="button" className="btn btn--primary" disabled={busy || lengths.length === 0} onClick={() => void compare()}>
+            <IconScissors width={15} height={15} />
+            {saving ? 'Saving selected plan…' : busy ? 'Comparing lengths…' : 'Compare stock lengths'}
+          </button>
+        </div>
       </div>
     </div>
   );

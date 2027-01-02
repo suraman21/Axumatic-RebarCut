@@ -15,6 +15,7 @@ import { bytes, metres, qty, timestamp } from '../lib/format';
 import { IconAlert, IconCheck } from './Icons';
 import { MappingForm } from './MappingForm';
 import { Modal } from './Modal';
+import { ErrorModal } from './ErrorModal';
 
 function rowSheetName(row: PreviewRow, preview: Preview): string {
   return (
@@ -542,9 +543,11 @@ export function SchedulePreview({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [errorOpen, setErrorOpen] = useState(false);
   const [sheetIndex, setSheetIndex] = useState(preview?.sheet.index ?? 0);
   const [sheetExplicit, setSheetExplicit] = useState(preview?.sheet.auto_selected === false);
   const [localMappingOpen, setLocalMappingOpen] = useState(previewError !== null);
+  const [questionOpen, setQuestionOpen] = useState(Boolean(preview?.summary.open_question));
   const [reviewRows, setReviewRows] = useState<PreviewRow[]>([]);
   const [viewingRow, setViewingRow] = useState<PreviewRow | null>(null);
   const mappingRef = useRef<HTMLDivElement>(null);
@@ -559,6 +562,18 @@ export function SchedulePreview({
   useEffect(() => {
     if (previewError) setMappingVisible(true);
   }, [previewError]);
+
+  // Blocking import questions are decisions, not another inline form. Ask in a
+  // dialog once; closing it leaves a review action instead of reopening on every
+  // render or silently allowing the plan to continue.
+  useEffect(() => {
+    const nextQuestion = preview?.summary.open_question;
+    setQuestionOpen(Boolean(nextQuestion) && !previewError);
+  }, [preview, previewError]);
+
+  useEffect(() => {
+    if (error) setErrorOpen(true);
+  }, [error]);
 
   // A re-read replaces the row objects and can also come from a different job.
   // Do not leave an old source row or a stale worksheet choice on screen.
@@ -580,6 +595,7 @@ export function SchedulePreview({
   async function refresh(body: Parameters<typeof previewSchedule>[1], failureCopy: string): Promise<void> {
     setBusy(true);
     setError(null);
+    setErrorOpen(false);
     try {
       const result = await previewSchedule(upload.id, body);
       onChange(result.preview, result.upload);
@@ -649,6 +665,7 @@ export function SchedulePreview({
   };
 
   const chooseColumn = (): void => {
+    setQuestionOpen(false);
     setMappingVisible(true);
     // The action is in the warning above the form. Bring the form into view so
     // choosing a different column does not send the operator hunting for it.
@@ -729,8 +746,13 @@ export function SchedulePreview({
               <strong>{error.message}</strong>
               {error.describe() !== error.message ? <p>{error.describe()}</p> : null}
               <p className="mono muted">{error.code}</p>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setErrorOpen(true)}>View error</button>
             </div>
           </div>
+        ) : null}
+
+        {error && errorOpen ? (
+          <ErrorModal error={error} title="Schedule check needs attention" onClose={() => setErrorOpen(false)} />
         ) : null}
 
         {previewError ? (
@@ -866,17 +888,32 @@ export function SchedulePreview({
               </span>
             </div>
 
-            {question && question.kind === 'unit' ? (
-              <UnitQuestion note={question} busy={busy} onAnswer={answerUnit} />
+            {question && questionOpen ? (
+              <Modal title={question.title} onClose={() => setQuestionOpen(false)}>
+                {question.kind === 'unit' ? (
+                  <UnitQuestion note={question} busy={busy} onAnswer={answerUnit} />
+                ) : (
+                  <AskQuestion
+                    note={question}
+                    busy={busy}
+                    onAnswer={answerQuestion}
+                    onChooseColumn={chooseColumn}
+                  />
+                )}
+              </Modal>
             ) : null}
 
-            {question && question.kind !== 'unit' ? (
-              <AskQuestion
-                note={question}
-                busy={busy}
-                onAnswer={answerQuestion}
-                onChooseColumn={chooseColumn}
-              />
+            {question && !questionOpen ? (
+              <div className="banner banner--warn attention-review" role="status">
+                <span className="banner__icon"><IconAlert width={15} height={15} /></span>
+                <div>
+                  <strong>{question.title}</strong>
+                  <p>This import question is still unanswered. Reopen it before planning the steel.</p>
+                  <button type="button" className="btn btn--primary btn--sm" onClick={() => setQuestionOpen(true)}>
+                    Review import question
+                  </button>
+                </div>
+              </div>
             ) : null}
 
             <Notes notes={notes} preview={preview} onInspectRows={inspectFlaggedRows} />

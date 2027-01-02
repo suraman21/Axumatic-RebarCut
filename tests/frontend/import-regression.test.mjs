@@ -17,8 +17,17 @@ after(async () => {
   await server.close();
 });
 
-const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
+const {
+  DEFAULT_PARAMS,
+  RunForm,
+  normaliseStockLengths,
+  optimisationRequest,
+  roundUpTo500,
+  stockLengthGuidance,
+} = await server.ssrLoadModule('/components/RunForm.tsx');
 const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
+const { ErrorModal } = await server.ssrLoadModule('/components/ErrorModal.tsx');
+const { ApiError } = await server.ssrLoadModule('/api/client.ts');
 const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
 const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
@@ -299,4 +308,102 @@ test('manual mapping is a labelled modal rather than a hidden inline panel', () 
   assert.match(html, /aria-modal="true"/);
   assert.match(html, /Manual column mapping/);
   assert.match(html, /Apply mapping/);
+});
+
+const longCutPreview = {
+  ...preview,
+  rows: [{
+    ...preview.rows[0],
+    bar_mark: 'QA-001',
+    sheet_name: 'QA Exceptions',
+    length_mm: 12600,
+    quantity: 4,
+    status: 'ok',
+    problems: [],
+  }],
+  summary: {
+    ...preview.summary,
+    importable_rows: 1,
+    flagged_rows: 0,
+    pieces: 4,
+    needs_attention: 0,
+    by_diameter: [{ diameter_mm: 20, grade: '', rows: 1, pieces: 4, total_length_mm: 50400 }],
+  },
+};
+
+test('stock guidance includes kerf and trim and recommends a purchasable length', () => {
+  const guidance = stockLengthGuidance(longCutPreview, { kerf: 5, trim: 20 });
+  assert.equal(guidance.requiredMm, 12625);
+  assert.equal(guidance.recommendedMm, 13000);
+  assert.equal(roundUpTo500(12625), 13000);
+  assert.deepEqual(normaliseStockLengths([15000, 12000, 12000, 999]), [12000, 15000]);
+});
+
+test('comparison requests are temporary and selecting a length still uses the normal run request', () => {
+  const comparison = optimisationRequest(upload, longCutPreview, { ...params, stockLengths: [12000, 15000] }, 12000, false);
+  assert.equal(comparison.stock_len_mm, 12000);
+  assert.equal(comparison.save_plan, false);
+  const selected = optimisationRequest(upload, longCutPreview, { ...params, stockLengths: [12000, 15000] }, 15000, true);
+  assert.equal(selected.stock_len_mm, 15000);
+  assert.equal('save_plan' in selected, false);
+});
+
+test('cutting parameters open with a guided multi-length comparison', () => {
+  const html = renderToStaticMarkup(React.createElement(RunForm, {
+    upload,
+    preview: longCutPreview,
+    engineReady: true,
+    params: { ...DEFAULT_PARAMS, stockLengths: [12000, 15000] },
+    onParamsChange: () => {},
+    onPlan: () => {},
+    onCancel: () => {},
+  }));
+  assert.match(html, /Cutting parameters/);
+  assert.match(html, /Stock lengths to compare/);
+  assert.match(html, /Custom length/);
+  assert.match(html, /Stock-length guide/);
+  assert.match(html, /12 625 mm/);
+  assert.match(html, /13 000 mm/);
+  assert.match(html, /Compare stock lengths/);
+});
+
+test('a blocking import question is presented in a modal', () => {
+  const note = {
+    code: 'length_unit_ambiguous',
+    kind: 'unit',
+    state: 'check',
+    title: 'Which length unit?',
+    detail: 'The workbook contains an ambiguous length.',
+    question: 'Choose the unit before planning.',
+    suggested: 'mm',
+    options: [{ value: 'mm', label: 'mm', sample: '12 000' }],
+  };
+  const html = renderToStaticMarkup(React.createElement(SchedulePreview, {
+    upload,
+    preview: {
+      ...preview,
+      notes: [note],
+      summary: { ...preview.summary, open_question: note },
+    },
+    sheets,
+    previewError: null,
+    onChange: () => {},
+    mappingOpen: false,
+  }));
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /Which length unit\?/);
+  assert.match(html, /Choose the unit before planning/);
+});
+
+test('attention errors use an actionable modal with the catalogued detail', () => {
+  const error = new ApiError('E1001', 'The upload was refused.', 'Choose an Excel or CSV schedule.', 'correlation-1');
+  const html = renderToStaticMarkup(React.createElement(ErrorModal, {
+    error,
+    title: 'Schedule import needs attention',
+    onClose: () => {},
+  }));
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /Schedule import needs attention/);
+  assert.match(html, /Choose an Excel or CSV schedule/);
+  assert.match(html, /E1001/);
 });

@@ -181,13 +181,24 @@ final class SchedulesApi
             ));
         }
 
+        // Comparisons are temporary: the UI can evaluate several candidate
+        // stock lengths without filling the project's plan history with every
+        // draft. The normal request keeps its existing idempotent behaviour.
+        $savePlan = $body['save_plan'] ?? true;
+        if (!is_bool($savePlan)) {
+            throw new ImportException('E2008', 'save_plan must be true or false.');
+        }
+
         // Idempotency: the same request twice returns the plan that already
         // exists instead of solving again. Two clicks, or a browser retry after
-        // a slow response, must not cost another engine run.
+        // a slow response, must not cost another engine run. A dry comparison
+        // deliberately bypasses stored plans because it is not a stored answer.
         $requestKey = self::requestKey((string) $record['id'], $options);
-        $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
-        if ($existing !== null) {
-            return ['plan' => self::planView($existing, true), 'reused' => true];
+        if ($savePlan) {
+            $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
+            if ($existing !== null) {
+                return ['plan' => self::planView($existing, true), 'reused' => true];
+            }
         }
 
         // One solve per upload at a time: the second caller gets 429 (E3002)
@@ -202,7 +213,7 @@ final class SchedulesApi
             $this->store->releaseLock('solve:' . $record['id']);
         }
 
-        $plan = $this->store->savePlan([
+        $planData = [
             'upload_id' => (string) $record['id'],
             'filename' => (string) $record['filename'],
             'fingerprint' => (string) $run['job_fingerprint'],
@@ -220,8 +231,17 @@ final class SchedulesApi
             // question the operator answered — it is never a silent one.
             'coverage' => self::coverage($run['preview'] ?? []),
             'summary' => $run['summary'],
-        ]);
+        ];
 
+        if (!$savePlan) {
+            // planView only needs the same fields as a stored record. Leave the
+            // id and timestamp empty: this draft must never become a downloadable
+            // plan or appear in history.
+            $planData += ['id' => '', 'kind' => 'plan', 'created_at' => ''];
+            return ['plan' => self::planView($planData, true), 'reused' => false, 'saved' => false];
+        }
+
+        $plan = $this->store->savePlan($planData);
         return ['plan' => self::planView($plan, true), 'reused' => false];
     }
 

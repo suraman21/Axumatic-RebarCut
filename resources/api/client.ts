@@ -95,6 +95,7 @@ export class ApiError extends Error {
     message: string,
     readonly detail: string,
     readonly correlationId: string,
+    readonly context: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -106,7 +107,15 @@ export class ApiError extends Error {
   }
 }
 
-type Envelope<T> = { data?: T; error?: { code?: string; message?: string; details?: { detail?: string }; correlation_id?: string } };
+type Envelope<T> = {
+  data?: T;
+  error?: {
+    code?: string;
+    message?: string;
+    details?: { detail?: string; context?: Record<string, unknown> };
+    correlation_id?: string;
+  };
+};
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -140,6 +149,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       parsed.error.message ?? 'The request failed.',
       parsed.error.details?.detail ?? '',
       parsed.error.correlation_id ?? '',
+      parsed.error.details?.context ?? {},
     );
   }
   if (!response.ok || parsed.data === undefined) {
@@ -609,10 +619,12 @@ export type RunRequest = {
   trim_mm: number;
   min_reusable_offcut_mm: number;
   accept_source_rows?: number[];
+  /** False for a temporary stock-length comparison; only the chosen plan is saved. */
+  save_plan?: boolean;
 };
 
-export async function runOptimisation(body: RunRequest): Promise<{ plan: PlanDetail }> {
-  return apiFetch<{ plan: PlanDetail }>('/api/optimisations', {
+export async function runOptimisation(body: RunRequest): Promise<{ plan: PlanDetail; saved?: boolean }> {
+  return apiFetch<{ plan: PlanDetail; saved?: boolean }>('/api/optimisations', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
