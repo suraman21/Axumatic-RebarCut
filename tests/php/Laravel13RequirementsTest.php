@@ -26,6 +26,15 @@ return [
         }
     },
 
+    'loaded extension names are matched case-insensitively' => static function () use ($target): void {
+        $loaded = array_map('strtoupper', $target['required_extensions']);
+
+        Assert::same([], Laravel13Requirements::missingExtensions($loaded, $target['required_extensions']));
+        $result = Laravel13Requirements::evaluate($target['minimum_php_version_id'], $loaded, true, $target);
+        Assert::true($result['ok']);
+        Assert::same('PASS', $result['checks'][1]['status']);
+    },
+
     'missing extensions are reported in the configured order' => static function () use ($target, $allExtensions): void {
         $loaded = array_values(array_diff($allExtensions, ['openssl', 'pdo_mysql']));
         Assert::same(

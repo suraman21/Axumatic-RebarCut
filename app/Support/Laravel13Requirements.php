@@ -20,10 +20,17 @@ final class Laravel13Requirements
      */
     public static function missingExtensions(array $loadedExtensions, array $requiredExtensions): array
     {
-        $loaded = array_fill_keys($loadedExtensions, true);
+        // PHP can report extension names with different casing (notably PDO).
+        // Match names case-insensitively but retain the configured spelling in
+        // diagnostics so missing-extension output remains stable.
+        $loaded = [];
+        foreach ($loadedExtensions as $extension) {
+            $loaded[strtolower($extension)] = true;
+        }
+
         return array_values(array_filter(
             $requiredExtensions,
-            static fn (string $extension): bool => !isset($loaded[$extension]),
+            static fn (string $extension): bool => !isset($loaded[strtolower($extension)]),
         ));
     }
 
