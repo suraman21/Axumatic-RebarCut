@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun the corrected probe, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun `php tools/target_check.php`, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -47,7 +47,7 @@ those target commands. No credentials were included.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/target_check.php` PASS, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -211,6 +211,11 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — version-neutral target configuration
+- Did: kept `config/laravel.php` as the source for framework/version, PHP floor and extensions; moved evaluation to `TargetRequirements` and added canonical `tools/target_check.php`, with Laravel 13 compatibility wrappers.
+- Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. This is not native PHP or hosted target evidence.
+- Next: rerun `php tools/target_check.php` on the user-provisioned target; remaining P7-03–P7-06 integration evidence stays pending.
 
 ### 2026-12-28 — agent — user target evidence and PDO probe correction
 - Did: recorded the user-reported PHP 8.3.16 runtime, backup prefixes, `0005` migration result (5 applied/0 pending), Laravel 13.50.0 boot/route list, 9 routes with no Fortify/Passport routes, and HTTP-kernel `/up` and `/api/health` 200 responses.

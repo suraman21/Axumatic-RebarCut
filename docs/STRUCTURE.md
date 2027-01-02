@@ -42,7 +42,7 @@ rebar/
 ├── .github/workflows/            Actions workflow for reproducible Composer lock/vendor updates
 ├── routes/                       Laravel web/api/console scaffold; legacy routes remain active for now
 ├── config/app.php                dual-mode legacy/Laravel configuration read from .env
-├── config/laravel.php            versioned target framework requirements (ADR-0034)
+├── config/laravel.php            versioned, framework-neutral target requirements (ADR-0034)
 ├── config/{auth,cache,database,filesystems,fortify,logging,mail,passport,queue,services,session}.php
 │                                 Laravel runtime and disabled-by-default auth feature configuration
 ├── scripts/                      optional legacy Windows tooling (PowerShell; not a Step 1 prerequisite)
@@ -76,7 +76,8 @@ rebar/
 │   ├── gen_schedule.py           a 500–10 000-row BBS in the customer's layout, fixed seed
 │   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
-│   ├── laravel13_check.php       read-only target runtime probe
+│   ├── target_check.php          version-neutral read-only target runtime probe
+│   ├── laravel13_check.php       compatibility alias for the target probe
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)

@@ -70,8 +70,8 @@ python3 -m venv .venv
 npm ci --no-audit --no-fund
 npm run build
 
-# PHP 8.3+ runtime check; vendor/ is already committed:
-php tools/laravel13_check.php
+# Version-neutral PHP 8.3+ runtime check; vendor/ is already committed:
+php tools/target_check.php
 
 # Optional verification or reinstall with Composer:
 composer install --no-interaction --no-progress
@@ -121,7 +121,7 @@ zip · Python 3.11–3.13 · Node 20/22 LTS (build-time only) · MariaDB 10.4+ o
 MySQL 8. No Docker. The Actions workflow has produced and committed
 `composer.lock` and `vendor/`; locked direct versions include Laravel `13.50.0`,
 Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`,
-and Dompdf `3.1.6`. First run `php tools/laravel13_check.php` in the target
+and Dompdf `3.1.6`. First run `php tools/target_check.php` in the target
 environment and require its JSON `PASS` verdict; the full sequence is in
 [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
 

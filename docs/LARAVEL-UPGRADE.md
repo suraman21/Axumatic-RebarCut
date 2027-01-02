@@ -21,6 +21,12 @@ path the application actually uses.
 
 ## 2. Before changing the application
 
+The versioned target definition is `config/laravel.php`. Its `framework`,
+`version`, `minimum_php_version_id`, and `required_extensions` values drive
+`tools/target_check.php` through `TargetRequirements`; future target versions
+change this configuration rather than authentication logic. The old
+`tools/laravel13_check.php` command remains a compatibility alias.
+
 1. Record the target, PHP SAPI/version, extensions, database version, Python
    path/version, and free disk space. Do not put secrets in the evidence file.
 2. Back up the MariaDB database and the existing `storage/` release. Keep the
@@ -30,12 +36,12 @@ path the application actually uses.
    ```bash
    php -v
    php -m
-   php tools/laravel13_check.php
+   php tools/target_check.php
    composer --version
    python3 --version
    ```
 
-   The Laravel probe must exit `0` and print a JSON `PASS` verdict on the target
+   The target probe must exit `0` and print a JSON `PASS` verdict on the target
    being assessed. A WASM response, a 403 response, or a missing extension is
    not a native pass.
 4. Run `php tools/hosting_check.php --bench --long --python=/absolute/path/to/python`

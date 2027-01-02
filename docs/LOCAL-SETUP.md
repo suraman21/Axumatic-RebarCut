@@ -74,14 +74,15 @@ claiming that a particular runtime works.
 ```bash
 php -v
 php -m
-php tools/laravel13_check.php
+php tools/target_check.php
 composer --version
 python3 --version
 ```
 
-`tools/laravel13_check.php` is CLI-only and read-only. It must exit `0` with a
-JSON `PASS` verdict on the target being assessed. A 403, WASM SAPI response, or
-missing extension is not a pass. Run the hosting probe through the same web SAPI
+`tools/target_check.php` is CLI-only and read-only. The former
+`tools/laravel13_check.php` command remains a compatibility alias. The probe must
+exit `0` with a JSON `PASS` verdict on the target being assessed. A 403, WASM SAPI
+response, or missing extension is not a pass. Run the hosting probe through the same web SAPI
 that will serve the site as well as through any available shell:
 
 ```bash
