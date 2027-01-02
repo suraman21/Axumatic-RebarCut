@@ -3123,7 +3123,7 @@ svg {
   }
 }
 
-/* Clerk account surfaces use the same quiet canvas as the rest of the app. */
+/* Fortify account surfaces use the same quiet canvas as the rest of the app. */
 .auth-page {
   display: grid;
   place-items: start center;
@@ -3225,8 +3225,7 @@ svg {
   line-height: 1.5;
 }
 
-/* Clerk's internal class names are deliberately not targeted here. The
-   accountProfileAppearance prop constrains its card and form containers. */
+/* Account forms use the shared panel and responsive layout primitives. */
 .account-profile .panel__head p {
   margin-top: 4px;
   font-size: 0.82rem;

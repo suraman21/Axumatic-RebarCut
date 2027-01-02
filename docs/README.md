@@ -77,13 +77,14 @@ creating it.
 | [0030](ADR/0030-the-workbook-wears-the-operators-design.md) | The workbook wears the operator's design: one house style read cell by cell from their styled file — four-band header on every sheet, brand tiles and ink header bands, zebra rows inside hairlines, mint KPI tiles, a solid swatch per key line; two typefaces, one palette, no chart parts |
 
 | [0032](ADR/0032-online-flutter-client-before-offline-solving.md) | Online-first Flutter Android API client; no on-device solver or offline cache in the first slice |
-| [0033](ADR/0033-shared-account-profile-and-settings.md) | Clerk remains the profile source of truth; shared web/mobile account surfaces use public SDK entry points |
-| [0034](ADR/0034-laravel-13-session-and-passport-authentication.md) | Laravel 13, Fortify sessions for React, Passport PKCE/guard for Flutter, and schema-compatible authentication; supersedes ADR-0033 for authentication architecture |
-| [0035](ADR/0035-email-google-and-recovery-policy.md) | Email/password and Google social login, verified-email migration, and email/OTP recovery; supersedes the open account-policy decision in ADR-0034 |
-| [0036](ADR/0036-email-signup-and-reset-otp.md) | OTP for email sign-up verification and password reset; resolves the open OTP-flow detail in ADR-0035 |
+| [0033](ADR/0033-shared-account-profile-and-settings.md) | ~~Clerk profile surfaces~~ — historical; current clients are superseded by ADR-0040 |
+| [0034](ADR/0034-laravel-13-session-and-passport-authentication.md) | ~~Account-required Fortify/Passport client architecture~~ — historical compatibility context; current guest flows are in ADR-0040 |
+| [0035](ADR/0035-email-google-and-recovery-policy.md) | ~~Email/Google account and recovery policy~~ — historical; not required for current guests |
+| [0036](ADR/0036-email-signup-and-reset-otp.md) | ~~Email sign-up/reset OTP~~ — historical legacy recovery policy; current guests do not use it |
 | [0037](ADR/0037-local-first-deployment-neutral-laravel.md) | ~~Local PC development/testing now~~ — superseded by ADR-0038; retained as history |
 | [0038](ADR/0038-pc-independent-hosted-targets.md) | No local-PC prerequisite; hosted-target readiness; Step 1 is P7-01–P7-06 |
 | [0039](ADR/0039-self-contained-composer-small-vps.md) | Commit the real Composer lockfile/vendor tree; Actions prepares dependencies; small VPS starts at 2 vCPU / 2 GB RAM with measured scaling headroom |
+| [0040](ADR/0040-anonymous-private-workspaces.md) | No sign-in/sign-up/account requirement; private anonymous browser and installed-app workspaces with backend owner isolation |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

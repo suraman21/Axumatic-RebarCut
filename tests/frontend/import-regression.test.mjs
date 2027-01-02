@@ -20,12 +20,6 @@ after(async () => {
 const { optimisationRequest } = await server.ssrLoadModule('/components/RunForm.tsx');
 const { mappingPreviewRequest } = await server.ssrLoadModule('/components/MappingForm.tsx');
 const { SchedulePreview, SourceRowModal } = await server.ssrLoadModule('/components/SchedulePreview.tsx');
-const {
-  accountDisplayName,
-  accountInitials,
-  accountProfileAppearance,
-  normalizeAccountPath,
-} = await server.ssrLoadModule('/lib/account.ts');
 const flow = JSON.parse(readFileSync(path.resolve('tests/fixtures/bbs/unchanged-mapping-flow.json'), 'utf8'));
 
 const upload = {
@@ -307,55 +301,62 @@ test('manual mapping is a labelled modal rather than a hidden inline panel', () 
   assert.match(html, /Apply mapping/);
 });
 
-test('API calls attach the current Clerk Bearer token without storing it', async () => {
-  const { registerApiTokenProvider } = await server.ssrLoadModule('/lib/apiAuth.ts');
-  const { listUploads } = await server.ssrLoadModule('/api/client.ts');
+test('API writes use same-origin browser CSRF headers', async () => {
+  const { previewSchedule } = await server.ssrLoadModule('/api/client.ts');
   const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
   let request;
+  globalThis.document = { cookie: 'XSRF-TOKEN=encrypted%2Ftoken' };
   globalThis.fetch = async (path, init) => {
     request = { path, init };
-    return new Response(JSON.stringify({ data: { uploads: [] } }), {
+    return new Response(JSON.stringify({ data: { preview: {}, upload: {} } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
   };
-  const unregister = registerApiTokenProvider(async () => 'clerk-session-token');
   try {
-    await listUploads();
-    assert.equal(request.path, '/api/uploads');
-    assert.equal(request.init.headers.authorization, 'Bearer clerk-session-token');
+    await previewSchedule('upload-1', {});
+    assert.equal(request.path, '/api/uploads/upload-1/preview');
+    assert.equal(request.init.credentials, 'same-origin');
+    assert.equal(request.init.headers['X-XSRF-TOKEN'], 'encrypted/token');
+    assert.equal(request.init.headers.authorization, undefined);
   } finally {
-    unregister();
     globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
   }
 });
 
-test('account summary prefers the Clerk name and uses safe fallbacks', () => {
-  assert.equal(accountDisplayName('  Ada Lovelace  ', 'ada@example.com'), 'Ada Lovelace');
-  assert.equal(accountDisplayName(' ', 'ada@example.com'), 'ada');
-  assert.equal(accountDisplayName(null, null), 'RebarCut user');
-});
-
-test('account avatar initials stay compact and never throw on empty input', () => {
-  assert.equal(accountInitials('Ada Lovelace'), 'AL');
-  assert.equal(accountInitials('ada'), 'A');
-  assert.equal(accountInitials('  '), 'RC');
-});
-
-test('the retired API keys deep link returns to the supported profile route', () => {
-  assert.equal(normalizeAccountPath('/account/api-keys'), '/account');
-  assert.equal(normalizeAccountPath('/account/api-keys/'), '/account');
-  assert.equal(normalizeAccountPath('/account'), '/account');
-  assert.equal(normalizeAccountPath('/account/security'), '/account/security');
-  assert.equal(normalizeAccountPath('/app'), '/app');
-});
-
-test('the Clerk profile appearance constrains every wide container', () => {
-  const elements = accountProfileAppearance.elements;
-  for (const name of ['rootBox', 'cardBox', 'card', 'scrollBox', 'pageScrollBox']) {
-    assert.equal(elements[name].width, '100%', name);
-    assert.equal(elements[name].maxWidth, '100%', name);
-    assert.equal(elements[name].minWidth, 0, name);
+test('the first unsafe API write bootstraps the anonymous XSRF session', async () => {
+  const { previewSchedule } = await server.ssrLoadModule('/api/client.ts');
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const paths = [];
+  let uploadRequest;
+  globalThis.document = { cookie: '' };
+  globalThis.fetch = async (path, init) => {
+    paths.push(path);
+    if (path === '/api/csrf') {
+      globalThis.document.cookie = 'XSRF-TOKEN=encrypted%2Ftoken';
+      return new Response(JSON.stringify({ data: { ready: true } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    uploadRequest = { path, init };
+    return new Response(JSON.stringify({ data: { preview: {}, upload: {} } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    await previewSchedule('upload-1', {});
+    assert.deepEqual(paths, ['/api/csrf', '/api/uploads/upload-1/preview']);
+    assert.equal(uploadRequest.init.credentials, 'same-origin');
+    assert.equal(uploadRequest.init.headers['X-XSRF-TOKEN'], 'encrypted/token');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
   }
-  assert.equal(elements.formButtonPrimary.whiteSpace, 'normal');
 });

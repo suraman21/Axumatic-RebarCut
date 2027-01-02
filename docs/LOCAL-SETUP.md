@@ -11,9 +11,11 @@ server access is assumed. Shared hosting remains an optional later target. A
 hosted compatibility claim is made only after the corresponding probe has
 actually run. See [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
-The legacy `public/index.php` remains the active application entry point during
-Step 1. The Laravel scaffold and additive authentication compatibility files are
-being prepared; Fortify and Passport account routes remain disabled.
+`public/index.php` is the active Laravel entry point for React and the existing
+`/api` routes. React and Flutter open anonymous private workspaces without an
+account. The previous implementation is retained at `legacy/index.php` for an
+explicit rollback; earlier Fortify/Passport/Clerk code is compatibility only and
+is not required by the current clients.
 
 ---
 
@@ -74,14 +76,15 @@ claiming that a particular runtime works.
 ```bash
 php -v
 php -m
-php tools/laravel13_check.php
+php tools/target_check.php
 composer --version
 python3 --version
 ```
 
-`tools/laravel13_check.php` is CLI-only and read-only. It must exit `0` with a
-JSON `PASS` verdict on the target being assessed. A 403, WASM SAPI response, or
-missing extension is not a pass. Run the hosting probe through the same web SAPI
+`tools/target_check.php` is CLI-only and read-only. The former
+`tools/laravel13_check.php` command remains a compatibility alias. The probe must
+exit `0` with a JSON `PASS` verdict on the target being assessed. A 403, WASM SAPI
+response, or missing extension is not a pass. Run the hosting probe through the same web SAPI
 that will serve the site as well as through any available shell:
 
 ```bash
@@ -108,14 +111,16 @@ values through the target's secret-management process. Never commit `.env`.
 | `PYTHON_BIN` | Absolute path to the target virtual-environment Python |
 | `PYTHON_PROJECT_ROOT` | Absolute application root used to locate `optimizer/` |
 | `SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION` | `file`, `file`, `sync` |
-| `MAIL_MAILER`, `MAIL_FROM_ADDRESS` | Start with `log`; configure real delivery before the later OTP flow |
-| `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY` | Optional secret-manager values; otherwise use protected storage key files after P7-08 |
+| `MAIL_MAILER`, `MAIL_FROM_ADDRESS` | `log` is sufficient for current guests; real delivery is only for legacy account recovery |
+| `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY` | Optional legacy compatibility only; current Flutter guests do not use Passport |
 
-The current legacy interface may still use its existing Clerk configuration
-until the approved authentication cutover. That temporary configuration is not
-the target architecture: the target is email/password plus Google social login
-with Fortify sessions for React and Passport PKCE for Flutter. No Google,
-Fortify, or Passport endpoint is enabled by this setup guide.
+The current React browser client creates a private guest owner in its Laravel
+session automatically. The installed Flutter client creates and persists its own
+opaque guest capability; see [`mobile/README.md`](../mobile/README.md). Neither
+client needs Clerk variables, Google OAuth, email OTP, or an account migration.
+No live Google, mail, or hosted Passport flow is required or proven by this
+guide. Legacy compatibility values remain optional and are not a prerequisite
+for opening the app.
 
 ---
 
@@ -143,8 +148,10 @@ composer validate --strict
 If a future dependency update fails, retain the previous application as the
 rollback path. Never commit `.env` or credentials.
 
-The Laravel scaffold is not the active front controller yet. Do not run
-`artisan migrate` or `passport:install` against the existing database.
+The Laravel scaffold is now the active front controller in the repository. Use
+the forward-only SQL runner below for the existing schema; do not run
+`artisan migrate` or `passport:install` against the existing database without a
+reviewed migration and backup plan.
 
 ---
 
@@ -161,9 +168,10 @@ php tools/migrate.php --status
 
 `0005_laravel_auth_compatibility.sql` adds nullable
 `users.email_verified_at`, password-reset storage, and Passport support tables.
-It preserves `users.id BINARY(16)`, nullable email/password storage, roles, and
-ownership relationships. It does not replace `users` or add Laravel's default
-users/cache/jobs/sessions schema.
+Additive `0006_fortify_account_otp.sql` adds the Fortify account/OTP schema and
+remains unapplied in this sandbox. Both preserve `users.id BINARY(16)`, nullable
+email/password storage, roles, and ownership relationships. They do not replace
+`users` or add Laravel's default users/cache/jobs/sessions schema.
 
 Plain SQL DDL is not automatically transactional on MariaDB. If a statement
 fails, stop, restore from backup as appropriate, and add a new migration rather
@@ -196,9 +204,11 @@ php artisan about
 php artisan route:list
 ```
 
-Confirm that no Fortify login/register/recovery, Passport `/oauth`, 2FA,
-passkey, or device-code routes have appeared. The current provider explicitly
-ignores those package routes.
+The current React and Flutter clients do not use Fortify login/register/recovery
+or Passport `/oauth` flows. Old GET account pages redirect to `/app`; legacy
+compatibility POST routes remain in the source for rollback review. No 2FA,
+passkey, or device-code route is required for the anonymous workspace. The
+current provider explicitly ignores package default account/client routes.
 
 ---
 
@@ -206,9 +216,11 @@ ignores those package routes.
 
 | Area | Current evidence | What remains unverified |
 |---|---|---|
-| Dependency-free PHP logic | PHP-WASM 8.3.38: **317 tests / 2,432 assertions / 0 failures**; native CLI targeted compatibility tests: **13 / 47 / 0 failures** | Full native PHP with the complete extension set; Laravel integration |
-| PHP syntax | PHP-Parser over the PHP files | Native `php -l` on every target SAPI |
-| Frontend | Typecheck, **16/16** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
+| Dependency-free PHP logic | PHP-WASM 8.5.14: **327 tests / 2,489 assertions / 0 failures**; native CLI targeted compatibility tests: **13 / 47 / 0 failures** | Full native PHP with the complete extension set; Laravel integration |
+| Guest/Laravel feature tests | PHP-WASM 8.5.14: **55 tests / 312 assertions / 0 failures** | Native MariaDB, real browser and hosted flows |
+| PHP syntax | PHP `token_get_all(..., TOKEN_PARSE)`: **143 files / 0 failures** in PHP-WASM 8.5.14 | Native `php -l` on every target SAPI |
+| Frontend | Typecheck, **12/12** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
+| Flutter guest client | Source and guest-token tests are present; not executed here | Flutter analyze/test, Android build and real-device flow |
 | Python | **118 tests passed** with the pinned wheels in a temporary CPython environment; OR-Tools 9.15.6755 and all three solvers reported available | Full target Python/OR-Tools and real hosted child-process execution |
 | Native runtime probe | User reports PHP 8.3.16 with storage/version checks passed; the initial `pdo` miss appears to be casing-related | Rerun the corrected case-insensitive probe on the target; a complete extension and web-SAPI check remains |
 | Composer / lockfile | **Recorded Actions runs through `53228004843` passed**; real lockfile and 89 MB vendor tree committed; complete run list is in `STATUS.md` | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` and the PHP application test step passed in Actions |

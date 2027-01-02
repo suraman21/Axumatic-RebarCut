@@ -1,11 +1,16 @@
 # Laravel 13 upgrade and hosted-target runbook
 
-This is the operational runbook for Step 1 (P7-02–P7-06). It does not enable
-Fortify or Passport account routes. The current direction is ADR-0038 and
-ADR-0039: **no local PC is required**, and the current target is a **small VPS**
-starting at 2 vCPU / 2 GB RAM with measured scaling headroom up to 4 vCPU /
-8 GB RAM. The provider is not selected and no hosted result is claimed without
-running the relevant command there. Shared hosting is an optional later target.
+This is the operational runbook for the Laravel foundation and target upgrade.
+Current React and Flutter clients use the anonymous private workspaces in
+[ADR-0040](ADR/0040-anonymous-private-workspaces.md). Legacy Fortify/Passport
+routes and their recovery procedures are described in
+[AUTH-OPS.md](AUTH-OPS.md) and are compatibility-only. The active repository
+front controller dispatches React and `/api` to Laravel; this does not claim a
+hosted cutover. ADR-0038/0039 define **no local PC requirement** and the current
+**small VPS** target (2 vCPU / 2 GB RAM starting profile, measured scaling to
+4 vCPU / 8 GB RAM). The provider is not selected and no hosted result is claimed
+without running the relevant command there. Shared hosting is an optional later
+target.
 
 ## 1. Choose the evidence environment
 
@@ -19,59 +24,112 @@ can run Python. A successful shared-hosting CLI check, if that later target is
 enabled, does not prove that its FPM pool has the same permissions. Test the
 path the application actually uses.
 
-## 2. Before changing the application
+## 2. Back up and record the baseline
 
 1. Record the target, PHP SAPI/version, extensions, database version, Python
    path/version, and free disk space. Do not put secrets in the evidence file.
 2. Back up the MariaDB database and the existing `storage/` release. Keep the
-   previous release and its `vendor/` directory available for rollback.
-3. Run the read-only probes:
+   previous release and its `vendor/` directory available for rollback. Record
+   backup locations and hashes without including credentials.
+3. Record the current dependency state before editing constraints:
 
    ```bash
-   php -v
-   php -m
-   php tools/laravel13_check.php
    composer --version
-   python3 --version
+   composer show --locked
+   git status --short
+   git diff -- composer.json composer.lock
    ```
 
-   The Laravel probe must exit `0` and print a JSON `PASS` verdict on the target
-   being assessed. A WASM response, a 403 response, or a missing extension is
-   not a native pass.
-4. Run `php tools/hosting_check.php --bench --long --python=/absolute/path/to/python`
-   where shell access is supported, or use its token-protected web form on a
-   shared host. Save the JSON under `docs/hosting-evidence/` and remove the
-   diagnostic probe from the public server afterward.
+   Keep the previous `composer.json`, `composer.lock`, and `vendor/` release so
+   the upgrade remains revertible.
 
-## 3. Install and lock dependencies
+## 3. Pass the actual staging/cPanel host gate
 
-ADR-0039 commits the real `composer.lock` and `vendor/` tree. The GitHub Actions
-workflow uses PHP 8.3 and Composer to produce them; ordinary runs use
-`composer install`, while a manually dispatched `update` input resolves newer
-versions. Never hand-write a lockfile or edit vendor files to make dependency
-resolution appear successful.
+Run this gate on the staging/cPanel target using PHP 8.3 or newer. Actions and
+PHP-WASM results are useful repository checks, but they are not a substitute for
+this target evidence.
 
-The workflow has completed successfully and committed the files. Recorded runs
-through `53228004843` passed Composer resolution and strict validation, including
-the PHP application test step in the later compatibility runs. The latest run
-created no further dependency commit. Verify the committed files in an actual
-PHP 8.3+ environment with Composer when one is available:
+The versioned target definition is `config/laravel.php`. Its `framework`,
+`version`, `minimum_php_version_id`, and `required_extensions` values drive the
+readiness evaluator. The requested command below uses the compatibility entry
+point; it delegates to the version-neutral `tools/target_check.php` implementation.
 
 ```bash
-composer install --no-interaction --no-progress
-composer validate --strict
-composer audit --locked
+php -v
+php -m
+php tools/laravel13_check.php > YYYY-MM-DD-laravel13-check.json
+echo "exit=$?"
+php tools/hosting_check.php --bench --long --python=/absolute/path/to/python > YYYY-MM-DD-hosting-check.json
+echo "exit=$?"
+composer --version
 ```
 
-Do not commit `.env`, credentials, runtime storage, `node_modules`, or generated
-frontend assets. If dependency resolution fails, keep the existing application
-revertible and record the exact Composer output.
+Save the unedited JSON output under `docs/hosting-evidence/` and write a decision
+note with the actual result. A failed probe should also be saved for diagnosis;
+it is a NO-GO result, not something to hide or rewrite.
+
+The host gate passes only when all of these are confirmed on that target:
+
+- **PHP and extensions:** the probe reports PHP 8.3+ and every configured
+  extension is loaded; writable application storage is confirmed.
+- **Composer and vendor deployment:** the committed lockfile installs successfully,
+  `vendor/autoload.php` exists, strict validation passes, and the intended locked
+  package versions are present.
+- **Apache routing:** the document root, rewrite rules, front controller, deep
+  links, and `/up` behave as intended for the environment being tested. The
+  an earlier legacy `/up` 404 was expected only while the old front controller
+  was active; the current repository dispatches to Laravel, so a fresh target
+  `/up` result is required and must not be inferred from the old checkpoint.
+- **Email (legacy compatibility only):** current anonymous guests do not need
+  email. If an operator retains legacy account recovery, test delivery to a
+  staging mailbox; log mail or a queued message is not delivery evidence. Do not
+  enable Fortify/OTP flows merely to perform this check.
+- **`proc_open`:** the hosting probe proves that the same web-facing PHP SAPI can
+  start the on-demand child process. A CLI-only `proc_open` pass is insufficient.
+
+Stop before dependency changes if any required gate is missing or failing.
+
+## 4. Review and update Composer dependencies after the host gate
+
+The requested target constraints are **Laravel `^13.0`, Fortify `^1.45.0`, and
+Passport `^13.15.0`**. Review the current `composer.json` before editing: its
+constraint may be narrower or different from the requested target. Fortify and
+Passport already have those constraints in the current repository. After the host
+gate passes, set `laravel/framework` to `^13.0` if it is not already that
+constraint; do not change the lockfile before that gate.
+
+After the host gate passes, review the available updates and current lockfile on
+PHP 8.3+:
+
+```bash
+composer outdated --direct
+composer audit --locked
+composer validate --strict
+```
+
+Review the proposed `composer.json` constraint changes and the resulting lockfile
+diff. Then resolve the requested packages with Composer, for example:
+
+```bash
+composer update laravel/framework laravel/fortify laravel/passport \
+  --with-all-dependencies --no-interaction --no-progress
+composer validate --strict
+composer audit --locked
+composer show --locked
+```
+
+Generate and commit the real `composer.lock` and `vendor/` tree through Composer
+or the locked Actions workflow. Never hand-write the lockfile or edit vendor
+files to make resolution appear successful. Review `git diff -- composer.json
+composer.lock` for unrelated upgrades and keep the previous release available for
+rollback. If resolution fails, restore the previous lockfile/vendor tree and
+record the exact Composer output.
 
 The declared target packages are Laravel 13, Fortify, Passport 13, and Socialite.
 Their presence in `composer.json` or `vendor/` is not evidence that Laravel boot
 or their routes are safe to expose.
 
-## 4. Apply the additive schema safely
+## 5. Apply the additive schema safely
 
 Do not run Laravel's default users/cache/jobs migrations or `passport:install`
 against the existing database. Back up first, then use the repository's
@@ -84,13 +142,16 @@ php tools/migrate.php --status
 ```
 
 Migration `0005` adds nullable `users.email_verified_at`, password-reset
-storage, and Passport support tables. It preserves `users.id BINARY(16)`,
-nullable email/password storage, roles, and ownership keys. It does not create
-default Laravel sessions, cache, or jobs tables. A failed DDL statement can
-leave a partial file applied; restore from the backup and add a new migration
-rather than editing an applied file.
+storage, and Passport support tables. Additive migration `0006` adds the legacy
+Fortify account/OTP schema and remains unapplied in this sandbox. Current guest
+workspaces use file-backed owner records and do not require these account
+tables. If legacy compatibility is retained, both migrations preserve
+`users.id BINARY(16)`, nullable email/password storage, roles, and ownership
+keys; they do not create default Laravel sessions, cache, or jobs tables. A
+failed DDL statement can leave a partial file applied; restore from the backup
+and add a new migration rather than editing an applied file.
 
-## 5. Validate the Laravel foundation in staging
+## 6. Run staging tests and review cache/configuration
 
 Only after the runtime and dependencies are actually available:
 
@@ -102,42 +163,57 @@ php artisan key:generate
 ```
 
 `key:generate` writes the local `APP_KEY`; use the target's secret-management
-process for a hosted release. Confirm that the legacy `public/index.php` is
-still the active dispatch path and that no Fortify login/register/recovery,
-Passport `/oauth`, 2FA, passkey, or device-code endpoint has appeared. The
-current scaffold intentionally suppresses those package routes.
+process for a hosted release. Preserve that key because guest mobile owner
+derivation depends on it. Confirm the intended front controller. Fortify's
+default link-based routes, 2FA, passkeys, and Passport's package client/device/
+personal-access routes remain suppressed. Only the reviewed custom `/auth` and
+`/oauth` compatibility routes remain in the source; current guests do not use
+them. `public/index.php` dispatches to Laravel; the old route set is available
+only through the explicit legacy rollback procedure.
 
-Then run the dependency-free PHP suite, frontend typecheck/tests/build,
-Python tests, migration status, and documentation checks. Record each command
-and its actual output. Do not claim a Laravel boot, MariaDB migration, or
-hosted end-to-end flow from pure unit tests.
+Run the dependency-free PHP suite, frontend typecheck/tests/build, Python tests,
+migration status, and documentation checks. Exercise the staging HTTP routes,
+including Apache deep links, `/api/health`, email delivery when required, and the
+PHP-to-Python path through the web SAPI. Record each command and its actual
+output. Do not claim a Laravel boot, MariaDB migration, hosted end-to-end flow,
+or email delivery from pure unit tests.
 
-## 6. Target-specific smoke tests
+Review `config/`, target-specific environment values through the secret manager,
+and the file session/cache/synchronous-queue configuration. Clear stale framework
+caches before staging tests:
 
-For the small VPS (and shared hosting if that later target is enabled), verify:
+```bash
+php artisan config:clear
+php artisan route:clear
+php artisan view:clear
+```
 
-- `/` and an existing `/app/...` deep link serve the built interface;
-- `/api/health` reports the real database and executed Python probe state;
-- an upload and optimisation use the same PHP-to-Python path as production;
-- storage writes survive a restart and remain writable by the web user;
-- email delivery and OTP expiry are tested only when the later account flow is
-  implemented; log mail is not delivery evidence;
-- a release rollback restores the previous code, dependencies, and data without
-  losing an existing plan.
+After the tests pass, rebuild caches only if the target supports them and rerun
+`route:list` and `/api/health`. Do not introduce Redis, a daemon, Cron, or a
+resident worker as part of this review.
 
-For the small VPS, verify the web-server/FPM user, Python virtual environment,
-HTTPS, memory/CPU limits, and backup/restore procedure. Apply the additional
-shared-hosting checks only if that optional target is enabled later.
-
-## 7. Rollback
+## 7. Roll back safely
 
 1. Stop the release from receiving new writes if the target supports it.
-2. Restore the previous release directory and its locked `vendor/` tree.
+2. Restore the previous release directory, its locked `vendor/` tree, and its previous React assets/client configuration. The anonymous guest bundle cannot simply be served by the old Clerk-only legacy routes; restore the matching client and backend together.
 3. Restore the database backup if schema or data changed; do not run a down
    migration against immutable result tables.
 4. Restore the previous storage snapshot as needed, preserving user files.
 5. Re-run `php tools/migrate.php --status`, `/api/health`, and one known export
    comparison before returning the site to service.
+
+## 8. Update the documentation and release record
+
+- Save raw probe output under `docs/hosting-evidence/` without editing it, and
+  add the corresponding decision note.
+- Update `docs/STATUS.md` and `docs/TASKS.md` with the actual commands, outputs,
+  commit references, and any remaining blockers. Update this runbook if the
+  procedure changes.
+- Commit the Composer-generated `composer.lock` and `vendor/` changes together
+  with the reviewed constraint changes; do not commit `.env`, credentials,
+  runtime storage, `node_modules`, or generated frontend assets.
+- Do not mark the host-gate or dependency-update steps done from Actions, WASM,
+  or unit tests alone.
 
 The detailed acceptance criteria and current evidence live in
 [`STATUS.md`](STATUS.md) and [`TASKS.md`](TASKS.md).

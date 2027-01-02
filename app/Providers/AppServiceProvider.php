@@ -4,30 +4,52 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Auth\ClerkJwtVerifier;
 use App\Auth\LegacyUserProvider;
+use App\Auth\TokenVerifier;
 use App\Passport\AuthCode;
 use App\Passport\Client;
 use App\Passport\DeviceCode;
 use App\Passport\Token;
 use DateInterval;
 use Illuminate\Support\Facades\Auth;
-use Laravel\Fortify\Fortify;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Fortify;
 use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Do not expose Fortify's scaffold routes/actions until the custom
-        // schema-compatible account and OTP flows replace them.
+        $this->app->bind(TokenVerifier::class, static function (): TokenVerifier {
+            $issuer = (string) config('auth.legacy.clerk_issuer', '');
+            $jwksUrl = (string) config('auth.legacy.clerk_jwks_url', '');
+            $audience = (string) config('auth.legacy.clerk_audience', '');
+
+            return new ClerkJwtVerifier(
+                $issuer,
+                $jwksUrl,
+                $audience === '' ? null : $audience,
+                null,
+                (int) config('auth.legacy.clock_skew_s', 60),
+            );
+        });
+
+        // Fortify's default link-based routes stay disabled; the application
+        // exposes only its explicit /auth OTP route set.
         Fortify::ignoreRoutes();
 
-        // Passport's package routes are opt-in only during P7-08. Until the
-        // schema-compatible PKCE endpoints are implemented, do not expose its
-        // token, consent, client-management, refresh, or device-code routes.
+        // Passport's package route file is suppressed. P7-08 registers only
+        // the reviewed authorization-code/PKCE, refresh and owner-scoped
+        // token-management routes in routes/web.php and routes/api.php.
         Passport::ignoreRoutes();
         Passport::$registersJsonApiRoutes = false;
+        Passport::authorizationView('oauth.authorize');
+        Passport::defaultScopes('workspace');
+        Passport::tokensCan([
+            'workspace' => 'Access your own schedules, uploads and cutting plans',
+            'tokens:manage' => 'List and revoke your own OAuth tokens',
+        ]);
 
         // Keep Passport's user and ownership IDs compatible with users.id while
         // its JWT subjects and client primary keys remain canonical strings.

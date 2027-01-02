@@ -1,5 +1,7 @@
 # ADR-0033: Shared Clerk profile and settings surfaces
 
+> **Superseded for current React and Flutter clients by [ADR-0040](0040-anonymous-private-workspaces.md):** the user removed the account requirement. This ADR is retained only as historical Clerk/profile design and does not describe the current no-account implementation.
+
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Deciders:** user request, recorded for implementation

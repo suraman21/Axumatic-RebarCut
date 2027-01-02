@@ -13,9 +13,9 @@ final class ErrorCatalog
 {
     /** @var array<string,array{status:int,message:string}> */
     private const CODES = [
-        'E1100' => ['status' => 401, 'message' => 'Sign in to continue.'],
-        'E1101' => ['status' => 401, 'message' => 'Your sign-in session is invalid or has expired.'],
-        'E1102' => ['status' => 503, 'message' => 'Authentication is temporarily unavailable.'],
+        'E1100' => ['status' => 401, 'message' => 'Workspace access is unavailable.'],
+        'E1101' => ['status' => 401, 'message' => 'This workspace session is invalid or has expired.'],
+        'E1102' => ['status' => 503, 'message' => 'Workspace access is temporarily unavailable.'],
         'E1103' => ['status' => 403, 'message' => 'You do not have permission to access this resource.'],
         'E1104' => ['status' => 409, 'message' => 'This email belongs to another RebarCut account. Automatic linking is disabled.'],
         'E1001' => ['status' => 422, 'message' => 'Only .xlsx, .xls and .csv files are supported.'],

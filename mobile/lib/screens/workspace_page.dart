@@ -1,8 +1,7 @@
-import 'package:clerk_flutter/clerk_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../account_display.dart';
+import '../guest_token.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../api/request.dart';
@@ -14,11 +13,9 @@ import 'plan_page.dart';
 class WorkspacePage extends StatefulWidget {
   const WorkspacePage({
     super.key,
-    required this.authState,
     required this.config,
   });
 
-  final ClerkAuthState authState;
   final AppConfig config;
 
   @override
@@ -27,6 +24,7 @@ class WorkspacePage extends StatefulWidget {
 
 class _WorkspacePageState extends State<WorkspacePage> {
   late final ApiClient _api;
+  late final GuestTokenStore _guestTokens;
 
   final TextEditingController _stockController =
       TextEditingController(text: '12000');
@@ -49,9 +47,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
   @override
   void initState() {
     super.initState();
+    _guestTokens = GuestTokenStore();
     _api = ApiClient(
       baseUri: widget.config.apiUri!,
-      tokenProvider: _readToken,
+      tokenProvider: _guestTokens.token,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
@@ -64,13 +63,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
     _trimController.dispose();
     _offcutController.dispose();
     super.dispose();
-  }
-
-  Future<String?> _readToken() async {
-    final token = await widget.authState.sessionToken(
-      templateName: widget.config.tokenTemplate,
-    );
-    return token.jwt;
   }
 
   Future<void> _guard(
@@ -123,7 +115,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
   Future<void> _pickAndUpload() => _guard(() async {
         final result = await FilePicker.platform.pickFiles(
           type: FileType.custom,
-          allowedExtensions: const ['xlsx', 'xlsm', 'xls', 'csv'],
+          allowedExtensions: const ['xlsx', 'xlsm', 'csv'],
           withData: true,
         );
         if (result == null || result.files.isEmpty) return;
@@ -221,11 +213,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
         );
       }, 'Opening plan…');
 
-  Future<void> _signOut() => _guard(
-        widget.authState.signOut,
-        'Signing out…',
-      );
-
   void _chooseAnotherFile() {
     setState(() {
       _upload = null;
@@ -251,14 +238,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
         ],
       ),
       body: DefaultTabController(
-        length: 3,
+        length: 2,
         child: Column(
           children: [
             const TabBar(
               tabs: [
                 Tab(text: 'New plan'),
                 Tab(text: 'History'),
-                Tab(text: 'Account'),
               ],
             ),
             if (_busy) LinearProgressIndicator(),
@@ -267,7 +253,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 children: [
                   _buildNewPlan(),
                   _buildHistory(),
-                  _buildAccount(),
                 ],
               ),
             ),
@@ -302,8 +287,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Choose .xlsx, .xlsm, .xls or .csv (up to 10 MB). '
-                    'The server will detect the sheets and columns.',
+                    'Choose .xlsx, .xlsm or .csv (up to 10 MB). '
+                    'No account is needed. The server will detect the sheets and columns.',
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
@@ -542,124 +527,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
               ),
         ],
       ),
-    );
-  }
-
-  Widget _buildAccount() {
-    final user = widget.authState.user;
-    final displayName = accountDisplayName(user?.name, user?.email);
-    final email = user?.email ?? '';
-    final initials = accountInitials(displayName);
-    final scheme = Theme.of(context).colorScheme;
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const OnlineNotice(),
-        if (_error != null) ...[
-          const SizedBox(height: 12),
-          ErrorBanner(error: _error!),
-        ],
-        const SizedBox(height: 20),
-        Text(
-          'Profile & settings',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 6),
-        const Text('Manage your personal details and keep your account secure.'),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Text(
-                    initials,
-                    style: TextStyle(
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        displayName,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      if (email.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        SelectableText(
-                          email,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Tap your account panel below, then choose Profile to edit your name, '
-          'photo, email addresses and connected accounts.',
-        ),
-        const SizedBox(height: 12),
-        // ClerkUserButton is the public entry point to the SDK's profile editor.
-        // Do not import the SDK's internal profile widget.
-        const ClerkUserButton(),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Workspace connection',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                const ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.lock_outline),
-                  title: Text('Private workspace'),
-                  subtitle: Text(
-                    'PHP verifies each request and enforces per-user ownership.',
-                  ),
-                ),
-                const ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.cloud_outlined),
-                  title: Text('Online API'),
-                  subtitle: Text('Plans are calculated and stored on the server.'),
-                ),
-                SelectableText('API: ${widget.config.apiBaseUrl}'),
-                const SizedBox(height: 16),
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _signOut,
-                  icon: const Icon(Icons.logout),
-                  label: Text(_busy ? _busyLabel ?? 'Working…' : 'Sign out'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const MessageBanner(
-          message: 'Profile changes are managed by Clerk. Signing out does not '
-              'delete stored plans.',
-        ),
-      ],
     );
   }
 }

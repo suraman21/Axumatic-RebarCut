@@ -77,6 +77,7 @@ return array(
     'App\\Support\\Laravel13Requirements' => $baseDir . '/app/Support/Laravel13Requirements.php',
     'App\\Support\\MigrationSet' => $baseDir . '/app/Support/MigrationSet.php',
     'App\\Support\\SqlSplitter' => $baseDir . '/app/Support/SqlSplitter.php',
+    'App\\Support\\TargetRequirements' => $baseDir . '/app/Support/TargetRequirements.php',
     'App\\Support\\Text' => $baseDir . '/app/Support/Text.php',
     'Attribute' => $vendorDir . '/symfony/polyfill-php80/Resources/stubs/Attribute.php',
     'BaconQrCode\\Common\\BitArray' => $vendorDir . '/bacon/bacon-qr-code/src/Common/BitArray.php',

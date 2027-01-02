@@ -2,9 +2,13 @@
 
 > **Deployment note:** [ADR-0038](0038-pc-independent-hosted-targets.md)
 > supersedes the local-PC-first implementation sequence below. Verify mail and
-> OTP in an available environment and on the selected target; no PC is required.
+> OTP only if the legacy recovery path is retained; no PC is required.
+>
+> **Current-client note:** [ADR-0040](0040-anonymous-private-workspaces.md)
+> supersedes account-required sign-up/reset flows for React and Flutter. Current
+> guests do not use email OTP; legacy compatibility code remains for rollback.
 
-**Status:** accepted  
+**Status:** historical account policy; current client flows superseded by ADR-0040
 **Date:** 2026-12-28  
 **Deciders:** user request, recorded for implementation  
 **Affects:** Fortify email registration and password recovery

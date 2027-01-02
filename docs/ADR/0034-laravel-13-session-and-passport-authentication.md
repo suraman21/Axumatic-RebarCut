@@ -3,10 +3,11 @@
 > **Deployment note:** [ADR-0038](0038-pc-independent-hosted-targets.md)
 > supersedes the local-first/deferred-hosting references below, and
 > [ADR-0039](0039-self-contained-composer-small-vps.md) selects the current
-> small-VPS target and Composer delivery. The approved authentication
-> architecture is unchanged; no local PC is required.
+> small-VPS target and Composer delivery. [ADR-0040](0040-anonymous-private-workspaces.md)
+> later supersedes its account-required client flows; the compatibility code and
+> schema remain available for rollback. No local PC is required.
 
-**Status:** accepted; account policy resolved by ADR-0035/0036; deployment direction superseded by ADR-0038; implementation in progress  
+**Status:** historical architecture; account policy resolved by ADR-0035/0036, current client flows superseded by ADR-0040, deployment direction superseded by ADR-0038
 **Date:** 2026-12-28  
 **Deciders:** user request, recorded for implementation  
 **Affects:** Laravel backend, React web authentication, Flutter authentication, existing MariaDB schema, token maintenance, and deployment validation

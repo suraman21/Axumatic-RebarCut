@@ -1,6 +1,8 @@
 # ADR-0035: Email, Google, and recovery account policy
 
-**Status:** accepted; OTP flow detail resolved by ADR-0036  
+> **Current-client note:** [ADR-0040](0040-anonymous-private-workspaces.md) supersedes the account-required React/Flutter flows. This record remains historical compatibility context; no email/Google account is required for current guests.
+
+**Status:** historical account policy; OTP detail resolved by ADR-0036; current client flows superseded by ADR-0040
 **Date:** 2026-12-28  
 **Deciders:** user request, recorded for implementation  
 **Affects:** Fortify registration, login, Google social login, account recovery, and the existing-user migration

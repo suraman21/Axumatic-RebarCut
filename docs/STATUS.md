@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun the corrected probe, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Active scope:** ADR-0040 no-account private browser/device workspaces and remaining client/environment validation · **Next action:** validate Flutter/browser flows where facilities exist and obtain native-target/hosted evidence; hosting/deployment is deferred at the user's request. Architecture: [ADR-0040](ADR/0040-anonymous-private-workspaces.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md), [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md); operations: [AUTH-OPS.md](AUTH-OPS.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -9,7 +9,11 @@ document, this one wins until corrected.
 
 ## 1. Phase
 
-**Step 1 is P7-01–P7-06 and is still in progress.** Work continues in the
+**ADR-0040 is the current product decision:** remove sign-in/sign-up/account
+requirements so users can browse the web or install the app and start
+immediately. React and Flutter use anonymous **private** workspaces; backend
+owner checks remain. Legacy Fortify/Passport/Clerk compatibility is retained for
+review/rollback but is not required by current clients. Work continues in the
 available repository environment without a local PC. The current target is a
 **small VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling headroom up
 to 4 vCPU / 8 GB RAM. The provider and final size are not confirmed; shared
@@ -20,7 +24,7 @@ and may select PHP 8.3, 8.4, or 8.5. The agent retains the repository code,
 Composer-generated stable package lock, and checks available in the sandbox.
 The user-provided results are recorded below; the corrected probe and remaining
 integration evidence still need target validation. This direction does not change
-the VPS target or enable later authentication flows.
+the VPS target or constitute hosted validation of the anonymous workspace flows.
 
 ### User-provided target evidence — 2026-12-28
 
@@ -31,27 +35,31 @@ those target commands. No credentials were included.
   probe reported missing `pdo`, while the user also reported that Composer's
   platform check confirmed `ext-pdo` and Laravel booted and connected successfully.
   The case-insensitive probe correction is committed as `04d8040`; a target rerun
-  is still required.
+  is still required; the requested staging/cPanel probe rerun and saved output
+  are pending.
 - **Backups and migration:** before migration, the user created a database dump
   with 14 table definitions (reported SHA-256 prefix `1382D18DB37A…`) and a storage
   archive (reported SHA-256 prefix `FF27FDF72BA6…`). `tools/migrate.php` applied
   `0005_laravel_auth_compatibility.sql`; final status was **5 applied, 0 pending**.
 - **Laravel:** `artisan --version`, `about`, and `route:list` succeeded with
-  Laravel 13.50.0 on PHP 8.3.16 and 9 routes. No Fortify or Passport routes were
-  registered. Through Laravel's HTTP kernel, `/up` and `/api/health` both returned
+  Laravel 13.50.0 on PHP 8.3.16 and 9 routes at that earlier checkpoint. No
+  Fortify or Passport routes were registered then; the current custom route
+  layer has since been added and needs a fresh target route list. Through
+  Laravel's HTTP kernel, `/up` and `/api/health` both returned
   200, with engine and database healthy.
-- **Live legacy application:** `http://127.0.0.1:8080/api/health` returned 200 /
-  `ok`. Live `/up` returned 404 because the legacy `public/index.php` front
-  controller is still serving HTTP and the Laravel scaffold is inactive; this is
-  expected, not a failed Laravel `/up` check.
+- **Earlier live legacy application:** `http://127.0.0.1:8080/api/health`
+  returned 200 / `ok` before the cutover. Live `/up` then returned 404 because
+  the old front controller was serving HTTP. After the approved repository
+  cutover, `public/index.php` dispatches to Laravel; a fresh hosted `/up` and
+  route smoke result is still required.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/laravel13_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual staging/cPanel `php tools/laravel13_check.php` PASS plus saved Apache/vendor/email/`proc_open` evidence, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
-| 4 — hardening and release candidate | not started | Security pass + deployment runbook |
+| 4 — hardening and release candidate | **doing**: guest ownership/CSRF negative tests, recovery/key runbooks and the no-account React/Flutter source changes are present; hosted security/rollback evidence remains | Security pass + deployment runbook + target recovery evidence |
 | 5 — small-VPS deployment | **target selected; provider/access and probes pending** | VPS probe gates G1–G10 pass; backup and rollback proven |
 
 ---
@@ -86,18 +94,22 @@ prove the selected VPS.
 
 | What | Evidence |
 |---|---|
-| Architecture and current direction | ADR-0034–0039: Laravel 13, Fortify sessions, Passport PKCE/guard, account policy, PC-independent delivery, and small-VPS target |
+| Architecture and current direction | ADR-0040: no sign-in/sign-up/account requirement; private anonymous browser/Flutter workspaces with backend ownership, plus the historical Laravel/Passport architecture and small-VPS target |
 | Laravel upgrade and target runbook | `docs/LARAVEL-UPGRADE.md`: backups, dependency audit, staging checks, small-VPS differences and rollback |
 | Composer delivery workflow | `.github/workflows/composer-dependencies.yml` and ADR-0039 added; Actions committed the real lockfile and 89 MB vendor tree |
 | Pattern-based solver and Python CLI | `optimizer/`; correctness, accounting and optimality tests |
-| PHP application core | `app/`, `public/index.php`, `bootstrap/autoload.php`; legacy dispatch remains active |
-| **PHP logic suite** | **317 tests / 2,432 assertions / 0 failures**, PHP-WASM 8.3.38 |
-| **PHP syntax** | **128 PHP files / 0 parse failures**, PHP-Parser |
+| PHP application core | `app/`, `public/index.php`, `bootstrap/autoload.php`; Laravel dispatch is active in the repository, with `legacy/index.php` reserved for explicit rollback |
+| **Legacy PHP logic suite** | **327 tests / 2,489 assertions / 0 failures**, PHP-WASM 8.5.14; known storage-writability warning |
+| **Laravel guest/auth/Passport/cutover feature suite** | **58 tests / 333 assertions / 0 failures**, PHP-WASM 8.5.14; includes guest upload/history and CSV/PDF/XLSX export isolation; not native-target or hosted evidence |
+| **Front-controller smoke** | Laravel and `LEGACY_FRONT_CONTROLLER=1` rollback both passed `tests/php/smoke.php`; health was honestly `degraded` in PHP-WASM without a usable target database |
+| **Recovery and key drills** | `StorageArchiveTest` **3 tests / 10 assertions** passed; storage round trip, unsafe-permission rejection and traversal rejection passed; key checker returned `ok: true` for valid fixtures |
+| **PHP syntax** | **143 application/route/tool/feature-test/legacy files / 0 parse failures**, PHP `token_get_all(..., TOKEN_PARSE)` in PHP-WASM 8.5.14 |
 | **Python suite** | **118 tests passed** with pinned OR-Tools 9.15.6755 and openpyxl wheels; GLOP/SCIP/CBC available |
-| **Frontend** | Typecheck passed, **16/16** frontend tests passed, production Vite build passed |
+| **Frontend** | Typecheck passed, **13/13** frontend tests passed, production Vite build passed |
 | Frontend consistency | `tools/check_frontend.py`: 0 problems |
 | Documentation checks | `tools/check_docs.py`: 0 problems |
-| Laravel foundation scaffold | Bootstrap/configuration/headless routes/storage placeholders and auth model/provider scaffold; user reports artisan boot/route list and HTTP-kernel health checks passed; legacy live `/up` remains 404 by design |
+| Laravel foundation and no-account client cutover | Bootstrap/configuration and Laravel project adapters are present. React account gates are removed and browser guests use private sessions; Flutter opens directly with persisted guest capabilities. Legacy Fortify/Passport/Clerk compatibility remains for review/rollback, not a current-client prerequisite |
+| Anonymous workspace support | `rebarcut.guest_owner_id` browser sessions and random `guest_…` Flutter capabilities; guest isolation, malformed-token, and retired-page regressions are present; real browser/device behavior remains unverified |
 | Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; user reports migration applied with 5 applied/0 pending; binary-UUID integration remains to be checked |
 
 ---
@@ -109,19 +121,23 @@ is not native PHP, Composer, PDO, Laravel, or a web SAPI.
 
 | Area | Verified? | How | Notes |
 |---|---|---|---|
-| PHP logic | **Yes** | `tests/php/run.php` in PHP-WASM 8.3.38 | **317 tests / 2,432 assertions / 0 failures** |
-| PHP syntax | **Yes** | PHP-Parser over the repository | **128 files / 0 failures** |
+| PHP logic | **Yes** | `tests/php/run.php` in PHP-WASM 8.5.14 | **327 tests / 2,489 assertions / 0 failures**; known storage-writability warning |
+| Guest/auth/Passport/cutover features | **Yes, sandbox only** | `vendor/bin/phpunit --configuration phpunit.xml` in PHP-WASM 8.5.14 | **58 tests / 333 assertions / 0 failures**; includes guest upload/history, CSV/PDF/XLSX export isolation, session/XSRF persistence, and retired-page coverage; not native PHP, MariaDB, browser, Android, or hosted evidence |
+| Front-controller smoke and rollback | **Yes, sandbox only** | `tests/php/smoke.php` through `public/index.php`, plus `LEGACY_FRONT_CONTROLLER=1` | Both passed; health was `degraded` in PHP-WASM, not a target database pass |
+| Recovery and OAuth key checks | **Yes, sandbox only** | `StorageArchiveTest`, `tools/storage_archive.php`, `tools/passport_key_check.php` | Round trip, safe modes, unsafe permissions and traversal rejection passed; MariaDB restore and hosted rollback remain unexecuted |
+| PHP syntax | **Yes** | PHP `token_get_all(..., TOKEN_PARSE)` over app/bootstrap/config/public/routes/tools/feature tests/legacy in PHP-WASM 8.5.14 | **143 files / 0 failures** |
 | Native targeted compatibility tests | **Yes** | Dependency-free tests via the minimal native PHP 8.4.5 CLI | **13 tests / 47 assertions / 0 failures**; changed-file native lint passed |
 | Laravel 13 Eloquent query bindings | **Yes, source-level harness** | Downloaded Laravel 13 model/builder source with a non-executing connection | Scalar and multi-key `find`/`findMany`, negated keys, and a Passport-compatible trait probe passed; no database execution or full package boot |
 | Native PHP probe | **Executed, not a full pass** | Minimal native PHP 8.4.5 CLI binary | Reported missing `ctype`, `curl`, `fileinfo`, `filter`, `gd`, `openssl`, `pdo`, `pdo_mysql`, `session`, `zip`; this is not full Laravel validation |
 | Python solver/reader/health tests | **Yes** | Temporary CPython 3.11 environment with pinned wheels | **118 tests passed**; OR-Tools 9.15.6755 and GLOP/SCIP/CBC available |
-| Frontend | **Yes** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **16/16 tests**, production bundle succeeded |
+| Frontend | **Yes** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **13/13 tests**, production bundle succeeded |
 | Documentation and frontend consistency | **Yes** | `tools/check_docs.py`, `tools/check_frontend.py` | 0 problems in each |
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
 | Migration SQL executed against MariaDB | **User-reported** | User reports `tools/migrate.php` applied `0005`; final status 5 applied, 0 pending | Backup prefixes `1382D18DB37A…` and `FF27FDF72BA6…`; agent has not independently rerun the migration |
 | Database access (PDO) | **User-reported** | User reports Laravel boot and successful database connection; Composer platform check confirms `ext-pdo` | Initial probe's missing `pdo` appears to be a casing issue; corrected probe rerun pending |
 | Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53228004843` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, `53177912286`, and `53228004843` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
-| Native Laravel boot and route list | **User-reported** | User reports `artisan --version`, `about`, and `route:list` succeeded on PHP 8.3.16, Laravel 13.50.0, with 9 routes and no Fortify/Passport routes | HTTP-kernel `/up` and `/api/health` returned 200; live legacy `/up` 404 is expected |
+| Native Laravel boot and route list | **User-reported** | User reports `artisan --version`, `about`, and `route:list` succeeded on PHP 8.3.16, Laravel 13.50.0, with 9 routes at the earlier checkpoint | HTTP-kernel `/up` and `/api/health` returned 200 then; a fresh target route list is required after the cutover |
+| Laravel route discovery | **Audit pending** | Route files and feature tests were reviewed in this sandbox; a fresh target route list is still required | Legacy Fortify/Passport POST routes remain compatibility-only; current guests use project routes and old GET account pages redirect to `/app` |
 | Small VPS behavior | **No** | Provider and server access are not confirmed | User-provided target results do not prove the selected VPS or its web SAPI; no hosted claim |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
 
@@ -135,13 +151,17 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user reports PHP 8.3.16 and successful database connection; corrected case-insensitive probe is committed as `04d8040`, target rerun pending |
-| P7-04 | Install and lock Laravel dependencies | **doing** — Actions passed through run `53228004843`; user reports Composer platform and Laravel boot success; retain rollback |
-| P7-05 | Validate the Laravel foundation in staging | **doing** — user-reported artisan/about/route:list and HTTP-kernel health checks succeeded; email and remaining staging checks remain; legacy front controller stays active |
-| P7-06 | Validate additive schema and binary-UUID integration | **doing** — user reports migration 5 applied/0 pending; binary-UUID integration and corrected probe rerun remain |
+| P7-03 | Prove an available PHP 8.3+ runtime and Composer | PHP-WASM 8.5.14 probe passed PHP/extension/storage gates on 2026-12-28; native target Composer and the requested staging/cPanel probe, Apache/vendor/email/`proc_open` evidence remain pending |
+| P7-04 | Install and lock Laravel dependencies | **blocked** — staging/cPanel host gate is not yet evidenced. Existing lock has Laravel 13.50.0, Fortify 1.45.0, Passport 13.15.0 and Socialite 5.33.0; review the `^13.17` versus acceptance-text `^13.0` discrepancy before any update |
+| P7-05 | Validate the Laravel foundation in staging | **doing** — sandbox route discovery found 45 routes and both smoke probes passed with degraded health; user-reported earlier native checks succeeded. Email and hosted staging checks remain |
+| P7-06 | Validate additive schema and binary-UUID integration | **doing** — added migration regression coverage; legacy suite passes 327/2,489. User reports migration 5 applied/0 pending; `0006` and binary-UUID MariaDB integration remain |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
-| P7-07/P7-08 | Fortify account flows and Passport mobile authentication | **not started — later than Step 1** |
-| P7-09/P7-10 | React sessions and Flutter Passport migration | later |
+| P7-07 | Legacy Fortify account compatibility | **deferred for current guests** — no account flow is required; legacy source/tests remain for rollback and are not advertised in React/Flutter |
+| P7-08 | Legacy Passport compatibility/maintenance | **deferred for current guests** — active Flutter uses opaque guest capabilities; legacy PKCE/guard/token maintenance remains compatibility-only |
+| P7-09 | Immediate React guest workspace | **source implemented; sandbox verified** — account gates removed, private session/XSRF owner resolution and old-page redirects pass; real browser/target smoke remains |
+| P7-10 | Direct Flutter guest workspace | **doing / environment blocked** — direct workspace and guest-token source/tests are present; Flutter/Dart SDK, pub packages and Android device are unavailable |
+| P7-11 | Workspace and legacy-auth hardening | **doing** — guest/session/CSRF/ownership/upload/export regressions and feature suite **58/333** pass; provider-side legacy revocation and native-target/hosted cases remain |
+| P7-12 | Recovery and upgrade operations | **doing** — storage/key drills and runbooks are present; guest limitations are documented; MariaDB restore, legal/cost confirmation and hosted rollback remain |
 | P0-07 | Collect 3–5 anonymised real BBS files | user input for importer accuracy; not a PC setup gate |
 
 ---
@@ -151,8 +171,13 @@ has actually run and its output is recorded here.
 | Item | Blocked by | Owner |
 |---|---|---|
 | Corrected target probe rerun and remaining binary-UUID/integration evidence | Probe casing fix is committed; target rerun and integration results are pending | user-provisioned target; agent records results |
+| Staging/cPanel host gate and host-gated Composer update | Raw `php tools/laravel13_check.php` output plus Apache routing, Composer/vendor, email, and web-SAPI `proc_open` evidence has not been supplied | user-provisioned staging/cPanel; agent reviews before P7-04 |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
+| Flutter guest/device validation | Flutter/Dart SDK, pub packages and an Android device are unavailable; no native analyze/test/build or real-device result is claimed | user-provisioned Flutter/Android environment |
+| Hosted React and `/api` smoke | No hosted deployment, real-browser flow or target API smoke has been executed; hosting remains deferred | target owner deployment and browser/target evidence |
+| MariaDB restore and hosted rollback | No MariaDB/target backup-restore or rollback evidence has been executed | user-provisioned target; agent records raw evidence |
+| Frontend dependency audit | `npm audit` reports Vite 5.4.21 critical and esbuild moderate; the suggested Vite 8 fix is a major upgrade and was not applied | dependency owner review, tested upgrade and target validation |
 
 ---
 
@@ -210,20 +235,74 @@ than treating either sandbox timing as a hosting result.
 
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
-and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+ADR-0039 records the small-VPS/dependency-delivery decisions, and ADR-0040
+supersedes the earlier account-required React/Flutter flows.
+
+### 2026-12-28 — agent — final no-account sandbox verification
+- Did: completed the legacy route review and workspace-label cleanup; added route-level guest upload/history and CSV/PDF/XLSX export isolation coverage. `SchedulesApiFactory` now accepts an optional reader for the recorded test double while retaining the real Python runner by default. Flutter first-use token creation now shares one in-flight operation, and its picker matches the server's `.xlsx`/`.xlsm`/`.csv` formats.
+- Verified: PHPUnit **58 tests / 333 assertions / 0 failures**; legacy **327 tests / 2,489 assertions / 0 failures**; PHP syntax **143 files / 0 failures**; React typecheck, **13/13 frontend tests**, production build, frontend/docs checks, `git diff --check`, and front-controller smoke passed (`status=degraded` in PHP-WASM).
+- Not verified: native PHP/MariaDB target behavior, real browser upload/export flow, Flutter analyze/test, Android build, real-device guest flow, or hosted deployment/validation. No commit, push, deployment, migration, or hosted rollout was made.
+- Next: run the remaining browser/device and target checks when those environments are available; retain legacy POST/Passport routes only as explicit rollback compatibility, not as current-client requirements.
+
+### 2026-12-28 — agent — no-account private browser and Flutter workspaces
+- Did: removed React sign-in/sign-up/account gates and Flutter Clerk/account UI; added persistent private browser guest owners and random `guest_…` mobile capabilities; retained backend owner/RBAC checks and legacy compatibility for explicit rollback. Old account GET pages and SPA auth bookmarks go to `/app`; session-less middleware requests fail closed instead of changing owner.
+- Did: added ADR-0040 and reconciled README, API/setup/operations docs, `.env.example`, TASKS and this status record. Guest `/api/auth/me` returns `user: null`; current clients do not call legacy login/register/OTP/Google/Passport routes.
+- Verified: PHPUnit **55 tests / 312 assertions / 0 failures**; legacy **327 tests / 2,489 assertions / 0 failures**; PHP syntax **143 files / 0 failures**; React typecheck, **12/12 frontend tests**, production build, frontend consistency and docs checks passed. Laravel and explicit legacy rollback smoke both passed with `status=degraded` in PHP-WASM.
+- Not verified: native PHP/MariaDB target behavior, real browser upload/export flow, Flutter analyze/test, Android build, real-device guest flow, or hosted deployment/validation. No commit, push, deployment, migration, or hosted rollout was made.
+- Next: run the remaining browser/device checks when those environments are available; review legacy POST/Passport routes only as rollback compatibility, not as current-client requirements.
+
+### 2026-12-28 — agent — non-hosting checklist hardening pass
+- Scope: the user confirmed the ADR-0034 architecture (React Fortify sessions, Flutter Passport PKCE backend, Passport's own guard), excluded optional 2FA and React Admin, and deferred hosting/deployment work. Flutter remains on Clerk pending separate approval and an available Flutter/Dart environment; deferred hosting items are not marked complete.
+- Did: added regression coverage for signed wrong-issuer JWTs, revoked Passport tokens on project routes, confidential client-secret hashing/hiding, login and OTP rate limits, and refusal to migrate an email owned by another account. Added the public-only `tests/fixtures/clerk-jwt-wrong-issuer.json` fixture and updated `docs/TESTING.md`, `docs/TASKS.md`, and this status record.
+- Verified: Laravel feature suite **49 tests / 277 assertions / 0 failures**; legacy suite **327 tests / 2,489 assertions / 0 failures**; PHP syntax **141 files / 0 failures**; frontend typecheck, **16/16 tests**, and production build passed after `npm ci`; both front-controller smoke probes passed with `status=degraded`.
+- Remaining non-hosting blockers: real Composer resolution if the `^13.17`/`^13.0` constraint is changed, provider-side Clerk revocation evidence, native MariaDB execution, SMTP/Google delivery, real-browser flows, and Flutter SDK/device validation. No optional feature or Flutter cutover was enabled.
+- Next: review those remaining blockers explicitly; do not infer hosting or deployment completion from this pass.
+
+### 2026-12-28 — agent — P7-03–P7-07 prerequisite review
+- Did: ran the read-only target probe in PHP-WASM, inspected the locked dependencies and additive schema, discovered routes, and added a migration regression in `tests/php/LaravelCompatibilityTest.php` for `0006`, binary UUIDs, role/password/email preservation, and OTP ownership. No migration, dependency update, deployment, or Flutter cutover was performed.
+- Verified: the PHP-WASM probe reported PHP 8.5.14 and passed its PHP/extension/storage gates; route discovery found **45 routes**; PHPUnit passed **45 tests / 251 assertions / 0 failures**; the legacy runner passed **327 tests / 2,486 assertions / 0 failures** with the known storage warning; both front-controller smoke probes passed with `status=degraded`; frontend typecheck, **16/16 tests**, production build, documentation checks (**64 files / 10,472 lines / 0 problems**), frontend consistency, syntax parsing (**141 files / 0 failures**), and `git diff --check` passed.
+- Audit: `composer.json` requires `laravel/framework` `^13.17`, while the P7-04 acceptance text says `^13.0`. The existing lock contains Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, and Socialite `5.33.0`; the discrepancy remains for review and no lockfile change was made.
+- Not verified: native PHP 8.3 target behavior and Composer resolution, MariaDB execution of `0006`, SMTP delivery, live Google OAuth, real-browser flows, Flutter/device flows, or hosted deployment/rollback. The PHP-WASM health smoke result is `degraded`, not a database pass.
+- Next: obtain the requested target evidence and resolve the framework constraint discrepancy before P7-04; keep `0006` unapplied until the target migration procedure is approved and evidenced.
+
+### 2026-12-28 — agent — approved React and existing `/api` cutover
+- Did: the user approved cutting over React and the existing `/api` routes. `public/index.php` now dispatches to Laravel; the previous implementation is retained outside the web root at `legacy/index.php` for an explicit `LEGACY_FRONT_CONTROLLER=1` rollback. React Clerk widgets and the web `@clerk/react` dependency were replaced with Fortify session, XSRF, registration/verification, profile, password and sign-out forms.
+- Did: preserved `/api`, `/api/error-catalog`, `/api/auth/me`, health and owner-scoped schedule/export routes. Browser requests use Fortify sessions and CSRF; Passport uses the workspace scope; the unchanged Flutter client retains verified Clerk Bearer compatibility without falling back to a browser identity.
+- Verified: PHPUnit **45 tests / 251 assertions / 0 failures**; legacy runner **327 tests / 2,486 assertions / 0 failures** with the known storage warning; Laravel and legacy rollback front-controller smoke both passed; route discovery found **45 routes**; PHP parse found **141 files / 0 failures**; React typecheck, **16/16 frontend tests**, production build, docs **0 problems**, frontend consistency **0 problems**, and `git diff --check` passed.
+- Not verified: native PHP 8.3 target behavior, migration `0006`, MariaDB execution/restore, SMTP delivery, live Google OAuth, real-browser flows, Flutter analyze/test/device flows, hosted deployment or hosted rollback. The PHP-WASM health smoke result is `degraded`, not a database pass.
+- Next: deploy only through the reviewed target procedure, rerun the target route list and browser/API smoke tests, and continue P7-10 only with a separate Flutter cutover and an available Android environment.
+
+### 2026-12-28 — agent — selected P7-08–P7-12 authentication and recovery slice
+- Did at that checkpoint: added custom Passport authorization-code/S256 PKCE, refresh, Passport guard, scopes, owner-scoped token list/revoke/current-revoke routes and tests; added Fortify session account/profile/password/CSRF endpoints and Laravel project adapters while the legacy live `/api` and React paths were still unchanged.
+- Did: added negative coverage for invalid tokens, scopes, revocation, CSRF/CORS, RBAC, ownership, rate limits and safe logs; added the read-only OAuth key checker, storage archive utility, traversal protections and `docs/AUTH-OPS.md` recovery/key/rollback runbook.
+- Verified: PHPUnit **43 tests / 233 assertions / 0 failures**; legacy runner **326 tests / 2,470 assertions / 0 failures** with the known storage warning; documentation **0 problems**; frontend consistency **0 problems**; React typecheck, **16/16 frontend tests**, and production build passed after `npm ci`; `StorageArchiveTest` **3 tests / 10 assertions** passed. Key checker accepted valid fixtures and rejected unsafe permissions; a crafted traversal archive was rejected without an outside write.
+- Audit finding: `npm audit` reports **2 vulnerabilities** (Vite 5.4.21 critical, esbuild moderate). The recommended Vite 8 major upgrade was not applied; it needs separate review and testing.
+- Not verified: native PHP 8.3 target behavior, migration `0006` or MariaDB execution/restore, SMTP delivery, live Google OAuth, React browser cutover, Flutter analyze/test/device flows, selected-VPS gates, or hosted rollback. No commit, push, Actions run, hosted migration, SMTP delivery, live Google OAuth, or Flutter/device validation followed these changes.
+- Next at that checkpoint: obtain native/target evidence and separate approval for the legacy `/api` and React cutovers; continue P7-09/P7-10 only with the approved routes and an available Flutter/Android environment. Superseded by the approved-cutover entry above.
+
+### 2026-12-28 — agent — upgrade runbook and host-gate handoff
+- Did: expanded the upgrade runbook to cover backups, `composer outdated`, audit and lockfile review, staging tests, migrations, cache/configuration review, rollback, and documentation updates; documented saving the requested `php tools/laravel13_check.php` output and separate Apache/vendor/email/`proc_open` evidence.
+- Verified: `git diff --check`, `python3 tools/check_docs.py` (63 files, 0 problems), and `python3 tools/check_frontend.py` (0 problems) passed for the documentation update.
+- Blocked: no raw staging/cPanel probe output has been committed or provided in this session. The requested Laravel `^13.0` constraint review and Composer resolution/lock regeneration remain host-gated; existing lock/vendor files were not changed.
+- Next: run `php tools/laravel13_check.php` on staging/cPanel, save the raw JSON under `docs/hosting-evidence/`, and provide the additional host-gate evidence for review before the dependency update.
+
+### 2026-12-28 — agent — version-neutral target configuration
+- Did: kept `config/laravel.php` as the source for framework/version, PHP floor and extensions; moved evaluation to `TargetRequirements` and added canonical `tools/target_check.php`, with Laravel 13 compatibility wrappers.
+- Verified: PHP-WASM 8.5.14 ran **326 tests / 2,466 assertions / 0 failures**; both probe entry points returned `PASS` in that WASM runtime; documentation and frontend checks passed. Native PHP 8.3 Actions run `53249176702` also passed, with only the expected `TargetRequirements` classmap entries generated in `4e7543c`. The WASM result is not hosted target evidence.
+- Next: rerun `php tools/target_check.php` on the user-provisioned target; remaining P7-03–P7-06 integration evidence stays pending.
 
 ### 2026-12-28 — agent — user target evidence and PDO probe correction
 - Did: recorded the user-reported PHP 8.3.16 runtime, backup prefixes, `0005` migration result (5 applied/0 pending), Laravel 13.50.0 boot/route list, 9 routes with no Fortify/Passport routes, and HTTP-kernel `/up` and `/api/health` 200 responses.
-- Did: recorded the live legacy `/api/health` 200 response and the expected live `/up` 404 while `public/index.php` remains active.
+- Did at that checkpoint: recorded the live legacy `/api/health` 200 response and the expected live `/up` 404 while the old `public/index.php` was active; superseded by the approved-cutover entry above.
 - Did: fixed extension matching to be case-insensitive and added regression coverage; Actions run `53228004843` passed PHP application tests and strict Composer validation without changing the lock/vendor tree.
 - Not verified: the agent has not independently rerun those target commands. The corrected probe needs a target rerun; binary-UUID integration and selected VPS/web-SAPI evidence remain pending.
-- Next: rerun `php tools/laravel13_check.php` on the target and review the remaining integration results; P7-07 onward remains unstarted.
+- Next at that time: rerun `php tools/laravel13_check.php` on the target and review the remaining integration results; P7-07 onward was then unstarted (superseded by the newest entry above).
 
 ### 2026-12-28 — agent — binary ownership compatibility and final locked checks
 - Did: added Passport client-owner and device-code binary adapters, restricted multi-key conversion to actual binary primary keys, and added regression coverage while keeping Fortify/Passport routes disabled.
 - Verified: Actions runs `53177775340` and `53177912286` passed PHP 8.3 Composer installation, the PHP application test step, and `composer validate --strict`. Run `53177775340` generated only Composer classmap entries for the new classes (`ca560be`); the final run created no further commit.
 - Not verified: full Laravel boot, MariaDB migration, actual PHP 8.4/8.5 runtime behavior, or hosted integration. The user will provision the test environment and provide those results.
-- Next: review the user's environment evidence and continue P7-03–P7-06; P7-07 onward remains unstarted.
+- Next at that time: review the user's environment evidence and continue P7-03–P7-06; P7-07 onward was then unstarted (superseded by the newest entry above).
 
 ### 2026-12-28 — agent — user-provisioned test runtime and PHP version coverage
 - Did: documented that the user will provision the testing environment and may select PHP 8.3, 8.4, or 8.5; added explicit requirements tests for PHP 8.4/8.5 and included the probe files in the locked workflow's push triggers.
@@ -259,11 +338,11 @@ and ADR-0039 records the later small-VPS/dependency-delivery decisions.
 - Did: extended the binary-UUID query adapter so the Laravel user model converts canonical `id` lookups, including Laravel's multi-key `find`/`findMany` path, as well as Passport `user_id` boundaries, without changing token/client IDs; added regression tests.
 - Verified: PHP-WASM 8.3.38 **317 tests / 2,432 assertions / 0 failures**; PHP-Parser **128 files / 0 failures**; native CLI targeted compatibility tests **13 / 47 / 0 failures** and changed-file native lint passed; a real Laravel 13 source-level query harness passed scalar/multi-key `find`/`findMany` and Passport-compatible trait `user_id` binding checks; frontend typecheck, **16/16 tests**, and production build passed; pinned-wheel CPython **118 tests passed**; documentation and frontend consistency checks passed.
 - Executed but not a pass: the minimal native PHP 8.4.5 probe reported missing required extensions. No full native Laravel boot, Composer installation/lockfile, MariaDB migration, or hosted validation was performed.
-- Next: continue P7-03–P7-06 with available checks and actual target evidence when accessible. P7-07/P7-08 remain later than Step 1.
+- Next at that time: continue P7-03–P7-06 with available checks and actual target evidence when accessible. P7-07/P7-08 were then later than Step 1 (superseded by the newest entry above).
 
 ### 2026-12-28 — agent — Laravel 13 scaffold and additive authentication compatibility
 - Did: added the Laravel 13 bootstrap/console/config/routes scaffold, file-session/cache and synchronous-queue defaults, storage placeholders, the binary-UUID user provider/model, Passport token/auth-code adapters, Socialite requirements, and Fortify's disabled-by-default headless configuration.
-- Did: added forward-only `database/migrations/0005_laravel_auth_compatibility.sql`; it adds nullable `email_verified_at`, password-reset storage and Passport support tables without replacing `users` or adopting default cache/jobs/sessions migrations. The legacy `public/index.php` remains active.
+- Did at that checkpoint: added forward-only `database/migrations/0005_laravel_auth_compatibility.sql`; it adds nullable `email_verified_at`, password-reset storage and Passport support tables without replacing `users` or adopting default cache/jobs/sessions migrations. The old front controller was then active; the approved cutover entry above is current.
 - Verified: PHP-WASM 8.3.38 ran `tests/php/run.php` with **313 tests / 2 414 assertions / 0 failures**; `php-parser` parsed 130 PHP files; JSON, `git diff --check`, documentation checks and targeted Python tests passed.
 - Did: disabled Fortify and Passport package routes until their approved flows exist; added binary-UUID query/write/serialization adapters for Passport token and auth-code rows, including the consent-reuse query path.
 - Not verified: actual Composer installation/lockfile, a Laravel application boot, Fortify/Passport integration, MariaDB execution of `0005`, native PHP 8.3+ on the PC, React/Flutter flows, mail/Google/OTP delivery, or deployment.

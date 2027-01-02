@@ -5,8 +5,8 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 
 ```
 rebar/
-├── app/                          legacy PHP application; Laravel 13 target requires PHP 8.3+ (PSR-4: App\)
-│   ├── Http/                     routing, auth, JSON in/out, rate limits     (Phase 1)
+├── app/                          shared legacy/Laravel application; Laravel 13 target requires PHP 8.3+ (PSR-4: App\)
+│   ├── Http/                     routing, guest/account identity, JSON, CSRF and rate limits
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
 │   │   ├── RowValidator.php  ScheduleRow.php  ImportPreview.php  ImportException.php
@@ -17,7 +17,8 @@ rebar/
 │   │   ├── PlanText.php          the words for a value the schedule did not give (ADR-0017)
 │   │   └── PlanReport.php        plain-text report (tools/pipeline.php)
 │   ├── Process/                  PythonRunner: proc_open, deadlines, exit codes (Phase 2)
-│   ├── Auth/                     provider-neutral identity + binary-UUID user provider
+│   ├── Auth/                     private guest capabilities + legacy/binary-UUID identity adapters
+│   │   ├── GuestToken.php          opaque mobile capability → stable private owner
 │   │   └── LegacyUserProvider.php  canonical UUID ↔ existing BINARY(16) lookup adapter
 │   ├── Models/User.php           Laravel auth model; password_hash, binary UUID and canonical lookup compatibility
 │   ├── Passport/                 Passport token/auth-code adapters + shared binary-UUID query builder
@@ -34,39 +35,41 @@ rebar/
 │   │   └── CuttingPlanPdf.php    the report: answer, every bar drawn, offcuts
 │   └── Support/                  DB, config, logging, locks, helpers + target requirements
 ├── bootstrap/autoload.php        legacy PSR-4 autoloader (works without Composer)
-│   ├── app.php  providers.php    Laravel 13 bootstrap scaffold; not the active legacy entry point
+│   ├── app.php  providers.php    active Laravel 13 bootstrap and providers
 │   └── cache/                    framework cache placeholder
 ├── artisan                       Laravel 13 console entry point (uses the committed Composer/vendor tree)
 ├── composer.lock                 Composer-generated exact dependency lockfile (ADR-0039)
 ├── vendor/                       Composer-generated locked PHP dependencies; intentionally committed
 ├── .github/workflows/            Actions workflow for reproducible Composer lock/vendor updates
-├── routes/                       Laravel web/api/console scaffold; legacy routes remain active for now
+├── routes/                       active Laravel web/api/console routes after the approved cutover
 ├── config/app.php                dual-mode legacy/Laravel configuration read from .env
-├── config/laravel.php            versioned target framework requirements (ADR-0034)
+├── config/laravel.php            versioned, framework-neutral target requirements (ADR-0034)
 ├── config/{auth,cache,database,filesystems,fortify,logging,mail,passport,queue,services,session}.php
-│                                 Laravel runtime and disabled-by-default auth feature configuration
+│                                 Laravel runtime and legacy auth compatibility configuration
 ├── scripts/                      optional legacy Windows tooling (PowerShell; not a Step 1 prerequisite)
 │   ├── _common.ps1  doctor.ps1  setup.ps1  serve.ps1  test.ps1
 ├── public/                       the ONLY web-served directory
-│   ├── index.php                 front controller (HTML for /, /app/*; JSON for /api/*)
+│   ├── index.php                 Laravel front controller (HTML for SPA/auth; JSON for /api/*)
 │   ├── .htaccess                 rewrite to index.php, immutable cache for hashed assets
 │   └── assets/                   Vite build output (generated, git-ignored)
+├── legacy/index.php              previous front controller for explicit rollback only; outside public/
 ├── resources/                    React + TypeScript front end (exists, built by npm)
 │   ├── index.html                Vite entry (served at / and /app by PHP)
 │   ├── main.tsx  App.tsx         mount + route switch (marketing vs workspace)
 │   ├── pages/                    Landing.tsx, Workspace.tsx
 │   ├── components/              Icons, Brand, MarketingChrome, PlanPreview, StatusChip
 │   ├── api/client.ts             typed fetch of /api/health
-│   ├── lib/                      tiny history router, useHealth hook
+│   ├── lib/                      history router, guest session/XSRF helpers, useHealth hook
 │   ├── styles/app.css            design tokens + every component style
 │   └── public/favicon.svg        copied to public/assets/ by Vite
 ├── mobile/                       online-first Flutter Android client (ADR-0032)
-│   ├── pubspec.yaml              pinned Flutter/Clerk dependencies
-│   ├── lib/api/                  HTTPS API client, JSON models, request builder
+│   ├── pubspec.yaml              Flutter, HTTP, file picker and shared-preferences dependencies
+│   ├── lib/api/                  HTTPS API client with opaque guest Bearer capability
 │   ├── lib/screens/              upload, mapping, workspace and plan screens
-│   ├── lib/app.dart              shared Clerk gate and configuration screen
+│   ├── lib/app.dart              direct no-account workspace entry and API configuration
+│   ├── lib/guest_token.dart      persistent random guest capability
 │   ├── android/                  Android shell; local keys/properties ignored
-│   └── test/                     API/request/model contract regressions
+│   └── test/                     API/request/model/guest-token contract regressions
 ├── optimizer/                    Python optimisation engine (exists, tested)
 │   ├── __init__.py  solver.py  cli.py  health_probe.py
 │   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
@@ -76,7 +79,8 @@ rebar/
 │   ├── gen_schedule.py           a 500–10 000-row BBS in the customer's layout, fixed seed
 │   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
-│   ├── laravel13_check.php       read-only target runtime probe
+│   ├── target_check.php          version-neutral read-only target runtime probe
+│   ├── laravel13_check.php       compatibility alias for the target probe
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)

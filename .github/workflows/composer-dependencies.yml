@@ -14,6 +14,9 @@ on:
       # Keep target-probe changes covered by the same locked PHP test run.
       - config/laravel.php
       - app/Support/Laravel13Requirements.php
+      - app/Support/TargetRequirements.php
+      - tools/laravel13_check.php
+      - tools/target_check.php
       - app/Passport/**
       - app/Providers/AppServiceProvider.php
       - app/Models/User.php

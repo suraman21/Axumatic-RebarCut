@@ -3,6 +3,8 @@
 **Status:** draft for implementation · **Predecessor:** `TECHNICAL-PROPOSAL.md` (why), this document (how)
 **Audience:** implementers, reviewers, AI agents. Every rule here is binding unless an ADR supersedes it.
 
+**Current identity decision:** [ADR-0040](ADR/0040-anonymous-private-workspaces.md) replaces account-required React/Flutter flows with private anonymous browser/device workspaces. Legacy Fortify/Passport/Clerk code is compatibility only. Hosting direction is separately defined by ADR-0038/0039.
+
 ---
 
 ## 1. Scope
@@ -48,9 +50,9 @@ implementation.
 ```mermaid
 flowchart LR
   U[Fabricator / contractor] -->|HTTPS| B[Browser<br/>React + TypeScript SPA]
-  B -->|JSON API| W[PHP 8.2 app<br/>Apache + PHP-FPM]
+  B -->|JSON API + private session| W[PHP 8.3+ Laravel app<br/>Apache + PHP-FPM]
   W -->|read/write| DB[(MariaDB 11.4)]
-  W -->|store files| FS[(account filesystem<br/>storage/ outside web root)]
+  W -->|store files| FS[(private workspace files<br/>storage/ outside web root)]
   W -->|proc_open<br/>argv array, no shell| P[Python 3.12 CLI<br/>optimizer.cli + OR-Tools]
   P -->|result JSON file| W
   P -.->|never listens| X[no port, no daemon]
@@ -85,16 +87,17 @@ a path derived from user input.
 | Mapping | sheet selector, header row picker, per-column override, preview grid, confidence display, validation summary |
 | Verify | grouped summary per diameter/grade, stock length and kerf/trim/offcut inputs, explicit confirm before spending compute |
 | Results | per-group bars, pattern diagrams, offcut register, waste breakdown, optimality label + gap |
-| Exports | download links; no client-side generation |
+| Exports | same-origin download links; no client-side generation |
+| Guest identity | private Laravel session owner plus XSRF/CSRF; no sign-in or account screen |
 
 No optimisation logic in the browser. No number shown in the UI that did not
-come from the API.
+come from the API. Each browser session has its own private workspace.
 
 ### 4.4 Flutter (`mobile/`, online-first ADR-0032)
 
 | Area | Responsibility |
 |---|---|
-| Identity | Shared Clerk publishable configuration and session tokens; no secret key |
+| Identity | React uses a private guest session with XSRF/CSRF. Flutter generates and persists a random `guest_…` capability and sends it as an opaque Bearer token; PHP derives a stable private owner. No account or client secret is required. Legacy Passport/Clerk identities remain compatibility only |
 | Upload/mapping | Select a schedule and send it or the operator's mapping to PHP |
 | Calculate | Send integer cutting parameters to `POST /api/optimisations` |
 | Results | Render API labels, coverage and a bounded initial bar list; fetch history on demand |
@@ -223,7 +226,7 @@ one code and one user-facing sentence.
 
 | Code | Meaning | HTTP | Retry? | User message (English) |
 |---|---|---|---|---|
-| `E1001` | unsupported extension | 422 | after fix | "Only .xlsx, .xls and .csv files are supported." |
+| `E1001` | unsupported extension | 422 | after fix | "Only .xlsx, .xlsm and .csv files are supported." |
 | `E1002` | file too large | 413 | after fix | "This file is larger than 10 MB. Split the schedule by structure or storey." |
 | `E1003` | corrupt/unreadable workbook | 422 | after fix | "This file could not be opened as a spreadsheet." |
 | `E1004` | password-protected workbook | 422 | after fix | "Remove the password protection and upload again." |
@@ -257,7 +260,7 @@ Single PHP config file (`config/app.php`, not committed with real values) plus a
 | `python.wall_deadline_s` | PHP hard deadline | `60` |
 | `limits.max_upload_bytes` | enforced server-side too | `10485760` |
 | `limits.max_rows` | guard against absurd schedules | `20000` |
-| `defaults.kerf_mm` / `trim_mm` / `min_reusable_offcut_mm` | per-account defaults | `5` / `20` / `1000` |
+| `defaults.kerf_mm` / `trim_mm` / `min_reusable_offcut_mm` | configuration defaults; per-plan overrides | `5` / `20` / `1000` |
 | `allowlists.diameters_mm` | validated on import | `[6,8,10,12,14,16,20,24,25,28,32,36,40]` |
 | `allowlists.grades` | validated on import | `["B400BWR","B500BWR","B500B","Grade 60"]` |
 | `storage.*` | absolute paths outside the web root | `/home/USER/rebar/storage/...` |
@@ -277,7 +280,7 @@ refuses to run with its placeholder token.
 | Result JSON size | ≤ 2 MB | 8 MB | stored per optimisation |
 | Upload | ≤ 10 MB | 20 MB | enforced twice (client + server) |
 | Python peak RSS | ≤ 200 MB | 512 MB | probe |
-| Concurrent solves per account | 1 | 1 | lock table |
+| Concurrent solves per workspace/schedule | 1 | 1 | lock file |
 | Failed solves per 100 valid jobs | 0 | 1 | audit query |
 | Availability | hosting uptime | — | no independent SLA |
 
@@ -293,7 +296,9 @@ Threats and the specific control for each:
 | Path traversal via filename | server-generated storage names; original name kept only as a display column |
 | Shell injection via `proc_open` | argv array form only; no shell string anywhere; paths never derived from user input except the validated job id |
 | Resource exhaustion by a huge schedule | `max_rows`, per-group piece count guard, time budget, lock |
-| Enumeration of other users' jobs | ids are UUIDv4; every endpoint checks ownership |
+| Enumeration of other workspaces' jobs | server-resolved private owner; every endpoint checks ownership; guest IDs/capabilities are never accepted as an owner from the client |
+| Guest capability theft or malformed token | random 256-bit mobile capability, HTTPS-only transport, keyed server derivation, malformed-token rejection; no browser-session fallback for Bearer requests |
+| Cross-site browser writes | same-origin checks and Laravel session/XSRF CSRF protection |
 | Information disclosure via errors | error taxonomy only; correlation id; no paths |
 | PII in logs | no sheet contents in logs; only ids, counts and timings |
 | Probe left on the server | token-guarded, documented deletion step, not deployed in release |
@@ -374,6 +379,7 @@ violate one requires an ADR and a test proving the invariant still holds.
 | **I10** | Stored optimisations are immutable; a parameter or mapping change creates a new optimisation | DB write rules |
 | **I11** | No optimisation work happens on the client; the browser only displays API values | code review rule |
 | **I12** | No resident service, daemon, Cron job or listening port is introduced for the MVP | ADR-0002 |
+| **I13** | Anonymous access never makes another visitor's workspace public; every upload, plan and export is checked against the server-resolved private owner | guest/session isolation feature tests + owner-scoped `SchedulesApi` |
 
 ---
 
@@ -387,9 +393,10 @@ Tracked as tasks, but listed here so they are not lost:
 2. **Weight display** — show `kg` alongside `mm` (using `d²/162`)? *Needs user input.*
 3. **Multi-sheet selection** — allow optimising several sheets as one job
    (typical: one workbook per structure level)? Assumed yes; confirm.
-4. **Offcut policy** — is the "reusable offcut" threshold per account, per
-   diameter, or per saw? Assumed per account in MVP.
+4. **Offcut policy** — answered as per plan and operator-set in ADR-0015; defaults
+   remain configuration values, not an account requirement.
 5. **Volume ceiling** — what is the largest realistic BBS in pieces? Determines
    whether `max_rows=20000` is generous or restrictive.
-6. **Multi-tenancy** — single account for one company, or several companies on
-   one installation? Assumed single-tenant in MVP; affects auth and quotas.
+6. **Multi-tenancy** — current workspaces are private per browser session or
+   installed app under ADR-0040. Shared company accounts, roles and quotas would
+   require a separate ADR and must not add an account gate to guest use.
