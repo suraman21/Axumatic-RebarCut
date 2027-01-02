@@ -1,8 +1,9 @@
 # Axumatic RebarCut
 
 Free, web-based reinforcement bar cutting optimisation for contractors and
-fabricators. Upload a Bar Bending Schedule (Excel or CSV), get a practical
-cutting plan that minimises waste, and export it as Excel or PDF.
+fabricators. Upload a Bar Bending Schedule (`.xlsx`, `.xlsm`, `.csv` or `.txt`),
+get a practical cutting plan that minimises waste, and export it as a designed
+Excel `.xlsx` workbook or PDF. CSV is an import format, not an export format.
 
 **Status: pre-development.** The architecture is confirmed and the optimisation
 engine is implemented, tested and benchmarked. Application development starts
@@ -77,8 +78,10 @@ php tools\pipeline.php --file mysite-schedule.xlsx --stock 6000 --json
 
 It reads the workbook with the same reader and optimiser the web endpoints use,
 verifies the plan bar by bar, and exits non-zero with an `E`-code if anything is
-wrong. Excel Bar Bending Schedules (`.xlsx`/`.xlsm`/`.csv`) are read as they come
+wrong. Bar Bending Schedules (`.xlsx`/`.xlsm`/`.csv`/`.txt`) are read as they come
 from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/m.
+The supported export deliverables are exactly one OOXML Excel workbook (`.xlsx`)
+and one PDF; legacy `.xls`, `.tsv`, and CSV exports are not offered.
 
 Then open `http://127.0.0.1:8080/` for the product page and
 `http://127.0.0.1:8080/app` for the workspace. `http://127.0.0.1:8080/api/health`

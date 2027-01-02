@@ -4,6 +4,7 @@ import { App } from './App';
 import './styles/app.css';
 import './styles/landing.css';
 import './styles/workspace.css';
+import './styles/device.css';
 
 const host = document.getElementById('root');
 if (!host) {

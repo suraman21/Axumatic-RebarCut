@@ -2,7 +2,7 @@
 
 /**
  * A plan in the shape `SchedulesApi::plan()` returns, built from the committed
- * fixtures — the same input the workbook, the CSV and the PDF render.
+ * fixtures — the same input the workbook and the PDF render.
  *
  * Shared by `tools/export.php` (xlsx) and `tools/export_pdf.php` (PDF) so the two
  * files cannot drift apart: both must lay out the same plan.

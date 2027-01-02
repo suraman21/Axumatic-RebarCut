@@ -1,6 +1,6 @@
 # ADR-0015: The printed plan — one sheet, millimetres first, kilograms alongside
 
-**Status:** accepted
+**Status:** accepted — CSV export references superseded by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-28
 **Affects:** `app/Pdf/CuttingPlanPdf.php`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `app/Job/PlanReport.php`, `public/index.php`, `resources/components/PlanView.tsx`
 

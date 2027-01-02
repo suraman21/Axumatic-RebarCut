@@ -8,9 +8,9 @@
  *
  * This is the smallest honest end-to-end check on a machine that has PHP,
  * Python and the venv: it uses the same classes the web endpoints will use,
- * including the real PythonRunner (proc_open), so it proves the boundary the
- * sandbox cannot. The agent runs it against recorded fixtures only; run it on
- * Windows after scripts\setup.ps1.
+ * including the real PythonRunner (proc_open). The sandbox can exercise that
+ * boundary through its host-spawn test bridge; a native Windows run after
+ * scripts\setup.ps1 remains the deployment check.
  *
  * Exit codes: 0 plan produced, 1 refused with a user-facing error, 2 bad usage.
  */
@@ -50,9 +50,9 @@ function err(string $text): void
 function usage(): void
 {
     err(<<<TXT
-        Usage: php tools/pipeline.php --file <schedule.xlsx|csv> [options]
+        Usage: php tools/pipeline.php --file <schedule.xlsx|xlsm|csv|txt> [options]
 
-          --file <path>        Bar Bending Schedule to read (required)
+          --file <path>        BBS to read: .xlsx, .xlsm, .csv or .txt (required)
           --sheet <n>          sheet index, 0-based (default 0)
           --stock <mm>         stock bar length (default 12000)
           --kerf <mm>          saw kerf (default 5)

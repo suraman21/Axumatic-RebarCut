@@ -50,6 +50,21 @@ return [
         'max_groups' => Env::getInt('MAX_GROUPS', 20),
         'max_pieces' => Env::getInt('MAX_PIECES', 20000),
     ],
+    'device' => [
+        // Local/test can explicitly keep the existing browser client usable
+        // without a token. Production defaults to required authentication.
+        'required' => Env::getBool(
+            'DEVICE_AUTH_REQUIRED',
+            !in_array(Env::get('APP_ENV', 'production'), ['local', 'testing'], true)
+        ),
+        // Pairing still requires a server-operator-issued, single-use code.
+        // It is never a public self-enrollment endpoint.
+        'pairing_enabled' => Env::getBool('DEVICE_PAIRING_ENABLED', true),
+        'pairing_ttl_seconds' => Env::getInt('DEVICE_PAIRING_TTL_SECONDS', 900),
+        'token_ttl_seconds' => Env::getInt('DEVICE_TOKEN_TTL_SECONDS', 2_592_000),
+        'pairing_rate_limit' => Env::getInt('DEVICE_PAIRING_RATE_LIMIT', 5),
+        'pairing_rate_window_seconds' => Env::getInt('DEVICE_PAIRING_RATE_WINDOW_SECONDS', 900),
+    ],
     'defaults' => [
         'kerf_mm' => Env::getInt('DEFAULT_KERF_MM', 5),
         'trim_mm' => Env::getInt('DEFAULT_TRIM_MM', 20),

@@ -1,6 +1,6 @@
 # ADR-0007: No CAD/DXF input or output in the MVP
 
-**Status:** accepted
+**Status:** accepted — ingestion scope superseded in part by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-28
 **Affects:** scope, import module, exports
 

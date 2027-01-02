@@ -94,8 +94,8 @@ const WORKFLOW = [
     number: '01',
     icon: IconUpload,
     title: 'Bring the schedule',
-    body: 'Upload the Bar Bending Schedule your site already uses. Excel and CSV files stay in your workspace.',
-    note: 'Excel · XLSM · CSV',
+    body: 'Upload the Bar Bending Schedule your site already uses. Excel, CSV and delimited text files stay in your workspace.',
+    note: 'Excel · XLSM · CSV · TXT',
   },
   {
     number: '02',
@@ -117,7 +117,7 @@ const FAQ = [
   {
     question: 'What can I bring into Axumatic?',
     answer:
-      'A Bar Bending Schedule in Excel or CSV form. The workspace helps you inspect the imported rows and confirm the mapping before a cutting plan is generated.',
+      'A Bar Bending Schedule in Excel, CSV or delimited text form. The workspace helps you inspect the imported rows and confirm the mapping before a cutting plan is generated.',
   },
   {
     question: 'Does the plan account for kerf and offcuts?',
@@ -191,7 +191,7 @@ function LandingPlanVisual() {
       <div className="landing-plan__body">
         <div className="landing-plan__file">
           <span className="landing-plan__file-icon" aria-hidden="true">
-            XLS
+            XLSX
           </span>
           <span className="landing-plan__file-name">
             <strong>footing-schedule.xlsx</strong>
@@ -353,7 +353,7 @@ export function Landing() {
               </div>
               <div className="landing-hero__tags">
                 <span>
-                  <IconCheck width={14} height={14} /> Excel & CSV
+                  <IconCheck width={14} height={14} /> Excel, CSV & TXT
                 </span>
                 <span>
                   <IconCheck width={14} height={14} /> Pattern optimisation

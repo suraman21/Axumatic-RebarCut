@@ -14,8 +14,10 @@ namespace App\Spreadsheet;
  * title cells, column widths, and drawn rectangles for the bar layout. No
  * shared-string table, no themes, no charts, no formulas.
  *
- * The result opens in Excel, LibreOffice and Google Sheets; `tests/php` checks
- * the XML, and `tools/export_check.py` opens the real file with openpyxl.
+ * The result is standards-based OOXML. `tests/php` checks the XML/package
+ * relationships, `tools/export_check.py` opens the real file with openpyxl, and
+ * independent readers such as Calamine can read its cells. Visual rendering in
+ * Excel, LibreOffice and Google Sheets still needs an application-level check.
  */
 final class Xlsx
 {

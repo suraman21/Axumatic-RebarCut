@@ -29,8 +29,9 @@ final class Sheet
      * A drawn bar is *not* a row of filled cells: cells snap to the column grid,
      * so a 2 350 mm piece and a 2 560 mm offcut can land on the same number of
      * cells and the picture stops being proportional. A shape has an exact EMU
-     * width, keeps its own outline, and stays the same size in Excel, LibreOffice
-     * and Google Sheets.
+     * width and keeps its own outline in standard OOXML. Independent package
+     * readers verify the shapes; visual rendering in each spreadsheet app is a
+     * separate check.
      *
      * @var list<array{row:int,col:int,x:int,y:int,w:int,h:int,fill:string,name:string}>
      */
@@ -67,8 +68,8 @@ final class Sheet
     public function cell(int $row, int $col, string|int|float|null $value, array $style = []): self
     {
         if ($value === null || $value === '') {
-            // An empty cell still carries its style: the coloured strip in the
-            // cutting plan is built from empty, filled cells.
+            // An empty cell still carries its style so the table grid and
+            // report bands survive; drawn bars are separate OOXML shapes.
             $this->cells[$row][$col] = ['value' => '', 'style' => $this->styles->index($style)];
             return $this;
         }

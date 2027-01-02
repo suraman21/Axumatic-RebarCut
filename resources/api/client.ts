@@ -425,6 +425,8 @@ export type UploadRecord = {
   filename: string;
   bytes: number;
   uploaded_at: string;
+  /** False when the stored source bytes have been removed. */
+  source_available?: boolean;
   sheet?: { index: number; name: string } | null;
   stats?: PreviewSummary | null;
   bars_needed?: number | null;
@@ -464,6 +466,8 @@ export async function uploadSchedule(file: File): Promise<UploadResponse> {
 export type MappingOverride = {
   /** Omit (or null) to let the reader choose the worksheet that holds the schedule. */
   sheet_index?: number | null;
+  /** Rows explicitly kept by an earlier operator decision. */
+  accept_source_rows?: number[];
   mapping?: Record<string, number>;
   default_grade?: string;
   /** Only send this when a human answered the unit question. */
@@ -543,6 +547,10 @@ export type PlanSummaryView = {
   upload_id: string;
   filename: string;
   created_at: string;
+  /** Empty for plans created before in-place editing was introduced. */
+  updated_at?: string;
+  /** False when the original schedule is unavailable; the plan stays readable. */
+  source_available?: boolean;
   stock_len_mm: number;
   bars_needed: number;
   pieces: number;
@@ -598,6 +606,8 @@ export type PlanSummaryView = {
 
 export type PlanDetail = PlanSummaryView & {
   params: Record<string, unknown>;
+  /** Import decisions persisted with the plan so editing does not discard them. */
+  import_options?: MappingOverride;
   preview: PreviewSummary;
   groups: PlanGroup[];
   totals: PlanTotals;
@@ -606,14 +616,14 @@ export type PlanDetail = PlanSummaryView & {
 
 export type RunRequest = {
   upload_id: string;
-  /** Omit for automatic, workbook-wide import; set only for a chosen sheet. */
+  /** Omit for automatic, file-wide import; set only for a chosen sheet. */
   sheet_index?: number | null;
   mapping?: Record<string, number>;
   default_grade?: string;
-  length_unit?: 'mm' | 'cm' | 'm';
-  dedupe?: 'drop' | 'keep';
+  length_unit?: 'mm' | 'cm' | 'm' | null;
+  dedupe?: 'drop' | 'keep' | null;
   /** The operator's answer to "may the rest be planned without the unread block?" */
-  incomplete?: 'include_rest';
+  incomplete?: 'include_rest' | null;
   stock_len_mm: number;
   kerf_mm: number;
   trim_mm: number;
@@ -638,4 +648,16 @@ export async function listPlans(uploadId?: string): Promise<{ plans: PlanSummary
 
 export async function fetchPlan(id: string): Promise<{ plan: PlanDetail }> {
   return apiFetch<{ plan: PlanDetail }>(`/api/optimisations/${id}`);
+}
+
+/** Replace one stored project, rather than adding another plan to its history. */
+export async function updateOptimisation(
+  id: string,
+  body: RunRequest,
+): Promise<{ plan: PlanDetail; saved?: boolean; reused?: boolean }> {
+  return apiFetch<{ plan: PlanDetail; saved?: boolean; reused?: boolean }>(`/api/optimisations/${id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }

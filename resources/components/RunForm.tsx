@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   runOptimisation,
+  updateOptimisation,
+  type MappingOverride,
   type PlanDetail,
   type Preview,
   type PreviewRow,
@@ -39,6 +41,7 @@ export function optimisationRequest(
   params: Params,
   stockLengthMm: number = params.stock,
   savePlan = true,
+  importOptions?: MappingOverride,
 ): RunRequest {
   const request: RunRequest = {
     upload_id: upload.id,
@@ -46,7 +49,7 @@ export function optimisationRequest(
     // leading sheet here would silently narrow the plan to that one sheet;
     // manual mapping, on the other hand, is explicitly scoped.
     sheet_index: preview.sheet.auto_selected ? undefined : preview.sheet.index,
-    // Only a human answer is a workbook-wide override. An inferred unit belongs
+    // Only a human answer is a file-wide override. An inferred unit belongs
     // to one table and must be inferred again for the other tables.
     length_unit: preview.answers?.length_unit ?? undefined,
     mapping: preview.answers?.mapping,
@@ -57,6 +60,28 @@ export function optimisationRequest(
     trim_mm: params.trim,
     min_reusable_offcut_mm: params.offcut,
   };
+
+  if (importOptions) {
+    // An edit must compare and save the same import question. In particular,
+    // a saved grade or accepted-row set is not present in Preview.answers and
+    // would otherwise disappear from a temporary comparison.
+    request.sheet_index = importOptions.sheet_index !== undefined
+      ? importOptions.sheet_index
+      : request.sheet_index;
+    request.mapping = importOptions.mapping ?? request.mapping;
+    request.default_grade = importOptions.default_grade;
+    request.length_unit = importOptions.length_unit !== undefined
+      ? importOptions.length_unit
+      : request.length_unit;
+    request.dedupe = importOptions.dedupe !== undefined
+      ? importOptions.dedupe
+      : request.dedupe;
+    request.incomplete = importOptions.incomplete !== undefined
+      ? importOptions.incomplete
+      : request.incomplete;
+    request.accept_source_rows = importOptions.accept_source_rows;
+  }
+
   if (!savePlan) request.save_plan = false;
   return request;
 }
@@ -195,6 +220,7 @@ export function StockComparisonTable({
   selectedStock,
   onUse,
   onAddLength,
+  editing = false,
 }: {
   results: ComparisonItem[];
   lengths: number[];
@@ -204,6 +230,7 @@ export function StockComparisonTable({
   selectedStock: number | null;
   onUse: (stock: number) => void;
   onAddLength: (stock: number) => void;
+  editing?: boolean;
 }) {
   const metrics: Array<{ label: string; value: (item: ComparisonItem) => string }> = [
     {
@@ -262,8 +289,12 @@ export function StockComparisonTable({
                       onClick={() => onUse(item.stock)}
                     >
                       {saving && selectedStock === item.stock
-                        ? 'Saving plan…'
-                        : `Use ${stockLengthLabel(item.stock)} · ${qty(item.plan.bars_needed)} bars`}
+                        ? editing
+                          ? 'Updating project…'
+                          : 'Saving plan…'
+                        : editing
+                          ? `Update to ${stockLengthLabel(item.stock)} · ${qty(item.plan.bars_needed)} bars`
+                          : `Use ${stockLengthLabel(item.stock)} · ${qty(item.plan.bars_needed)} bars`}
                     </button>
                   ) : null}
                   {item.status === 'running' || item.status === 'pending' ? (
@@ -312,6 +343,8 @@ export function RunForm({
   onParamsChange,
   onCancel,
   onBusyChange,
+  planId,
+  importOptions,
 }: {
   upload: UploadRecord;
   preview: Preview;
@@ -321,6 +354,10 @@ export function RunForm({
   onParamsChange: (params: Params) => void;
   onCancel?: () => void;
   onBusyChange?: (busy: boolean) => void;
+  /** When present, the chosen result updates this project instead of creating one. */
+  planId?: string;
+  /** Saved import answers shared by comparisons and the final update. */
+  importOptions?: MappingOverride;
 }) {
   const [customLength, setCustomLength] = useState('');
   const [busy, setBusy] = useState(false);
@@ -408,8 +445,12 @@ export function RunForm({
     setFormError(null);
     try {
       // A direct run and the final choice both persist one single-length plan.
-      // Comparison runs above remain temporary and never save a plan.
-      const response = await runOptimisation(optimisationRequest(upload, preview, params, stock, true));
+      // Comparison runs above remain temporary and never save a plan. Editing
+      // replaces the identified project; creating a new project keeps the old API.
+      const request = optimisationRequest(upload, preview, params, stock, true, importOptions);
+      const response = planId
+        ? await updateOptimisation(planId, request)
+        : await runOptimisation(request);
       if (token !== operation.current) return;
       updateParams({ ...params, stock });
       onPlan(response.plan);
@@ -460,7 +501,7 @@ export function RunForm({
       }
       patchResult(stock, { status: 'running' });
       try {
-        const response = await runOptimisation(optimisationRequest(upload, preview, params, stock, false));
+        const response = await runOptimisation(optimisationRequest(upload, preview, params, stock, false, importOptions));
         if (token !== operation.current) return;
         patchResult(stock, { status: 'ready', plan: response.plan, error: undefined });
       } catch (failure) {
@@ -475,7 +516,9 @@ export function RunForm({
   const tooShort = guidance.longest !== null && lengths.some((stock) => stock < guidance.requiredMm);
   const recommendedIsSelected = lengths.includes(guidance.recommendedMm);
   const comparisonLabel = lengths.length === 1
-    ? `Create plan with ${stockLengthLabel(lengths[0]!)}`
+    ? planId
+      ? `Update plan with ${stockLengthLabel(lengths[0]!)}`
+      : `Create plan with ${stockLengthLabel(lengths[0]!)}`
     : lengths.length === 2
       ? `Compare ${stockLengthLabel(lengths[0]!)} & ${stockLengthLabel(lengths[1]!)}`
       : `Compare ${lengths.length} lengths`;
@@ -484,7 +527,9 @@ export function RunForm({
     <div className="run-form">
       <div className="run-form__intro">
         <div>
-          <span className="tag tag--ok">{lengths.length === 1 ? 'Ready to plan' : 'Ready to compare'}</span>
+          <span className={`tag ${planId ? 'tag--plain' : 'tag--ok'}`}>
+            {planId ? 'Editing project' : lengths.length === 1 ? 'Ready to plan' : 'Ready to compare'}
+          </span>
           <strong>{upload.filename}</strong>
           <p className="muted small-note">
             {qty(preview.summary.pieces)} pieces · {preview.summary.by_diameter.map((group) => `Ø${group.diameter_mm}`).join(' · ')}
@@ -610,6 +655,7 @@ export function RunForm({
               selectedStock={selectedStock}
               onUse={(stock) => void saveLength(stock, false)}
               onAddLength={addLength}
+              editing={Boolean(planId)}
             />
             <p className="stock-comparison__hint">
               Each column is a separate single-length plan. Compare the rows, then choose one.
@@ -625,7 +671,17 @@ export function RunForm({
           {results.length === 0 || (busy && !saving) ? (
             <button type="button" className="btn btn--primary" disabled={busy || lengths.length === 0} onClick={() => void start()}>
               <IconScissors width={15} height={15} />
-              {saving ? 'Saving plan…' : busy ? lengths.length === 1 ? 'Optimising…' : 'Comparing…' : lengths.length === 0 ? 'Choose a length' : comparisonLabel}
+              {saving
+                ? planId
+                  ? 'Updating project…'
+                  : 'Saving plan…'
+                : busy
+                  ? lengths.length === 1
+                    ? 'Optimising…'
+                    : 'Comparing…'
+                  : lengths.length === 0
+                    ? 'Choose a length'
+                    : comparisonLabel}
             </button>
           ) : (
             <button

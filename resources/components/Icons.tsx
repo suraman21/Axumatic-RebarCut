@@ -142,3 +142,48 @@ export const IconClock = (p: IconProps) => (
     <path d="M12 7.5V12l3 2" />
   </Base>
 );
+
+export const IconFolder = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h6a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
+  </Base>
+);
+
+export const IconEdit = (p: IconProps) => (
+  <Base {...p}>
+    <path d="m14.5 5.5 4 4M4 20l1-5L15.5 4.5a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2L9 19Z" />
+    <path d="m13 7 4 4" />
+  </Base>
+);
+
+export const IconSearch = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="m15.5 15.5 5 5" />
+  </Base>
+);
+
+export const IconMenu = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Base>
+);
+
+export const IconClose = (p: IconProps) => (
+  <Base {...p}>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </Base>
+);
+
+export const IconArrowLeft = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M19 12H5m5-5-5 5 5 5" />
+  </Base>
+);
+
+export const IconEye = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </Base>
+);

@@ -1,6 +1,6 @@
 # ADR-0017: A plan names what the schedule did not
 
-**Status:** accepted
+**Status:** accepted — CSV export references superseded by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-29
 **Affects:** `app/Job/PlanText.php`, `app/Pdf/CuttingPlanPdf.php`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `app/Job/PlanCsv.php`, `resources/components/PlanView.tsx`
 

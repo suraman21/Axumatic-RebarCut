@@ -8,22 +8,26 @@
 declare(strict_types=1);
 
 use App\Http\ApiResponse;
+use App\Http\DeviceApi;
+use App\Http\DeviceAuth;
+use App\Http\DeviceRateLimiter;
 use App\Http\Health;
 use App\Http\Html;
 use App\Http\Json;
 use App\Http\Request;
 use App\Http\Router;
 use App\Http\SchedulesApi;
+use App\Import\ImportException;
 use App\Import\PythonBbsReader;
 use App\Import\RowValidator;
 use App\Job\JobBuilder;
 use App\Job\OptimisationService;
-use App\Job\PlanCsv;
 use App\Job\ResultValidator;
 use App\Pdf\CuttingPlanPdf;
 use App\Spreadsheet\CuttingPlanWorkbook;
 use App\Process\ProcessException;
 use App\Process\PythonRunner;
+use App\Storage\DeviceTokenStore;
 use App\Storage\FileStore;
 use App\Support\Config;
 use App\Support\Database;
@@ -46,6 +50,30 @@ $config = Config::load(APP_BASE_PATH . '/config/app.php');
 date_default_timezone_set($config->getString('app.timezone', 'UTC'));
 
 $debug = $config->getBool('app.debug');
+
+$deviceStore = new DeviceTokenStore($config->getString('paths.storage', APP_BASE_PATH . '/storage'));
+$deviceAuth = new DeviceAuth($deviceStore, $config->getBool('device.required'));
+$deviceApi = new DeviceApi(
+    $deviceStore,
+    $deviceAuth,
+    $config->getBool('device.pairing_enabled'),
+    $config->getInt('device.pairing_ttl_seconds', 900),
+    $config->getInt('device.token_ttl_seconds', 2_592_000),
+    new DeviceRateLimiter($config->getString('paths.storage', APP_BASE_PATH . '/storage')),
+    $config->getInt('device.pairing_rate_limit', 5),
+    $config->getInt('device.pairing_rate_window_seconds', 900),
+);
+
+// Android uses Authorization; the React client uses an HttpOnly device cookie
+// after browser pairing. Never accept an array-shaped cookie/header value.
+$deviceCredential = static function (): ?string {
+    if (array_key_exists('HTTP_AUTHORIZATION', $_SERVER)) {
+        $authorization = $_SERVER['HTTP_AUTHORIZATION'];
+        return is_string($authorization) ? $authorization : null;
+    }
+    $cookie = $_COOKIE['axm_device'] ?? null;
+    return is_string($cookie) && $cookie !== '' ? 'Bearer ' . $cookie : null;
+};
 
 // Nothing leaks to the browser: exceptions become a catalogued error with a
 // correlation id; details go to the log only.
@@ -103,6 +131,58 @@ $router->get('/api/error-catalog', static function (): array {
     return Json::success($catalog);
 });
 
+// Device pairing is not account enrollment. The only way to obtain a code is
+// the server-operator CLI; the public endpoint can consume that code once.
+// Android receives a bearer token in JSON. A browser pairing request instead
+// receives an HttpOnly cookie and never receives the raw token in JavaScript.
+$router->post('/api/device/pair', static function () use ($deviceApi, $config): array {
+    $browserToken = null;
+    $response = ApiResponse::guard(static function () use ($deviceApi, &$browserToken): array {
+        $body = Request::jsonBody();
+        $clientKey = hash('sha256', implode('|', [
+            (string) ($_SERVER['REMOTE_ADDR'] ?? 'local'),
+            (string) ($body['device_id'] ?? ''),
+        ]));
+        $result = $deviceApi->pair($body, $clientKey);
+        if (($body['browser'] ?? false) === true) {
+            $browserToken = $result['token'];
+            unset($result['token'], $result['token_id']);
+        }
+        return $result;
+    }, 201);
+
+    if ($browserToken !== null) {
+        $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || str_starts_with($config->getString('app.url'), 'https://');
+        $response['headers']['Set-Cookie'] = 'axm_device=' . rawurlencode($browserToken)
+            . '; Path=/api; HttpOnly; SameSite=Strict; Max-Age='
+            . max(1, $config->getInt('device.token_ttl_seconds', 2_592_000))
+            . ($secure ? '; Secure' : '');
+    }
+    return $response;
+});
+
+$router->post('/api/device/revoke', static function () use ($deviceApi, $deviceCredential): array {
+    return ApiResponse::guard(static fn (): array => $deviceApi->revoke($deviceCredential()));
+});
+
+$router->get('/api/device', static function () use ($config, $deviceAuth, $deviceCredential): array {
+    $credential = $deviceCredential();
+    $authenticated = false;
+    try {
+        $authenticated = $deviceAuth->authorize($credential) !== null;
+    } catch (ImportException) {
+        // Status is a boolean probe, not an authentication error response.
+    }
+    return Json::success([
+        'pairing_enabled' => $config->getBool('device.pairing_enabled'),
+        'authentication_required' => $config->getBool('device.required'),
+        'authenticated' => $authenticated,
+        'credential_present' => $credential !== null && $credential !== '',
+        'token_ttl_seconds' => $config->getInt('device.token_ttl_seconds', 2_592_000),
+    ]);
+});
+
 // The API index moved off `/` when the interface landed: `/` is the product
 // page, `/api` lists the machine-readable endpoints, and the workspace lives at
 // `/app` — all four served by the same built bundle below.
@@ -113,10 +193,15 @@ $router->get('/api', static function (): array {
         'endpoints' => [
             '/api/health',
             '/api/error-catalog',
+            '/api/device/pair',
+            '/api/device/revoke',
+            '/api/device',
             '/api/uploads',
             '/api/uploads/{id}/preview',
             '/api/optimisations',
             '/api/optimisations/{id}',
+            '/api/optimisations/{id}/export.xlsx',
+            '/api/optimisations/{id}/export.pdf',
         ],
     ]);
 });
@@ -187,6 +272,12 @@ $router->get('/api/optimisations/{id}', static function (array $params) use ($sc
     return ApiResponse::guard(static fn (): array => $schedulesApi()->plan((string) $params['id']));
 });
 
+$router->put('/api/optimisations/{id}', static function (array $params) use ($schedulesApi): array {
+    return ApiResponse::guard(static function () use ($schedulesApi, $params): array {
+        return $schedulesApi()->update((string) $params['id'], Request::jsonBody());
+    });
+});
+
 $publicDir = APP_BASE_PATH . '/public';
 $router->get('/api/optimisations/{id}/export.xlsx', static function (array $params) use ($schedulesApi): array {
     return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
@@ -218,24 +309,11 @@ $router->get('/api/optimisations/{id}/export.pdf', static function (array $param
     });
 });
 
-$router->get('/api/optimisations/{id}/export.csv', static function (array $params) use ($schedulesApi): array {
-    return ApiResponse::guardDownload(static function () use ($schedulesApi, $params): array {
-        $plan = $schedulesApi()->plan((string) $params['id'])['plan'];
-        return [
-            'status' => 200,
-            'headers' => [
-                'content-type' => 'text/csv; charset=utf-8',
-                'content-disposition' => 'attachment; filename="cutting-plan-' . $plan['id'] . '.csv"',
-                'cache-control' => 'no-store',
-            ],
-            'body' => PlanCsv::render($plan),
-        ];
-    });
-});
-
 $router->get('/', static fn (): array => Html::spa($publicDir));
 $router->get('/app', static fn (): array => Html::spa($publicDir));
 $router->get('/app/{section}', static fn (): array => Html::spa($publicDir));
+$router->get('/app/{section}/{id}', static fn (): array => Html::spa($publicDir));
+$router->get('/app/{section}/{id}/{action}', static fn (): array => Html::spa($publicDir));
 
 $match = $router->resolve($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 
@@ -246,9 +324,28 @@ if ($match === null) {
     $response = Json::error('E9000', 'Method not allowed.', ['method' => $_SERVER['REQUEST_METHOD'] ?? '']);
     $response['status'] = 405;
 } else {
-    /** @var callable $handler */
-    $handler = $match->handler;
-    $response = $handler($match->params);
+    $response = null;
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    try {
+        if (is_string($path) && $deviceAuth->protects($path)) {
+            // In production this is an authorization boundary for uploads,
+            // plans, edits and both export formats. Local/test compatibility
+            // mode still verifies any credential that is supplied.
+            $deviceAuth->authorize($deviceCredential());
+        }
+    } catch (ImportException $error) {
+        $details = $error->detail !== '' ? ['detail' => $error->detail] : [];
+        if ($error->context !== []) {
+            $details['context'] = $error->context;
+        }
+        $response = Json::error($error->errorCode, null, $details);
+    }
+
+    if ($response === null) {
+        /** @var callable $handler */
+        $handler = $match->handler;
+        $response = $handler($match->params);
+    }
 }
 
 http_response_code($response['status']);

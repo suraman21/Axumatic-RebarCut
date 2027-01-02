@@ -1,6 +1,6 @@
 # ADR-0009: The workbook is read by the Python side; PHP still decides what is true
 
-**Status:** accepted — supersedes [ADR-0008](0008-php-parses-once-python-solves-only.md)
+**Status:** accepted — supersedes [ADR-0008](0008-php-parses-once-python-solves-only.md); format list superseded in part by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-28
 **Affects:** `optimizer/bbs.py`, `app/Import/`, `requirements.txt`, `docs/API.md` §2
 

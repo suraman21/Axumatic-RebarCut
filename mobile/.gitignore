@@ -1,0 +1,14 @@
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+*.iml
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/
+# Never commit Android signing material or device credentials.
+android/key.properties
+android/*.jks
+android/*.keystore

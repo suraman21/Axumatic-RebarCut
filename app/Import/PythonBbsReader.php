@@ -34,7 +34,7 @@ final class PythonBbsReader implements BbsReader
 
         $sheets = $payload['sheets'] ?? null;
         if (!is_array($sheets) || $sheets === []) {
-            throw new ImportException('E1003', 'The workbook has no readable sheets.');
+            throw new ImportException('E1003', 'The schedule has no readable sheets.');
         }
 
         $clean = [];
@@ -69,7 +69,7 @@ final class PythonBbsReader implements BbsReader
         }
 
         if ($clean === []) {
-            throw new ImportException('E1003', 'The workbook has no readable sheets.');
+            throw new ImportException('E1003', 'The schedule has no readable sheets.');
         }
 
         return [

@@ -13,9 +13,9 @@ final class ErrorCatalog
 {
     /** @var array<string,array{status:int,message:string}> */
     private const CODES = [
-        'E1001' => ['status' => 422, 'message' => 'Only .xlsx, .xls and .csv files are supported.'],
+        'E1001' => ['status' => 422, 'message' => 'Only .xlsx, .xlsm, .csv and .txt files are supported.'],
         'E1002' => ['status' => 413, 'message' => 'This file is larger than 10 MB. Split the schedule by structure or storey.'],
-        'E1003' => ['status' => 422, 'message' => 'This file could not be opened as a spreadsheet.'],
+        'E1003' => ['status' => 422, 'message' => 'This file could not be read as a schedule.'],
         'E1004' => ['status' => 422, 'message' => 'Remove the password protection and upload again.'],
         'E1010' => ['status' => 422, 'message' => 'That is a cutting plan this app wrote, not a bar bending schedule. Upload the schedule it was made from.'],
         'E2001' => ['status' => 422, 'message' => 'Could not find a header row. Choose the row that contains the column titles.'],
@@ -34,6 +34,11 @@ final class ErrorCatalog
         'E3004' => ['status' => 500, 'message' => 'The optimiser returned an unusable result. This has been logged.'],
         'E3005' => ['status' => 503, 'message' => 'The optimisation engine is not available on this server.'],
         'E4001' => ['status' => 507, 'message' => 'Storage is full. Remove old schedules and try again.'],
+        'E4101' => ['status' => 401, 'message' => 'Connect this device before using the saved-project workspace.'],
+        'E4102' => ['status' => 401, 'message' => 'The device credential is invalid, expired or revoked.'],
+        'E4103' => ['status' => 403, 'message' => 'Device pairing is disabled on this server.'],
+        'E4104' => ['status' => 422, 'message' => 'The pairing code is invalid, expired, already used, or belongs to another device.'],
+        'E4105' => ['status' => 429, 'message' => 'Too many device pairing attempts. Wait a few minutes and try again.'],
         'E5001' => ['status' => 500, 'message' => 'The report could not be generated. Try again or download the Excel version.'],
     ];
 

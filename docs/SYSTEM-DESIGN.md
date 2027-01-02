@@ -7,9 +7,11 @@
 
 ## 1. Scope
 
-**In scope (MVP):** upload Excel/CSV BBS → detect columns → verify/correct mapping →
-optimise per (diameter, grade) group with one chosen stock length → present
-patterns, offcuts and waste breakdown → export Excel and PDF.
+**In scope (MVP):** upload a BBS in `.xlsx`, `.xlsm`, `.csv` or `.txt` → detect
+columns → verify/correct mapping → optimise per (diameter, grade) group with one
+chosen stock length → present patterns, offcuts and waste breakdown → export one
+designed `.xlsx` workbook and PDF. Legacy `.xls` and `.tsv` are not accepted;
+CSV/TXT are input formats only, never export formats.
 
 **Non-goals (MVP):** CAD/DXF import, multi-stock-length mixing, inventory of
 offcuts across jobs, multi-user accounts, barcode/labels, BVBS (V2), any resident
@@ -204,9 +206,9 @@ one code and one user-facing sentence.
 
 | Code | Meaning | HTTP | Retry? | User message (English) |
 |---|---|---|---|---|
-| `E1001` | unsupported extension | 422 | after fix | "Only .xlsx, .xls and .csv files are supported." |
+| `E1001` | unsupported extension | 422 | after fix | "Only .xlsx, .xlsm, .csv and .txt files are supported." |
 | `E1002` | file too large | 413 | after fix | "This file is larger than 10 MB. Split the schedule by structure or storey." |
-| `E1003` | corrupt/unreadable workbook | 422 | after fix | "This file could not be opened as a spreadsheet." |
+| `E1003` | corrupt/unreadable schedule | 422 | after fix | "This file could not be read as a schedule." |
 | `E1004` | password-protected workbook | 422 | after fix | "Remove the password protection and upload again." |
 | `E2001` | no header row found | 422 | after fix | "Could not find a header row. Choose the row that contains the column titles." |
 | `E2002` | no length or quantity column | 422 | after fix | "Map at least one length column and one quantity column." |
@@ -270,7 +272,7 @@ Threats and the specific control for each:
 
 | Threat | Control |
 |---|---|
-| Malicious workbook (zip bomb, XXE, formula injection) | size cap, sheet count cap, row cap, read-only parsing, external entities disabled, values written to CSV/Excel escaped with a leading `'` where a cell starts with `= + - @` |
+| Malicious workbook (zip bomb, XXE, formula injection) | size cap, sheet count cap, row cap, read-only parsing with `data_only=True`, external entities disabled, and workbook strings written as inline text rather than formulas; CSV is never an export |
 | Path traversal via filename | server-generated storage names; original name kept only as a display column |
 | Shell injection via `proc_open` | argv array form only; no shell string anywhere; paths never derived from user input except the validated job id |
 | Resource exhaustion by a huge schedule | `max_rows`, per-group piece count guard, time budget, lock |

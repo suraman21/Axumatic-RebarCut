@@ -1,6 +1,6 @@
 # ADR-0022: A plan says what it covers
 
-**Status:** accepted
+**Status:** accepted — CSV export references superseded by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-29
 **Affects:** `optimizer/bbs.py`, `app/Import/{PythonBbsReader,BbsReader,ImportAttention,ImportPreview}.php`, `app/Http/SchedulesApi.php`, `app/Job/{OptimisationService,PlanText,PlanCsv}.php`, `app/Pdf/CuttingPlanPdf.php`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/api/client.ts`, `resources/components/{SchedulePreview,PlanView,RunForm}.tsx`
 

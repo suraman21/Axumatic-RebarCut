@@ -20,7 +20,7 @@ use RuntimeException;
  * Layout under the storage root:
  *
  *   schedules/{id}/meta.json      upload record
- *   schedules/{id}/source.xlsx    the bytes as uploaded, never modified
+ *   schedules/{id}/source.{ext}   the bytes as uploaded, never modified
  *   plans/{id}.json               one optimisation run (params + verified summary)
  *
  * Guarantees: ids are validated before they touch a path (no traversal), every
@@ -31,7 +31,7 @@ final class FileStore
 {
     public const UPLOADS = 'schedules';
     public const PLANS = 'plans';
-    public const ALLOWED_EXTENSIONS = ['xlsx', 'xlsm', 'csv'];
+    public const ALLOWED_EXTENSIONS = ['xlsx', 'xlsm', 'csv', 'txt'];
 
     public function __construct(private readonly string $root)
     {
@@ -132,7 +132,7 @@ final class FileStore
         return $record;
     }
 
-    /** Absolute path of the stored workbook, or null when it is gone. */
+    /** Absolute path of the stored schedule, or null when it is gone. */
     public function sourcePath(array $upload): ?string
     {
         $id = (string) ($upload['id'] ?? '');
@@ -188,6 +188,33 @@ final class FileStore
         if ($record === null || ($record['kind'] ?? '') !== 'plan') {
             return null;
         }
+        return $record;
+    }
+
+    /**
+     * Replace an existing project's answer without giving it a new identity.
+     * Creation fields belong to the first version; the update timestamp says
+     * when the current cutting list was last changed.
+     *
+     * @param array<string,mixed> $plan
+     * @return array<string,mixed> the stored record
+     */
+    public function updatePlan(string $id, array $plan): array
+    {
+        $existing = $this->findPlan($id);
+        if ($existing === null) {
+            throw new RuntimeException('cannot update an unknown plan');
+        }
+
+        $record = array_merge($existing, $plan, [
+            'id' => $id,
+            'kind' => 'plan',
+            'created_at' => $existing['created_at'] ?? gmdate('Y-m-d\TH:i:s\Z'),
+            'created_ms' => $existing['created_ms'] ?? microtime(true),
+            'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            'updated_ms' => microtime(true),
+        ]);
+        $this->writeJson($this->plansRoot() . DIRECTORY_SEPARATOR . $id . '.json', $record);
         return $record;
     }
 
@@ -293,8 +320,8 @@ final class FileStore
     private static function newestFirst(array $records): array
     {
         usort($records, static function (array $a, array $b): int {
-            $left = (float) ($a['created_ms'] ?? $a['uploaded_ms'] ?? 0.0);
-            $right = (float) ($b['created_ms'] ?? $b['uploaded_ms'] ?? 0.0);
+            $left = (float) ($a['updated_ms'] ?? $a['created_ms'] ?? $a['uploaded_ms'] ?? 0.0);
+            $right = (float) ($b['updated_ms'] ?? $b['created_ms'] ?? $b['uploaded_ms'] ?? 0.0);
             if ($left !== $right) {
                 return $right <=> $left;
             }

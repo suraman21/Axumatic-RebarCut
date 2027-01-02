@@ -1,6 +1,6 @@
 # ADR-0025: The sheet's own total is a checksum
 
-**Status:** accepted
+**Status:** accepted — CSV export references superseded by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-28
 **Affects:** `optimizer/bbs.py`, `app/Import/{ImportPreview,RowValidator,ImportAttention}.php`, `app/Http/SchedulesApi.php`, `app/Job/PlanText.php`, `tests/test_bbs.py`, `tests/php/*`, `tests/fixtures/bbs/messy-parsed.json`
 
