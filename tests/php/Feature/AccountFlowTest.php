@@ -7,7 +7,7 @@ namespace Tests\Feature;
 use App\Auth\Otp\OtpService;
 use App\Models\User;
 use App\Notifications\OtpNotification;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -19,7 +19,7 @@ final class AccountFlowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMiddleware(PreventRequestForgery::class);
+        $this->withoutMiddleware(ValidateCsrfToken::class);
         Notification::fake();
     }
 

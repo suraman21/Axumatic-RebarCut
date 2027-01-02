@@ -23,7 +23,7 @@ is not required by the current clients.
 
 | Component | Required target |
 |---|---|
-| PHP | **8.3+** for Laravel 13; the legacy application may remain on its existing runtime during rollback |
+| PHP | **8.2+** for Laravel 12; the legacy application may remain on its existing runtime during an explicit front-controller rollback |
 | PHP extensions | `ctype`, `curl`, `dom`, `fileinfo`, `filter`, `gd`, `hash`, `mbstring`, `openssl`, `pdo`, `pdo_mysql`, `session`, `tokenizer`, `xml`, `zip` |
 | Composer | 2.7+ in an available PHP environment for dependency resolution and `composer.lock` |
 | Python | 3.11–3.13, with OR-Tools 9.15 installed from a compatible prebuilt wheel |
@@ -55,7 +55,7 @@ python3 tools/check_frontend.py
 ```
 
 If PHP-WASM is used for the PHP suite, label the result as PHP-WASM; do not
-present it as a native PHP 8.3+ or Laravel runtime pass. The current evidence
+present it as a native PHP 8.2+ or Laravel runtime pass. The current evidence
 and exact counts are in [`STATUS.md`](STATUS.md).
 
 ---
@@ -66,12 +66,13 @@ Start with the agreed 2 vCPU / 2 GB RAM profile. The commands are deliberately
 provider-neutral; adapt paths to the actual VPS rather than assuming a provider.
 Scale toward 4 vCPU / 8 GB RAM only after measurements show the need.
 
-The user will provision the test environment and may select PHP 8.3, 8.4, or
-8.5. The requirements probe accepts PHP versions at or above the configured
-floor and records the actual runtime; it does not turn a later minor version
-into a package-lock update. Stable package versions remain pinned by the real
-Composer-generated `composer.lock`. A target probe pass is still required before
-claiming that a particular runtime works.
+The rollback target is PHP 8.2 with Laravel 12. The requirements probe accepts
+PHP versions at or above the configured floor and records the actual runtime;
+it does not turn a later minor version into a package-lock update. Stable
+package versions remain pinned by the real Composer-generated `composer.lock`.
+A target probe pass is still required before claiming that a particular runtime
+works. Earlier PHP 8.3/Laravel 13 target results are historical and do not
+validate this rollback.
 
 ```bash
 php -v
@@ -82,10 +83,12 @@ python3 --version
 ```
 
 `tools/target_check.php` is CLI-only and read-only. The former
-`tools/laravel13_check.php` command remains a compatibility alias. The probe must
-exit `0` with a JSON `PASS` verdict on the target being assessed. A 403, WASM SAPI
-response, or missing extension is not a pass. Run the hosting probe through the same web SAPI
-that will serve the site as well as through any available shell:
+`tools/laravel13_check.php` command remains a deprecated compatibility alias for
+existing automation; new target checks use `tools/target_check.php`. The probe
+must exit `0` with a JSON `PASS` verdict on the target being assessed. A 403,
+WASM SAPI response, or missing extension is not a pass. Run the hosting probe
+through the same web SAPI that will serve the site as well as through any
+available shell:
 
 ```bash
 php tools/hosting_check.php --bench --long --python=/absolute/path/to/python
@@ -127,18 +130,17 @@ for opening the app.
 ## 5. Install and lock Laravel dependencies
 
 ADR-0039 intentionally commits `composer.lock` and `vendor/` so a clone or pull
-contains the exact PHP dependency tree. `.github/workflows/composer-dependencies.yml`
-uses PHP 8.3 as its dependency-generation runtime and Composer to generate them.
-That CI runtime choice does not restrict the application to PHP 8.3; the target
-may use PHP 8.3+ after its own probe passes. Normal runs use `composer install`;
-only a manually dispatched `update` input resolves newer versions. Do not
-hand-edit the lockfile or vendor tree.
+contains the exact PHP dependency tree. ADR-0041 scoped the current rollback to
+PHP 8.2 and Laravel 12. `.github/workflows/composer-dependencies.yml` uses PHP
+8.2 as its dependency-generation runtime and Composer to generate them. Normal
+runs use `composer install`; only a manually dispatched `update` input resolves
+newer versions. Do not hand-edit the lockfile or vendor tree.
 
-The Actions job completed successfully and committed the real lockfile and
-vendor tree (run `53175652389`; the corrected setup was revalidated by run
-`53175771291`). A clone or pull therefore needs no separate Composer installation
-for PHP dependencies. To verify or reinstall them in an actual PHP 8.3+
-environment with Composer, run:
+Actions run `53284370216` generated the PHP 8.2/Laravel 12 lockfile and vendor
+tree, and run `53284455592` passed the final locked installation, PHP tests,
+and strict Composer validation. A clone or pull therefore needs no separate
+Composer installation for PHP dependencies. To verify or reinstall them in an
+actual PHP 8.2+ environment with Composer, run:
 
 ```bash
 composer install --no-interaction --no-progress
@@ -216,15 +218,16 @@ current provider explicitly ignores package default account/client routes.
 
 | Area | Current evidence | What remains unverified |
 |---|---|---|
-| Dependency-free PHP logic | PHP-WASM 8.5.14: **327 tests / 2,489 assertions / 0 failures**; native CLI targeted compatibility tests: **13 / 47 / 0 failures** | Full native PHP with the complete extension set; Laravel integration |
-| Guest/Laravel feature tests | PHP-WASM 8.5.14: **55 tests / 312 assertions / 0 failures** | Native MariaDB, real browser and hosted flows |
-| PHP syntax | PHP `token_get_all(..., TOKEN_PARSE)`: **143 files / 0 failures** in PHP-WASM 8.5.14 | Native `php -l` on every target SAPI |
-| Frontend | Typecheck, **12/12** frontend tests, and production build passed in the sandbox | Browser rendering and hosted API flows |
+| Dependency-free PHP logic | PHP-WASM 8.2.37: **327 tests / 2,491 assertions / 0 failures** | Full native PHP with the complete extension set; Laravel integration |
+| Guest/Laravel feature tests | PHP-WASM 8.2.37 with Laravel 12: **58 tests / 333 assertions / 0 failures** | Native MariaDB, real browser and hosted flows |
+| PHP syntax | **183 files / 0 failures** in PHP-WASM 8.2.37 | Full native `php -l` on every target SAPI |
+| Frontend | Typecheck, **13/13** frontend tests, and production build passed after the rollback | Browser rendering and hosted API flows |
 | Flutter guest client | Source and guest-token tests are present; not executed here | Flutter analyze/test, Android build and real-device flow |
 | Python | **118 tests passed** with the pinned wheels in a temporary CPython environment; OR-Tools 9.15.6755 and all three solvers reported available | Full target Python/OR-Tools and real hosted child-process execution |
-| Native runtime probe | User reports PHP 8.3.16 with storage/version checks passed; the initial `pdo` miss appears to be casing-related | Rerun the corrected case-insensitive probe on the target; a complete extension and web-SAPI check remains |
-| Composer / lockfile | **Recorded Actions runs through `53228004843` passed**; real lockfile and 89 MB vendor tree committed; complete run list is in `STATUS.md` | Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; `composer validate --strict` and the PHP application test step passed in Actions |
-| MariaDB / Laravel boot | User reports `0005` applied with 5 applied/0 pending, successful PDO/Laravel connection, artisan/about/route:list success, and HTTP-kernel `/up` and `/api/health` 200 | Corrected probe rerun, binary-UUID integration checks, and selected VPS/web-SAPI validation remain |
+| Native runtime probe | PHP-WASM 8.2.37: both canonical and legacy probe entry points returned Laravel 12 `PASS`; Actions run `53284455592` passed locked PHP 8.2 installation, tests, and strict validation. Earlier PHP 8.3.16 user results are historical | Run `php tools/target_check.php` on the selected native target and complete the extension and web-SAPI checks |
+| Composer / lockfile | **Actions runs `53284370216` and `53284455592` passed** on PHP 8.2; real `composer.lock` and `vendor/` are committed | Laravel `12.78.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6`; selected-target deployment and native Laravel boot remain unverified |
+| Laravel boot / routes | PHP-WASM 8.2.37 reported Laravel `12.78.0`; `artisan route:list --except-vendor` found **46 routes**; both front-controller smoke modes passed with degraded health | Native target boot, `/up`, `/api/health`, and selected VPS/web-SAPI validation remain; `artisan about` could not run because WASM lacks `proc_open` |
+| MariaDB | **Historical user-reported result only:** the earlier PHP 8.3/Laravel 13 checkpoint reported `0005` applied with 5 applied/0 pending and successful PDO/Laravel connection | Current PHP 8.2/Laravel 12 migration, binary-UUID integration, MariaDB backup/restore, and selected-target database validation remain |
 | Small VPS | 2 vCPU / 2 GB RAM starting profile selected; provider and access are not confirmed | Actual target access, web SAPI, Python spawn, limits, email, backup and rollback |
 
 Rules: never turn an unexecuted row into a green claim. When a target result is

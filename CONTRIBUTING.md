@@ -17,12 +17,13 @@ python3 -m venv .venv
 
 ### PHP application (Phase 1)
 
-The Laravel 13 target requires PHP 8.3+ CLI with the extensions listed in
+The Laravel 12 target requires PHP 8.2+ CLI with the extensions listed in
 `composer.json`. ADR-0039 commits the real `composer.lock` and `vendor/` tree,
 so a clone or pull contains PHP dependencies without a separate Composer
 install. Composer 2.7+ is only needed to verify or deliberately update them.
-The legacy application may remain on its existing runtime during rollback. No
-local PC or container is a prerequisite; use an available environment or the
+ADR-0041 records the scoped PHP 8.2/Laravel 12 rollback; the legacy application
+may remain on its existing runtime during an explicit front-controller rollback.
+No local PC or container is a prerequisite; use an available environment or the
 selected small-VPS target.
 
 ```bash

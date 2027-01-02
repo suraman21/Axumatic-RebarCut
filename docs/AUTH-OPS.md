@@ -1,8 +1,8 @@
 # Workspace identity, legacy recovery and operations
 
 **Status:** repository implementation and sandbox checks only · **Date:** 2026-12-28
-**Architecture:** [ADR-0040](ADR/0040-anonymous-private-workspaces.md); historical account architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md)
-**Target:** small VPS; no provider, hosted migration, email delivery, browser flow, or Android device result is claimed here.
+**Architecture:** [ADR-0040](ADR/0040-anonymous-private-workspaces.md); runtime rollback: [ADR-0041](ADR/0041-php-8-2-laravel-12-rollback.md); historical account architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md)
+**Target:** small VPS with PHP 8.2+ and Laravel 12; no provider, hosted migration, email delivery, browser flow, or Android device result is claimed here.
 
 This runbook covers the current anonymous workspace layer and the explicitly retained legacy account/Passport recovery procedures. `public/index.php` dispatches React and the existing `/api` routes to Laravel. React and Flutter open the workspace without an account; the previous implementation remains at `legacy/index.php` for an explicit rollback. No hosted cutover is claimed.
 
@@ -150,11 +150,11 @@ The general upgrade/rollback procedure remains in [LARAVEL-UPGRADE.md](LARAVEL-U
 
 ## 7. Licensing and cost review
 
-`composer.lock` metadata review on 2026-12-28 found:
+Current `composer.lock` metadata review after ADR-0041 found:
 
 | Package | Locked version | Metadata license |
 |---|---:|---|
-| laravel/framework | 13.50.0 | MIT |
+| laravel/framework | 12.78.0 | MIT |
 | laravel/fortify | 1.45.0 | MIT |
 | laravel/passport | 13.15.0 | MIT |
 | laravel/socialite | 5.33.0 | MIT |
@@ -170,7 +170,7 @@ The design adds no resident service or Cron cost. The starting target remains 2 
 
 ## 8. Evidence still required
 
-- Native PHP 8.3+ target boot, migrations including `0006`, MariaDB backup/restore, and web-SAPI Python execution.
+- Native PHP 8.2+ target boot with Laravel 12, migrations including `0006`, MariaDB backup/restore, and web-SAPI Python execution.
 - Legacy-only SMTP delivery and Google OAuth callback tests if that compatibility path is retained; no live credentials were used here.
 - Hosted React cutover and real-browser anonymous session/CSRF flow; the repository cutover and static React build passed sandbox checks.
 - Flutter analyze/test and a real Android guest upload → preview → optimisation → history flow. The current client has no registration, Google/email login, refresh, or logout flow to test.

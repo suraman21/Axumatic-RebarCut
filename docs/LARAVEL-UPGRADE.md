@@ -1,6 +1,8 @@
-# Laravel 13 upgrade and hosted-target runbook
+# Laravel upgrade and hosted-target runbook
 
-This is the operational runbook for the Laravel foundation and target upgrade.
+The current rollback target is PHP 8.2 with Laravel 12, recorded in
+[ADR-0041](ADR/0041-php-8-2-laravel-12-rollback.md). This is the operational
+runbook for the Laravel foundation, future target upgrades, and rollback.
 Current React and Flutter clients use the anonymous private workspaces in
 [ADR-0040](ADR/0040-anonymous-private-workspaces.md). Legacy Fortify/Passport
 routes and their recovery procedures are described in
@@ -16,8 +18,8 @@ target.
 
 | Target | What must be true | Particular risks to test |
 |---|---|---|
-| Small VPS — current target | Start at 2 vCPU / 2 GB RAM; PHP 8.3+, the committed locked vendor tree, MariaDB access, writable application storage, Python 3.11–3.13 with OR-Tools, and a web SAPI that can start the on-demand child process | Web-server/FPM configuration, Python path and environment, firewall/HTTPS, storage ownership, backup location, memory/CPU limits, and a supported deploy/rollback path |
-| Shared hosting — optional later | PHP 8.3+ selectable for the site, the committed vendor tree, MariaDB access, writable storage, Python, and a web SAPI that can start the child process | `disable_functions`, CLI versus FPM configuration, `open_basedir`, upload/request limits, file permissions, disk quota, and process timeouts |
+| Small VPS — current target | Start at 2 vCPU / 2 GB RAM; PHP 8.2+ with Laravel 12, the committed locked vendor tree, MariaDB access, writable application storage, Python 3.11–3.13 with OR-Tools, and a web SAPI that can start the on-demand child process | Web-server/FPM configuration, Python path and environment, firewall/HTTPS, storage ownership, backup location, memory/CPU limits, and a supported deploy/rollback path |
+| Shared hosting — optional later | PHP 8.2+ selectable for the site with the locked dependencies, the committed vendor tree, MariaDB access, writable storage, Python, and a web SAPI that can start the child process | `disable_functions`, CLI versus FPM configuration, `open_basedir`, upload/request limits, file permissions, disk quota, and process timeouts |
 
 A successful CLI check on the VPS does not prove that the web-facing PHP process
 can run Python. A successful shared-hosting CLI check, if that later target is
@@ -43,21 +45,22 @@ path the application actually uses.
    Keep the previous `composer.json`, `composer.lock`, and `vendor/` release so
    the upgrade remains revertible.
 
-## 3. Pass the actual staging/cPanel host gate
+## 3. Pass the actual staging/target host gate
 
-Run this gate on the staging/cPanel target using PHP 8.3 or newer. Actions and
-PHP-WASM results are useful repository checks, but they are not a substitute for
-this target evidence.
+Run this gate on the selected staging/VPS target using PHP 8.2 or newer with the
+locked Laravel 12 dependencies. Actions and PHP-WASM results are useful
+repository checks, but they are not a substitute for this target evidence.
 
 The versioned target definition is `config/laravel.php`. Its `framework`,
 `version`, `minimum_php_version_id`, and `required_extensions` values drive the
-readiness evaluator. The requested command below uses the compatibility entry
-point; it delegates to the version-neutral `tools/target_check.php` implementation.
+readiness evaluator. Use the canonical version-neutral probe below. The former
+`tools/laravel13_check.php` entry point remains only as a deprecated compatibility
+alias for existing automation.
 
 ```bash
 php -v
 php -m
-php tools/laravel13_check.php > YYYY-MM-DD-laravel13-check.json
+php tools/target_check.php > YYYY-MM-DD-target-check.json
 echo "exit=$?"
 php tools/hosting_check.php --bench --long --python=/absolute/path/to/python > YYYY-MM-DD-hosting-check.json
 echo "exit=$?"
@@ -70,8 +73,9 @@ it is a NO-GO result, not something to hide or rewrite.
 
 The host gate passes only when all of these are confirmed on that target:
 
-- **PHP and extensions:** the probe reports PHP 8.3+ and every configured
-  extension is loaded; writable application storage is confirmed.
+- **PHP and extensions:** the probe reports PHP 8.2+ with the Laravel 12 target
+  and every configured extension is loaded; writable application storage is
+  confirmed.
 - **Composer and vendor deployment:** the committed lockfile installs successfully,
   `vendor/autoload.php` exists, strict validation passes, and the intended locked
   package versions are present.
@@ -88,19 +92,18 @@ The host gate passes only when all of these are confirmed on that target:
 - **`proc_open`:** the hosting probe proves that the same web-facing PHP SAPI can
   start the on-demand child process. A CLI-only `proc_open` pass is insufficient.
 
-Stop before dependency changes if any required gate is missing or failing.
+Stop before future dependency changes if any required gate is missing or failing.
 
-## 4. Review and update Composer dependencies after the host gate
+## 4. Review Composer dependencies and future updates
 
-The requested target constraints are **Laravel `^13.0`, Fortify `^1.45.0`, and
-Passport `^13.15.0`**. Review the current `composer.json` before editing: its
-constraint may be narrower or different from the requested target. Fortify and
-Passport already have those constraints in the current repository. After the host
-gate passes, set `laravel/framework` to `^13.0` if it is not already that
-constraint; do not change the lockfile before that gate.
+The current rollback constraints are **PHP `>=8.2`, Laravel `^12.0`, Fortify
+`^1.45.0`, Passport `^13.15.0`, and Socialite `^5.33.0`**. The committed lockfile
+pins Laravel `12.78.0`; Actions run `53284370216` generated it and run
+`53284455592` verified the locked install, PHP tests, and strict validation.
+Do not regenerate the lockfile as part of a documentation cleanup.
 
-After the host gate passes, review the available updates and current lockfile on
-PHP 8.3+:
+For a future approved target upgrade, first record the target decision and pass
+the host gate. Then review the current constraints and lockfile on PHP 8.2+:
 
 ```bash
 composer outdated --direct
@@ -108,8 +111,11 @@ composer audit --locked
 composer validate --strict
 ```
 
-Review the proposed `composer.json` constraint changes and the resulting lockfile
-diff. Then resolve the requested packages with Composer, for example:
+Review any proposed `composer.json` constraint changes and the resulting lockfile
+diff. A framework-major upgrade requires a new ADR, a compatible PHP floor, and
+an explicit update decision; do not silently move from Laravel 12 to another
+major version. Resolve approved changes with Composer or the explicitly
+dispatched Actions update path, for example:
 
 ```bash
 composer update laravel/framework laravel/fortify laravel/passport \
@@ -126,9 +132,10 @@ composer.lock` for unrelated upgrades and keep the previous release available fo
 rollback. If resolution fails, restore the previous lockfile/vendor tree and
 record the exact Composer output.
 
-The declared target packages are Laravel 13, Fortify, Passport 13, and Socialite.
-Their presence in `composer.json` or `vendor/` is not evidence that Laravel boot
-or their routes are safe to expose.
+The declared target packages are Laravel 12, Fortify, Passport, and Socialite;
+package major versions are independent of the framework major version. Their
+presence in `composer.json` or `vendor/` is not evidence that Laravel boot or
+their routes are safe to expose.
 
 ## 5. Apply the additive schema safely
 
@@ -213,8 +220,9 @@ resident worker as part of this review.
 - Commit the Composer-generated `composer.lock` and `vendor/` changes together
   with the reviewed constraint changes; do not commit `.env`, credentials,
   runtime storage, `node_modules`, or generated frontend assets.
-- Do not mark the host-gate or dependency-update steps done from Actions, WASM,
-  or unit tests alone.
+- Do not mark native host-gate or target integration steps done from Actions, WASM,
+  or unit tests alone. The requested rollback lockfile may be marked complete only
+  with its exact Composer-generated Actions run and validation output.
 
 The detailed acceptance criteria and current evidence live in
 [`STATUS.md`](STATUS.md) and [`TASKS.md`](TASKS.md).

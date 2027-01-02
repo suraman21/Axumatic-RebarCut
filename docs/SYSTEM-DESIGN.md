@@ -3,7 +3,7 @@
 **Status:** draft for implementation · **Predecessor:** `TECHNICAL-PROPOSAL.md` (why), this document (how)
 **Audience:** implementers, reviewers, AI agents. Every rule here is binding unless an ADR supersedes it.
 
-**Current identity decision:** [ADR-0040](ADR/0040-anonymous-private-workspaces.md) replaces account-required React/Flutter flows with private anonymous browser/device workspaces. Legacy Fortify/Passport/Clerk code is compatibility only. Hosting direction is separately defined by ADR-0038/0039.
+**Current identity decision:** [ADR-0040](ADR/0040-anonymous-private-workspaces.md) replaces account-required React/Flutter flows with private anonymous browser/device workspaces. Legacy Fortify/Passport/Clerk code is compatibility only. Hosting direction is separately defined by ADR-0038/0039; the PHP 8.2/Laravel 12 runtime rollback is defined by [ADR-0041](ADR/0041-php-8-2-laravel-12-rollback.md).
 
 ---
 
@@ -50,7 +50,7 @@ implementation.
 ```mermaid
 flowchart LR
   U[Fabricator / contractor] -->|HTTPS| B[Browser<br/>React + TypeScript SPA]
-  B -->|JSON API + private session| W[PHP 8.3+ Laravel app<br/>Apache + PHP-FPM]
+  B -->|JSON API + private session| W[PHP 8.2+ Laravel 12 app<br/>Apache + PHP-FPM]
   W -->|read/write| DB[(MariaDB 11.4)]
   W -->|store files| FS[(private workspace files<br/>storage/ outside web root)]
   W -->|proc_open<br/>argv array, no shell| P[Python 3.12 CLI<br/>optimizer.cli + OR-Tools]

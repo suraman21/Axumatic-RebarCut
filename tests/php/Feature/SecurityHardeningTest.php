@@ -32,7 +32,7 @@ final class SecurityHardeningTest extends TestCase
     {
         $user = $this->makeUser(['role' => 'member']);
         $this->actingAs($user, 'web');
-        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class);
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
 
         $this->patchJson('/auth/profile', [
             'first_name' => 'Member',

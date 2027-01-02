@@ -5,7 +5,7 @@ placeholders with a `.gitkeep` so the shape is visible before code lands.
 
 ```
 rebar/
-├── app/                          shared legacy/Laravel application; Laravel 13 target requires PHP 8.3+ (PSR-4: App\)
+├── app/                          shared legacy/Laravel application; Laravel 12 target requires PHP 8.2+ (PSR-4: App\)
 │   ├── Http/                     routing, guest/account identity, JSON, CSRF and rate limits
 │   ├── Import/                   reader client, row validation, import preview (exists, tested)
 │   │   ├── BbsReader.php  PythonBbsReader.php   calls optimizer.bbs, maps error codes
@@ -35,15 +35,15 @@ rebar/
 │   │   └── CuttingPlanPdf.php    the report: answer, every bar drawn, offcuts
 │   └── Support/                  DB, config, logging, locks, helpers + target requirements
 ├── bootstrap/autoload.php        legacy PSR-4 autoloader (works without Composer)
-│   ├── app.php  providers.php    active Laravel 13 bootstrap and providers
+│   ├── app.php  providers.php    active Laravel bootstrap and providers
 │   └── cache/                    framework cache placeholder
-├── artisan                       Laravel 13 console entry point (uses the committed Composer/vendor tree)
+├── artisan                       Laravel console entry point (uses the committed Composer/vendor tree)
 ├── composer.lock                 Composer-generated exact dependency lockfile (ADR-0039)
 ├── vendor/                       Composer-generated locked PHP dependencies; intentionally committed
 ├── .github/workflows/            Actions workflow for reproducible Composer lock/vendor updates
 ├── routes/                       active Laravel web/api/console routes after the approved cutover
 ├── config/app.php                dual-mode legacy/Laravel configuration read from .env
-├── config/laravel.php            versioned, framework-neutral target requirements (ADR-0034)
+├── config/laravel.php            versioned, framework-neutral target requirements (ADR-0041)
 ├── config/{auth,cache,database,filesystems,fortify,logging,mail,passport,queue,services,session}.php
 │                                 Laravel runtime and legacy auth compatibility configuration
 ├── scripts/                      optional legacy Windows tooling (PowerShell; not a Step 1 prerequisite)
@@ -80,7 +80,7 @@ rebar/
 │   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
 │   ├── target_check.php          version-neutral read-only target runtime probe
-│   ├── laravel13_check.php       compatibility alias for the target probe
+│   ├── laravel13_check.php       deprecated compatibility alias; use target_check.php
 │   ├── export.php                fixture → workbook (the file to open in Excel)
 │   ├── export_check.py           opens that workbook with openpyxl and asserts the design
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
@@ -113,7 +113,7 @@ rebar/
 ├── config/                       app config (real values not committed)
 ├── requirements.txt              ortools==9.15.6755 (prebuilt wheels only)
 ├── package.json                  React 18 + Vite 5 + TypeScript (scripts: dev, build, typecheck)
-├── composer.json                 Laravel 13/Fortify/Passport/Socialite requirements
+├── composer.json                 Laravel 12/Fortify/Passport/Socialite requirements
 ├── pyproject.toml                Python lint/format/test configuration
 ├── .editorconfig
 └── README.md

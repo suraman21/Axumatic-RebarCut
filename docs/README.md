@@ -20,7 +20,7 @@ creating it.
 
 | File | Purpose | Owner / when updated |
 |---|---|---|
-| `docs/TECHNICAL-PROPOSAL.md` | Why the architecture is what it is: hosting analysis, solver evaluation, go/no-go plan. Revision 2, decision-level document. | Change only when a decision changes; record the change as an ADR first |
+| `docs/TECHNICAL-PROPOSAL.md` | Why the architecture is what it is: hosting analysis, solver evaluation, go/no-go plan. Revision 6, decision-level document. | Change only when a decision changes; record the change as an ADR first |
 | `docs/LARAVEL-UPGRADE.md` | PC-independent Laravel upgrade, small-VPS checks, staging validation and rollback runbook | With P7 runtime, dependency and deployment changes |
 | `docs/SYSTEM-DESIGN.md` | How the system works: components, flows, error taxonomy, security, NFRs, invariants | Whenever a component or flow changes |
 | `docs/STRUCTURE.md` | Canonical file/folder tree, naming rules, where new code goes | When a directory is added or moved |
@@ -82,9 +82,10 @@ creating it.
 | [0035](ADR/0035-email-google-and-recovery-policy.md) | ~~Email/Google account and recovery policy~~ — historical; not required for current guests |
 | [0036](ADR/0036-email-signup-and-reset-otp.md) | ~~Email sign-up/reset OTP~~ — historical legacy recovery policy; current guests do not use it |
 | [0037](ADR/0037-local-first-deployment-neutral-laravel.md) | ~~Local PC development/testing now~~ — superseded by ADR-0038; retained as history |
-| [0038](ADR/0038-pc-independent-hosted-targets.md) | No local-PC prerequisite; hosted-target readiness; Step 1 is P7-01–P7-06 |
-| [0039](ADR/0039-self-contained-composer-small-vps.md) | Commit the real Composer lockfile/vendor tree; Actions prepares dependencies; small VPS starts at 2 vCPU / 2 GB RAM with measured scaling headroom |
+| [0038](ADR/0038-pc-independent-hosted-targets.md) | No local-PC prerequisite and hosted-target readiness; its runtime target is superseded by ADR-0041 |
+| [0039](ADR/0039-self-contained-composer-small-vps.md) | Commit the real Composer lockfile/vendor tree; Actions prepares dependencies; small VPS starts at 2 vCPU / 2 GB RAM; ADR-0041 sets the current PHP 8.2 runtime |
 | [0040](ADR/0040-anonymous-private-workspaces.md) | No sign-in/sign-up/account requirement; private anonymous browser and installed-app workspaces with backend owner isolation |
+| [0041](ADR/0041-php-8-2-laravel-12-rollback.md) | Restore the working PHP 8.2 runtime with Laravel 12 and Composer-generated dependencies while preserving later product changes |
 
 Template for a new record: [`ADR/0000-template.md`](ADR/0000-template.md).
 

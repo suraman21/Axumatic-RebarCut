@@ -1,6 +1,7 @@
 # Axumatic RebarCut — Technical Proposal and Development Plan
 
-**Status:** revision 5 — PC-independent development; small VPS is the current target
+**Status:** revision 6 — PHP 8.2/Laravel 12 rollback; small VPS is the current target
+**Supersedes:** revision 5 on PHP/Laravel runtime and dependency rollback only; the solver and technical analysis remain useful
 **Supersedes:** revision 4 on hosting-target and Composer-delivery sequencing only; the solver and technical analysis remain useful
 **Supersedes:** revision 3 on development environment and hosting sequencing only; the solver and technical analysis remain useful
 **Supersedes:** `docs/RESEARCH.md` (revision 1), which remains as background research
@@ -9,7 +10,7 @@
 
 ---
 
-## 0. Revision 5 — current direction (ADR-0038 and ADR-0039)
+## 0. Revision 6 — current direction (ADR-0038, ADR-0039, and ADR-0041)
 
 The user may not have a local PC. **No Windows PC, local PHP upgrade, PowerShell
 setup, or local end-to-end test is a prerequisite for Step 1.** The current
@@ -19,9 +20,11 @@ shared hosting is an optional later target. No hosted compatibility is claimed
 without actual target evidence.
 
 ADR-0039 also requires the real `composer.lock` and `vendor/` tree to be
-committed, with GitHub Actions producing them under PHP 8.3. A clone or pull
+committed, with GitHub Actions producing them under PHP 8.2. A clone or pull
 therefore contains PHP dependencies, but still needs target configuration,
-MariaDB, Python/OR-Tools, and the frontend build.
+MariaDB, Python/OR-Tools, and the frontend build. ADR-0041 scopes the current
+runtime to PHP 8.2+ with Laravel 12; earlier PHP 8.3/Laravel 13 results are
+historical and do not validate this rollback.
 
 The current Step 1 scope is P7-01–P7-06. The hosting gates in §5 are prepared
 now and run against the actual VPS when access is available; they are not
@@ -32,7 +35,7 @@ deferred until after a local-PC test. The current operational procedure is
 The technical analysis below is retained for its solver, process, schema, and
 risk evidence. Older statements about a particular existing cPanel account,
 local-first sequencing, or treating a VPS only as a last resort are historical;
-ADR-0038, ADR-0039, and this revision's current direction take precedence.
+ADR-0038, ADR-0039, ADR-0041, and this revision's current direction take precedence.
 
 ## 1. Executive summary
 
@@ -83,7 +86,7 @@ These are now fixed inputs, not options. Where a decision replaces revision 1, t
 | Optimality | Claim optimality only with a certificate; otherwise report the gap and label honestly | Three-state labelling (§4.5) |
 | Runtime | On-demand Python CLI per optimisation; **no** worker, Flask, Passenger or Cron | §6.1, §6.3 |
 | Hosting | Small VPS is the current target; start at 2 vCPU / 2 GB RAM and scale only from measurements; provider is unconfirmed | §5, §7; ADR-0038 and ADR-0039 |
-| Stack | React + TypeScript, PHP 8.3+ for the Laravel 13 target, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB 10.4+; the `.xlsx` and PDF writers are our own (no PhpSpreadsheet, no Dompdf) | §6.2 |
+| Stack | React + TypeScript, PHP 8.2+ for the Laravel 12 target, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB 10.4+; the `.xlsx` and PDF writers are our own (no PhpSpreadsheet, no Dompdf) | §6.2 |
 | Reporting | Bars required, patterns, consumption, reusable offcuts, scrap, kerf, end trim, utilisation/waste %, Excel + PDF | §4.6, §6.6 |
 | Roadmap | MVP / V1 / V2 as listed | §8.5 |
 | Principles | Free software, minimal recurring cost, mature libraries, no unnecessary infrastructure, server-side optimisation, no unverified optimality claims | Throughout |

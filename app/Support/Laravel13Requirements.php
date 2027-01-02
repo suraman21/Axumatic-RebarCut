@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 /**
- * Compatibility name for the original Laravel 13 readiness evaluator.
+ * Deprecated compatibility name for the original framework-specific evaluator.
  *
  * New targets should use TargetRequirements. Both methods delegate to that
  * version-neutral implementation so existing callers keep the same behaviour.

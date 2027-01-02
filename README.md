@@ -5,12 +5,14 @@ fabricators. Upload a Bar Bending Schedule (Excel or CSV), get a practical
 cutting plan that minimises waste, and export it as Excel or PDF.
 
 **Status: Step 1 in progress.** The optimisation engine is implemented, tested
-and benchmarked. The current work is the PC-independent Laravel 13 foundation
-and additive schema compatibility. The current deployment target is a **small
-VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling headroom; no provider
-is selected. Composer lockfile/vendor delivery was generated and committed
-through GitHub Actions. No local PC is required. See [ADR-0038](docs/ADR/0038-pc-independent-hosted-targets.md)
-and [ADR-0039](docs/ADR/0039-self-contained-composer-small-vps.md).
+and benchmarked. The current work is the PC-independent Laravel 12 foundation
+on PHP 8.2+ and additive schema compatibility. The current deployment target
+is a **small VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling
+headroom; no provider is selected. Composer lockfile/vendor delivery was
+generated and committed through GitHub Actions. No local PC is required. See
+[ADR-0038](docs/ADR/0038-pc-independent-hosted-targets.md),
+[ADR-0039](docs/ADR/0039-self-contained-composer-small-vps.md), and
+[ADR-0041](docs/ADR/0041-php-8-2-laravel-12-rollback.md).
 
 ## Why this approach
 
@@ -70,7 +72,7 @@ python3 -m venv .venv
 npm ci --no-audit --no-fund
 npm run build
 
-# Version-neutral PHP 8.3+ runtime check; vendor/ is already committed:
+# Version-neutral PHP 8.2+ runtime check; vendor/ is already committed:
 php tools/target_check.php
 
 # Optional verification or reinstall with Composer:
@@ -101,7 +103,7 @@ from site: title rows, `TOTAL` footers, `Ø12`/`T12`, `1,234`, lengths in mm/cm/
 On a temporary available runtime, open `/` for the product page and `/app` for
 the workspace; `/api/health` reports missing database or engine capabilities.
 The repository front controller dispatches React and the existing `/api` routes
-through Laravel 13. React and the installed Flutter client open the workspace
+through Laravel 12. React and the installed Flutter client open the workspace
 immediately without an account. Browser guests use a private Laravel session;
 the installed app uses an opaque guest capability. Existing backend owner checks
 keep each visitor's schedules and plans separate. Earlier account/Passport/Clerk
@@ -120,11 +122,11 @@ npm run build          # public/assets/, hashed filenames
 npm run dev            # Vite on :5173, proxies /api to PHP on :8080
 ```
 
-Requirements for the Laravel 13 target: PHP 8.3+ with ctype, curl, dom, fileinfo,
+Requirements for the Laravel 12 target: PHP 8.2+ with ctype, curl, dom, fileinfo,
 filter, gd, hash, mbstring, openssl, pdo, pdo_mysql, session, tokenizer, xml and
 zip · Python 3.11–3.13 · Node 20/22 LTS (build-time only) · MariaDB 10.4+ or
 MySQL 8. No Docker. The Actions workflow has produced and committed
-`composer.lock` and `vendor/`; locked direct versions include Laravel `13.50.0`,
+`composer.lock` and `vendor/`; locked direct versions include Laravel `12.78.0`,
 Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`,
 and Dompdf `3.1.6`. First run `php tools/target_check.php` in the target
 environment and require its JSON `PASS` verdict; the full sequence is in

@@ -16,18 +16,19 @@ lands here.
 | `YYYY-MM-DD-<reason>.json` | The probe's full JSON payload, exactly as printed. e.g. `2026-12-30-initial-probe.json`, `2027-01-14-after-proc_open-enabled.json`. Never hand-edited; if a gate is re-tested after a hosting change, add a **new** file rather than editing the old one |
 | `YYYY-MM-DD-decision.md` | One paragraph: the verdict (GO / conditional / NO-GO), the recommended interpreter path and measured worst-case solve time, any gate that failed and what the host said about it, and confirmation that the probe files were deleted from the server |
 
-## Laravel staging/cPanel gate
+## Laravel target gate
 
-Run the requested compatibility probe from the deployed application root on
-PHP 8.3+ and save its unedited JSON output here:
+Run the canonical target probe from the deployed application root on PHP 8.2+
+with the locked Laravel 12 dependencies and save its unedited JSON output here:
 
 ```sh
-php tools/laravel13_check.php > YYYY-MM-DD-laravel13-check.json
+php tools/target_check.php > YYYY-MM-DD-target-check.json
 echo "exit=$?"
 ```
 
-The command delegates to `tools/target_check.php`. Its JSON covers PHP, configured
-extensions, and storage; it does **not** by itself prove Apache routing,
+The former `tools/laravel13_check.php` command is only a deprecated compatibility
+alias. The canonical probe's JSON covers PHP, configured extensions, and storage;
+it does **not** by itself prove Apache routing,
 Composer/vendor deployment, email delivery, or `proc_open`. Record those gates
 separately using the procedure in [`../LARAVEL-UPGRADE.md`](../LARAVEL-UPGRADE.md).
 Do not create a `PASS` evidence file without an actual target run.

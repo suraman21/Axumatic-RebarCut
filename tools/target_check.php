@@ -11,7 +11,7 @@
  * It does not install packages, connect to the database, or change files. Web
  * requests are refused so server paths and runtime details are not exposed.
  * Target metadata and requirements come from config/laravel.php. The former
- * tools/laravel13_check.php entry point delegates to this version-neutral probe.
+ * framework-specific entry point delegates to this version-neutral probe.
  */
 
 declare(strict_types=1);

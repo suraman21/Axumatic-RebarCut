@@ -75,9 +75,11 @@ return [
         Assert::true(is_string($target['framework']) && trim($target['framework']) !== '');
         Assert::true(is_string($target['version']) && trim($target['version']) !== '');
         Assert::true(is_int($target['minimum_php_version_id']));
+        Assert::same('12', $target['version']);
+        Assert::same(80200, $target['minimum_php_version_id']);
     },
 
-    'the Laravel 13 compatibility name delegates to the generic evaluator' => static function () use ($target, $allExtensions): void {
+    'the legacy compatibility name delegates to the generic evaluator' => static function () use ($target, $allExtensions): void {
         $loaded = array_map('strtoupper', $allExtensions);
         $arguments = [$target['minimum_php_version_id'], $loaded, true, $target];
 

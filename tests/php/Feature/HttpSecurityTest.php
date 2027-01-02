@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
 final class HttpSecurityTest extends TestCase
@@ -71,7 +71,7 @@ final class HttpSecurityTest extends TestCase
         $router = $this->app->make('router');
         $login = Route::getRoutes()->getByName('auth.login.store');
         $migration = Route::getRoutes()->getByName('auth.migrate-email');
-        $this->assertContains(PreventRequestForgery::class, $router->gatherRouteMiddleware($login));
-        $this->assertNotContains(PreventRequestForgery::class, $router->gatherRouteMiddleware($migration));
+        $this->assertContains(ValidateCsrfToken::class, $router->gatherRouteMiddleware($login));
+        $this->assertNotContains(ValidateCsrfToken::class, $router->gatherRouteMiddleware($migration));
     }
 }

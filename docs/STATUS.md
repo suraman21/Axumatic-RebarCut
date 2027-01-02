@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Active scope:** ADR-0040 no-account private browser/device workspaces and remaining client/environment validation · **Next action:** validate Flutter/browser flows where facilities exist and obtain native-target/hosted evidence; hosting/deployment is deferred at the user's request. Architecture: [ADR-0040](ADR/0040-anonymous-private-workspaces.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md), [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md); operations: [AUTH-OPS.md](AUTH-OPS.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Active scope:** ADR-0041 PHP 8.2/Laravel 12 rollback plus ADR-0040 anonymous private browser/device workspaces and remaining client/environment validation · **Next action:** obtain native PHP 8.2 target and hosted integration evidence; no further lockfile regeneration is required for this rollback. Runtime: [ADR-0041](ADR/0041-php-8-2-laravel-12-rollback.md); workspace policy: [ADR-0040](ADR/0040-anonymous-private-workspaces.md); hosting/dependency delivery: [ADR-0039](ADR/0039-self-contained-composer-small-vps.md); operations: [AUTH-OPS.md](AUTH-OPS.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -13,23 +13,24 @@ document, this one wins until corrected.
 requirements so users can browse the web or install the app and start
 immediately. React and Flutter use anonymous **private** workspaces; backend
 owner checks remain. Legacy Fortify/Passport/Clerk compatibility is retained for
-review/rollback but is not required by current clients. Work continues in the
-available repository environment without a local PC. The current target is a
-**small VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling headroom up
-to 4 vCPU / 8 GB RAM. The provider and final size are not confirmed; shared
-hosting is an optional later target (ADR-0039).
+review/rollback but is not required by current clients.
 
-User direction on 2026-12-28: the user will provision the testing environment
-and may select PHP 8.3, 8.4, or 8.5. The agent retains the repository code,
-Composer-generated stable package lock, and checks available in the sandbox.
-The user-provided results are recorded below; the corrected probe and remaining
-integration evidence still need target validation. This direction does not change
-the VPS target or constitute hosted validation of the anonymous workspace flows.
+**ADR-0041 is the current runtime decision:** restore PHP `>=8.2` with Laravel
+`^12.0`, while preserving the later landing/brand and anonymous-workspace work.
+The Composer-generated lockfile pins Laravel `12.78.0`; Actions generated and
+verified the lockfile/vendor tree. The selected small VPS remains the deployment
+target, but its provider and access are not confirmed.
 
-### User-provided target evidence — 2026-12-28
+Current direction on 2026-12-28: the user selected the `compatible-php82`
+rollback scope. The earlier suggestion to select PHP 8.3, 8.4, or 8.5 and the
+results below belong to the superseded Laravel 13 checkpoint; they do not prove
+this rollback on a native target.
+
+### Historical user-provided target evidence — earlier PHP 8.3/Laravel 13 checkpoint
 
 These results were supplied by the user; the agent has not independently rerun
-those target commands. No credentials were included.
+those target commands. No credentials were included. They are retained as history
+and are not current validation of the PHP 8.2/Laravel 12 rollback.
 
 - **Runtime:** PHP 8.3.16; storage and PHP-version checks passed. The initial
   probe reported missing `pdo`, while the user also reported that Composer's
@@ -62,7 +63,7 @@ the anonymous workspace, its route set, or a hosted target.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual staging/cPanel `php tools/laravel13_check.php` PASS plus saved Apache/vendor/email/`proc_open` evidence, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: the PHP 8.2/Laravel 12 lockfile and vendor tree are generated and Actions-verified; the selected native target probe and integration evidence are pending | Actual selected-target `php tools/target_check.php` PASS plus saved Apache/vendor/email/`proc_open` evidence, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -101,51 +102,54 @@ prove the selected VPS.
 
 | What | Evidence |
 |---|---|
-| Architecture and current direction | ADR-0040: no sign-in/sign-up/account requirement; private anonymous browser/Flutter workspaces with backend ownership, plus the historical Laravel/Passport architecture and small-VPS target |
-| Laravel upgrade and target runbook | `docs/LARAVEL-UPGRADE.md`: backups, dependency audit, staging checks, small-VPS differences and rollback |
-| Composer delivery workflow | `.github/workflows/composer-dependencies.yml` and ADR-0039 added; Actions committed the real lockfile and 89 MB vendor tree |
+| Architecture and current direction | ADR-0040 preserves no-account private browser/Flutter workspaces; ADR-0041 records the PHP 8.2/Laravel 12 runtime rollback without reverting later product work |
+| PHP 8.2/Laravel 12 rollback | Commits `0ad350d`, `ffae1b2`, `e6aeaf3`, and `eca98ef`; Actions runs `53284370216` and `53284455592` generated and verified the locked dependency tree |
+| Composer delivery workflow | `.github/workflows/composer-dependencies.yml` uses PHP 8.2 for locked installs and explicit updates; `composer.lock` and `vendor/` are committed |
+| Laravel upgrade and target runbook | `docs/LARAVEL-UPGRADE.md`: backups, dependency audit, canonical target probe, staging checks, small-VPS differences and rollback |
 | Pattern-based solver and Python CLI | `optimizer/`; correctness, accounting and optimality tests |
 | PHP application core | `app/`, `public/index.php`, `bootstrap/autoload.php`; Laravel dispatch is active in the repository, with `legacy/index.php` reserved for explicit rollback |
-| **Legacy PHP logic suite** | **327 tests / 2,489 assertions / 0 failures**, PHP-WASM 8.5.14; known storage-writability warning |
-| **Laravel guest/auth/Passport/cutover feature suite** | **58 tests / 333 assertions / 0 failures**, PHP-WASM 8.5.14; includes guest upload/history and CSV/PDF/XLSX export isolation; not native-target or hosted evidence |
-| **Front-controller smoke** | Laravel and `LEGACY_FRONT_CONTROLLER=1` rollback both passed `tests/php/smoke.php`; health was honestly `degraded` in PHP-WASM without a usable target database |
+| **Legacy PHP logic suite** | **327 tests / 2,491 assertions / 0 failures**, PHP-WASM 8.2.37; known storage-writability warning |
+| **PHP syntax** | **183 files / 0 failures** in PHP-WASM 8.2.37; full native target lint remains pending |
+| **Laravel guest/auth/Passport/cutover feature suite** | **58 tests / 333 assertions / 0 failures** in PHP-WASM 8.2.37 with Laravel 12; not native-target, MariaDB, browser, or hosted evidence |
+| **Front-controller smoke** | Laravel and `LEGACY_FRONT_CONTROLLER=1` rollback both passed in PHP-WASM 8.2.37 with `status=degraded` using an isolated test environment; no native target or usable target database pass |
+| **Laravel boot and route discovery** | PHP-WASM 8.2.37 reported Laravel `12.78.0`; `artisan route:list --except-vendor` found **46 routes**. `artisan about` remains blocked by WASM's missing `proc_open` |
 | **Recovery and key drills** | `StorageArchiveTest` **3 tests / 10 assertions** passed; storage round trip, unsafe-permission rejection and traversal rejection passed; key checker returned `ok: true` for valid fixtures |
-| **PHP syntax** | **143 application/route/tool/feature-test/legacy files / 0 parse failures**, PHP `token_get_all(..., TOKEN_PARSE)` in PHP-WASM 8.5.14 |
-| **Python suite** | **118 tests passed** with pinned OR-Tools 9.15.6755 and openpyxl wheels; GLOP/SCIP/CBC available |
-| **Frontend** | Typecheck passed, **13/13** frontend tests passed, production Vite build passed |
+| **Python suite** | **118 tests passed** with pinned OR-Tools 9.15.6755 and openpyxl wheels; GLOP/SCIP/CBC available; target execution remains pending |
+| **Frontend** | Typecheck, **13/13** frontend tests, and production Vite build passed after the rollback; real browser rendering remains unverified |
 | Frontend consistency | `tools/check_frontend.py`: 0 problems |
 | Documentation checks | `tools/check_docs.py`: 0 problems |
 | Laravel foundation and no-account client cutover | Bootstrap/configuration and Laravel project adapters are present. React account gates are removed and browser guests use private sessions; Flutter opens directly with persisted guest capabilities. Legacy Fortify/Passport/Clerk compatibility remains for review/rollback, not a current-client prerequisite |
-| Anonymous workspace support | `rebarcut.guest_owner_id` browser sessions and random `guest_…` Flutter capabilities; guest isolation, malformed-token, and retired-page regressions are present; real browser/device behavior remains unverified |
-| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests; user reports migration applied with 5 applied/0 pending; binary-UUID integration remains to be checked |
+| Anonymous workspace support | `rebarcut.guest_owner_id` browser sessions and random `guest_…` Flutter capabilities are preserved; guest isolation, malformed-token, and retired-page regressions are present; real browser/device behavior remains unverified |
+| Additive schema compatibility | `0005_laravel_auth_compatibility.sql`, binary-UUID user/token/client-owner/device-code adapters and regression tests are present; the earlier user-reported migration result belongs to the historical Laravel 13 checkpoint and current MariaDB integration remains pending |
 
 ---
 
 ## 4. Verification matrix — what is actually proven
 
 Claims below distinguish executed checks from unexecuted target checks. PHP-WASM
-is not native PHP, Composer, PDO, Laravel, or a web SAPI.
+results are sandbox evidence, not native PHP/Composer/PDO/web-SAPI or hosted
+validation.
 
 | Area | Verified? | How | Notes |
 |---|---|---|---|
-| PHP logic | **Yes** | `tests/php/run.php` in PHP-WASM 8.5.14 | **327 tests / 2,489 assertions / 0 failures**; known storage-writability warning |
-| Guest/auth/Passport/cutover features | **Yes, sandbox only** | `vendor/bin/phpunit --configuration phpunit.xml` in PHP-WASM 8.5.14 | **58 tests / 333 assertions / 0 failures**; includes guest upload/history, CSV/PDF/XLSX export isolation, session/XSRF persistence, and retired-page coverage; not native PHP, MariaDB, browser, Android, or hosted evidence |
-| Front-controller smoke and rollback | **Yes, sandbox only** | `tests/php/smoke.php` through `public/index.php`, plus `LEGACY_FRONT_CONTROLLER=1` | Both passed; health was `degraded` in PHP-WASM, not a target database pass |
+| PHP logic | **Yes, sandbox** | `tests/php/run.php` in PHP-WASM 8.2.37 | **327 tests / 2,491 assertions / 0 failures**; known storage-writability warning |
+| Guest/auth/Passport/cutover features | **Yes, sandbox** | `vendor/bin/phpunit --configuration phpunit.xml` in PHP-WASM 8.2.37 with Laravel 12 | **58 tests / 333 assertions / 0 failures**; includes the Laravel 12 CSRF path, guest upload/history, exports, session/XSRF persistence, and retired-page coverage; not native PHP, MariaDB, browser, Android, or hosted evidence |
+| Front-controller smoke and rollback | **Yes, sandbox** | `tests/php/smoke.php` through `public/index.php`, plus `LEGACY_FRONT_CONTROLLER=1` in PHP-WASM 8.2.37 with an isolated test environment | Both passed with `status=degraded`; no native target database or web-SAPI pass |
 | Recovery and OAuth key checks | **Yes, sandbox only** | `StorageArchiveTest`, `tools/storage_archive.php`, `tools/passport_key_check.php` | Round trip, safe modes, unsafe permissions and traversal rejection passed; MariaDB restore and hosted rollback remain unexecuted |
-| PHP syntax | **Yes** | PHP `token_get_all(..., TOKEN_PARSE)` over app/bootstrap/config/public/routes/tools/feature tests/legacy in PHP-WASM 8.5.14 | **143 files / 0 failures** |
-| Native targeted compatibility tests | **Yes** | Dependency-free tests via the minimal native PHP 8.4.5 CLI | **13 tests / 47 assertions / 0 failures**; changed-file native lint passed |
-| Laravel 13 Eloquent query bindings | **Yes, source-level harness** | Downloaded Laravel 13 model/builder source with a non-executing connection | Scalar and multi-key `find`/`findMany`, negated keys, and a Passport-compatible trait probe passed; no database execution or full package boot |
-| Native PHP probe | **Executed, not a full pass** | Minimal native PHP 8.4.5 CLI binary | Reported missing `ctype`, `curl`, `fileinfo`, `filter`, `gd`, `openssl`, `pdo`, `pdo_mysql`, `session`, `zip`; this is not full Laravel validation |
-| Python solver/reader/health tests | **Yes** | Temporary CPython 3.11 environment with pinned wheels | **118 tests passed**; OR-Tools 9.15.6755 and GLOP/SCIP/CBC available |
-| Frontend | **Yes** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **13/13 tests**, production bundle succeeded |
+| PHP syntax | **Yes, sandbox** | `token_get_all(..., TOKEN_PARSE)` over app/bootstrap/config/public/routes/tools/tests/legacy in PHP-WASM 8.2.37 | **183 files / 0 failures**; full native target lint remains pending |
+| Native targeted compatibility tests | **Historical** | Dependency-free tests via the minimal native PHP 8.4.5 CLI | **13 tests / 47 assertions / 0 failures**; not a PHP 8.2 target result |
+| Laravel 13 Eloquent query bindings | **Historical only** | Downloaded Laravel 13 model/builder source with a non-executing connection | Scalar and multi-key `find`/`findMany`, negated keys, and a Passport-compatible trait probe passed; superseded for the current Laravel 12 target and not a database/full-boot pass |
+| Native PHP probe | **No current PHP 8.2 target pass** | Actions run `53284455592` passed locked PHP 8.2 installation, PHP tests, and strict validation | GitHub Actions is not the selected VPS/web SAPI; the earlier minimal native PHP 8.4.5 probe reported missing extensions and is historical |
+| Python solver/reader/health tests | **Yes, sandbox** | Temporary CPython 3.11 environment with pinned wheels | **118 tests passed**; OR-Tools 9.15.6755 and GLOP/SCIP/CBC available; target child-process execution remains pending |
+| Frontend | **Yes, sandbox** | `npm run typecheck`, `npm run test:frontend`, `npm run build` | **13/13 tests**, production bundle succeeded; real browser rendering remains unverified |
 | Documentation and frontend consistency | **Yes** | `tools/check_docs.py`, `tools/check_frontend.py` | 0 problems in each |
 | Migration planning and compatibility logic | **Yes** | Pure PHP tests over the real SQL files | Not a MariaDB execution |
-| Migration SQL executed against MariaDB | **User-reported** | User reports `tools/migrate.php` applied `0005`; final status 5 applied, 0 pending | Backup prefixes `1382D18DB37A…` and `FF27FDF72BA6…`; agent has not independently rerun the migration |
-| Database access (PDO) | **User-reported** | User reports Laravel boot and successful database connection; Composer platform check confirms `ext-pdo` | Initial probe's missing `pdo` appears to be a casing issue; corrected probe rerun pending |
-| Composer / lockfile and vendor | **Yes, Actions** | Recorded runs through `53228004843` passed PHP 8.3 Composer resolution and `composer validate --strict`; the PHP application test step also passed in runs `53176015078`, `53176101245`, `53176252259`, `53177508900`, `53177775340`, `53177912286`, and `53228004843` | Real `composer.lock` and 89 MB `vendor/` committed; fresh shallow clone verified; Laravel `13.50.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
-| Native Laravel boot and route list | **User-reported** | User reports `artisan --version`, `about`, and `route:list` succeeded on PHP 8.3.16, Laravel 13.50.0, with 9 routes at the earlier checkpoint | HTTP-kernel `/up` and `/api/health` returned 200 then; a fresh target route list is required after the cutover |
-| Laravel route discovery | **Audit pending** | Route files and feature tests were reviewed in this sandbox; a fresh target route list is still required | Legacy Fortify/Passport POST routes remain compatibility-only; current guests use project routes and old GET account pages redirect to `/app` |
-| Small VPS behavior | **No** | Provider and server access are not confirmed | User-provided target results do not prove the selected VPS or its web SAPI; no hosted claim |
+| Migration SQL executed against MariaDB | **Historical user-reported** | User reports `tools/migrate.php` applied `0005` at the earlier Laravel 13 checkpoint; final status 5 applied/0 pending | Backup prefixes `1382D18DB37A…` and `FF27FDF72BA6…`; not current PHP 8.2/Laravel 12 validation |
+| Database access (PDO) | **Historical user-reported** | User reports Laravel boot and successful database connection at the earlier PHP 8.3 checkpoint | Current PHP 8.2 target PDO and database checks remain pending |
+| Composer / lockfile and vendor | **Yes, Actions** | Runs `53284370216` and `53284455592` passed PHP 8.2 generation/locked installation, PHP tests, and `composer validate --strict` | Real `composer.lock` and `vendor/` committed; Laravel `12.78.0`, Fortify `1.45.0`, Passport `13.15.0`, Socialite `5.33.0`, PhpSpreadsheet `5.14.0`, Dompdf `3.1.6` |
+| Laravel boot and route list | **Yes, sandbox; native target pending** | PHP-WASM 8.2.37 ran `artisan --version` (Laravel `12.78.0`) and `artisan route:list --except-vendor` (**46 routes**) | `artisan about` could not complete because WASM lacks `proc_open`; fresh native target boot and HTTP-kernel `/up`/`/api/health` evidence are required |
+| Laravel route discovery | **Yes, sandbox; target audit pending** | PHP-WASM 8.2.37 route list and the Laravel 12 feature suite | Legacy Fortify/Passport POST routes remain compatibility-only; current guests use project routes and old GET account pages redirect to `/app`; confirm the same routes on the target |
+| Small VPS behavior | **No** | Provider and server access are not confirmed | No hosted claim; actual target and web-SAPI evidence required |
 | Real browser and hosted end-to-end flows | **No** | No browser/target flow executed here | Must be recorded separately |
 
 Rule: no document may claim a green result for a row marked No until the command
@@ -158,17 +162,18 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | PHP-WASM 8.5.14 probe passed PHP/extension/storage gates on 2026-12-28; native target Composer and the requested staging/cPanel probe, Apache/vendor/email/`proc_open` evidence remain pending |
-| P7-04 | Install and lock Laravel dependencies | **blocked** — staging/cPanel host gate is not yet evidenced. Existing lock has Laravel 13.50.0, Fortify 1.45.0, Passport 13.15.0 and Socialite 5.33.0; review the `^13.17` versus acceptance-text `^13.0` discrepancy before any update |
-| P7-05 | Validate the Laravel foundation in staging | **doing** — sandbox route discovery found 45 routes and both smoke probes passed with degraded health; user-reported earlier native checks succeeded. Email and hosted staging checks remain |
-| P7-06 | Validate additive schema and binary-UUID integration | **doing** — added migration regression coverage; legacy suite passes 327/2,489. User reports migration 5 applied/0 pending; `0006` and binary-UUID MariaDB integration remain |
+| P7-03 | Prove an available PHP 8.2+ runtime and Composer | PHP-WASM 8.2.37 suite and both probe entry points pass; Actions PHP 8.2 locked checks pass. Selected native target probe, Composer/vendor deployment, Apache routing, email, MariaDB, and web-SAPI `proc_open` evidence remain pending |
+| P7-04 | Install and lock Laravel dependencies | **done for the requested rollback lockfile** — Actions runs `53284370216` and `53284455592` generated and verified Laravel `12.78.0` with the committed vendor tree; native target validation remains in P7-03/P7-05 |
+| P7-05 | Validate the Laravel foundation in staging | **doing** — PHP-WASM 8.2.37 booted Laravel 12.78.0, found 46 routes, and passed both smoke modes with degraded health. Native PHP 8.2/Laravel 12 boot, MariaDB, email, and hosted `/up`/route checks remain |
+| P7-06 | Validate additive schema and binary-UUID integration | **doing** — migration regression coverage is present; PHP-WASM 8.2.37 legacy suite passes **327/2,491**. Earlier migration reports are historical; `0006` and current binary-UUID MariaDB integration remain |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
 | P7-07 | Legacy Fortify account compatibility | **deferred for current guests** — no account flow is required; legacy source/tests remain for rollback and are not advertised in React/Flutter |
 | P7-08 | Legacy Passport compatibility/maintenance | **deferred for current guests** — active Flutter uses opaque guest capabilities; legacy PKCE/guard/token maintenance remains compatibility-only |
 | P7-09 | Immediate React guest workspace | **source implemented; sandbox verified** — account gates removed, private session/XSRF owner resolution and old-page redirects pass; real browser/target smoke remains |
 | P7-10 | Direct Flutter guest workspace | **doing / environment blocked** — direct workspace and guest-token source/tests are present; Flutter/Dart SDK, pub packages and Android device are unavailable |
-| P7-11 | Workspace and legacy-auth hardening | **doing** — guest/session/CSRF/ownership/upload/export regressions and feature suite **58/333** pass; provider-side legacy revocation and native-target/hosted cases remain |
+| P7-11 | Workspace and legacy-auth hardening | **doing** — guest/session/CSRF/ownership/upload/export regressions pass in **58 tests / 333 assertions** on PHP-WASM 8.2.37/Laravel 12. Provider-side legacy revocation and current native-target/hosted cases remain |
 | P7-12 | Recovery and upgrade operations | **doing** — storage/key drills and runbooks are present; guest limitations are documented; MariaDB restore, legal/cost confirmation and hosted rollback remain |
+| P7-13 | Validate clients and backend in available environments | **doing** — PHP-WASM 8.2.37 legacy/feature suites, both smoke modes, React typecheck, **13/13** frontend tests, production build, and docs checks pass; real browser, native-target and Flutter/Android flows remain |
 | P0-07 | Collect 3–5 anonymised real BBS files | user input for importer accuracy; not a PC setup gate |
 
 ---
@@ -177,8 +182,8 @@ has actually run and its output is recorded here.
 
 | Item | Blocked by | Owner |
 |---|---|---|
-| Corrected target probe rerun and remaining binary-UUID/integration evidence | Probe casing fix is committed; target rerun and integration results are pending | user-provisioned target; agent records results |
-| Staging/cPanel host gate and host-gated Composer update | Raw `php tools/laravel13_check.php` output plus Apache routing, Composer/vendor, email, and web-SAPI `proc_open` evidence has not been supplied | user-provisioned staging/cPanel; agent reviews before P7-04 |
+| Native PHP 8.2/Laravel 12 target probe and remaining binary-UUID/integration evidence | No selected native target result has been supplied; run `php tools/target_check.php` and record the raw output | user-provisioned target; agent records results |
+| Selected target host gate and future dependency updates | Raw `php tools/target_check.php` output plus Apache routing, Composer/vendor, email, and web-SAPI `proc_open` evidence has not been supplied; the requested rollback lockfile itself is already complete | target owner; agent reviews before future updates or deployment claims |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
 | Flutter guest/device validation | Flutter/Dart SDK, pub packages and an Android device are unavailable; no native analyze/test/build or real-device result is claimed | user-provisioned Flutter/Android environment |
@@ -242,8 +247,15 @@ than treating either sandbox timing as a hosting result.
 
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
-ADR-0039 records the small-VPS/dependency-delivery decisions, and ADR-0040
-supersedes the earlier account-required React/Flutter flows.
+ADR-0039 records the small-VPS/dependency-delivery decisions, ADR-0040
+supersedes the earlier account-required React/Flutter flows, and ADR-0041
+supersedes their earlier PHP/Laravel runtime guidance.
+
+### 2026-12-28 — agent — PHP 8.2/Laravel 12 rollback and current documentation
+- Did: preserved ADR-0040 anonymous private `/app` workspaces and later landing/brand work; restored PHP `>=8.2` with Laravel `^12.0`; added ADR-0041; retained the old probe class/command only as deprecated compatibility interfaces; replaced the Laravel 13 CSRF class with Laravel 12's `ValidateCsrfToken` while preserving Bearer exemptions; updated current setup, runbook, structure, operations, task, and status guidance. No further lockfile regeneration was performed.
+- Verified: Actions runs `53284370216` and `53284455592` generated and verified the PHP 8.2/Laravel `12.78.0` lockfile/vendor tree, including locked installation, PHP tests, and strict Composer validation. PHP-WASM 8.2.37 ran **327 tests / 2,491 assertions / 0 failures** and **58 tests / 333 assertions / 0 failures**; both probe entry points passed; **183 PHP files / 0 syntax failures**; both front-controller smoke modes passed with degraded health; Laravel `12.78.0` booted and route discovery found **46 routes**; frontend typecheck, **13/13 tests**, and production build passed. Documentation and frontend consistency checks passed with 0 problems. `artisan about` was not a pass because WASM lacks `proc_open`.
+- Not verified: native selected-VPS PHP 8.2/Laravel 12 boot, MariaDB migration/backup/restore, web-SAPI Python execution, real-browser flows, Flutter/Android device flows, or hosted deployment/rollback. Earlier PHP 8.3/Laravel 13 results remain historical and are not evidence for this rollback.
+- Next: obtain raw native target and hosted integration evidence; do not regenerate the lockfile unless a separate approved dependency update is requested.
 
 ### 2026-12-28 — agent — final no-account sandbox verification
 - Did: completed the legacy route review and workspace-label cleanup; added route-level guest upload/history and CSV/PDF/XLSX export isolation coverage. `SchedulesApiFactory` now accepts an optional reader for the recorded test double while retaining the real Python runner by default. Flutter first-use token creation now shares one in-flight operation, and its picker matches the server's `.xlsx`/`.xlsm`/`.csv` formats.

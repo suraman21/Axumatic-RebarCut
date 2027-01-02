@@ -17,7 +17,7 @@ use App\Http\Middleware\EnsureVerifiedEmail;
 use App\Http\Controllers\Auth\LegacyEmailMigrationController;
 use App\Http\Controllers\Auth\OtpController;
 use App\Http\Controllers\Auth\RegistrationController;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 use Laravel\Passport\Http\Controllers\ApproveAuthorizationController;
@@ -89,7 +89,7 @@ Route::prefix('auth')->group(function (): void {
     // creates an identity/user and therefore cannot use a browser CSRF token.
     Route::post('/migrate-email', [LegacyEmailMigrationController::class, 'start'])
         ->middleware('throttle:otp')
-        ->withoutMiddleware(PreventRequestForgery::class)
+        ->withoutMiddleware(ValidateCsrfToken::class)
         ->name('auth.migrate-email');
 });
 

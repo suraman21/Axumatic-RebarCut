@@ -80,7 +80,7 @@ final class ProjectAccessTest extends TestCase
     {
         $user = $this->makeUser();
         $this->actingAs($user, 'web');
-        // PreventRequestForgery skips unit tests by default. Production mode
+        // The CSRF middleware skips unit tests by default. Production mode
         // makes this request exercise the real middleware rather than a test
         // shortcut.
         $this->app['env'] = 'production';

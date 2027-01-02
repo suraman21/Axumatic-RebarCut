@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use Closure;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 
 /**
- * Keep browser CSRF protection while allowing machine-to-machine Bearer calls
- * on the project routes. Authentication still runs for every request: an
+ * Use Laravel 12's CSRF middleware while allowing machine-to-machine Bearer
+ * calls on the project routes. Authentication still runs for every request: an
  * invalid Bearer header never falls back to a browser session.
  */
-final class BearerAwareCsrf extends PreventRequestForgery
+final class BearerAwareCsrf extends ValidateCsrfToken
 {
     public function handle($request, Closure $next)
     {
