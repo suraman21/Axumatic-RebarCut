@@ -13,16 +13,6 @@ use App\Support\Env;
 $base = dirname(__DIR__);
 $storage = Env::get('STORAGE_PATH', '') ?: $base . '/storage';
 
-$clerkDomain = trim((string) Env::get('CLERK_DOMAIN', ''));
-$clerkIssuer = rtrim(trim((string) Env::get('CLERK_ISSUER', '')), '/');
-if ($clerkIssuer === '' && $clerkDomain !== '') {
-    $clerkIssuer = 'https://' . $clerkDomain;
-}
-$clerkJwksUrl = (string) Env::get(
-    'CLERK_JWKS_URL',
-    $clerkIssuer !== '' ? $clerkIssuer . '/.well-known/jwks.json' : '',
-);
-
 return [
     'app' => [
         'name' => Env::get('APP_NAME', 'Axumatic RebarCut'),
@@ -46,15 +36,6 @@ return [
         'username' => Env::get('DB_USERNAME', 'root'),
         'password' => Env::get('DB_PASSWORD', ''),
         'charset' => 'utf8mb4',
-    ],
-    'auth' => [
-        // The composition root selects the TokenVerifier implementation. The
-        // rest of the application only knows Authentication and UserRepository.
-        'provider' => Env::get('AUTH_PROVIDER', 'clerk'),
-        'clerk_issuer' => $clerkIssuer,
-        'clerk_jwks_url' => $clerkJwksUrl,
-        'clerk_audience' => Env::get('CLERK_AUDIENCE', ''),
-        'clock_skew_s' => Env::getInt('AUTH_CLOCK_SKEW_S', 60),
     ],
     'python' => [
         'bin' => Env::get('PYTHON_BIN', ''),

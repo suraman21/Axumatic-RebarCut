@@ -68,7 +68,8 @@ return [
                 Assert::true(
                     stripos($statement, 'CREATE TABLE') === 0
                     || stripos($statement, 'INSERT') === 0
-                    || stripos($statement, 'ALTER TABLE') === 0,
+                    || stripos($statement, 'ALTER TABLE') === 0
+                    || stripos($statement, 'DROP TABLE') === 0,
                     'unexpected statement start in ' . basename($file) . ': ' . substr($statement, 0, 40)
                 );
             }

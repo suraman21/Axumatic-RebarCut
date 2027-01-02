@@ -32,23 +32,19 @@ const STEPS = [
 ];
 
 const FEATURES = [
-  'Private by default — your data stays yours',
+  'Fast, server-side cutting plans',
   'Waste, accounted for — reduce cost',
   'Traceable by design — full transparency',
 ];
 
 const FAQ = [
   {
-    q: 'Do I need an account?',
-    a: 'Yes. Sign in with your Clerk account to open your private workspace.',
-  },
-  {
     q: 'Which schedules can I upload?',
     a: 'You can bring .xlsx, .xlsm and .csv Bar Bending Schedules. Review the detected mapping and any flagged rows before running the optimisation.',
   },
   {
-    q: 'Is my workspace shared?',
-    a: 'No. The workspace is private to your RebarCut account. Ownership checks still apply to schedules, plans and exports.',
+    q: 'Where are my schedules stored?',
+    a: 'Schedules and plans are stored by this RebarCut installation. Back up its storage directory to keep them safe.',
   },
   {
     q: 'How are optimality labels determined?',
@@ -112,7 +108,7 @@ export function Landing() {
               </div>
               <p className="reference-hero__assurance">
                 <IconCheck width={15} height={15} />
-                Sign in to keep your workspace private.
+                Upload a schedule and review your cutting plan.
               </p>
             </div>
             <div className="reference-hero__visual">
@@ -236,7 +232,7 @@ export function Landing() {
                   <br />
                   schedule count.
                 </h2>
-                <p>Open a private workspace and turn your BBS into a cutting plan.</p>
+                <p>Open your workspace and turn your BBS into a cutting plan.</p>
               </div>
               <div className="reference-final__action">
                 <AppLink to="/app" className="btn reference-button reference-button--light">
@@ -245,7 +241,7 @@ export function Landing() {
                 </AppLink>
                 <span className="reference-final__note">
                   <IconCheck width={14} height={14} />
-                  Sign in to continue
+                  Excel, PDF and CSV exports
                 </span>
               </div>
             </div>

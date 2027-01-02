@@ -64,9 +64,6 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="site-header__actions">
-          <AppLink to="/sign-in" className="btn btn--quiet">
-            Sign in
-          </AppLink>
           <AppLink to="/app" className="btn btn--primary btn--sm site-header__cta">
             Open your workspace
             <IconArrow width={14} height={14} />

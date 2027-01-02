@@ -12,7 +12,7 @@ optimise per (diameter, grade) group with one chosen stock length → present
 patterns, offcuts and waste breakdown → export Excel and PDF.
 
 **Non-goals (MVP):** CAD/DXF import, multi-stock-length mixing, inventory of
-offcuts across jobs, multi-user accounts, barcode/labels, BVBS (V2), any resident
+offcuts across jobs, user administration, barcode/labels, BVBS (V2), any resident
 service, any user-side computation.
 
 **Explicitly out of the critical path:** payments, marketing site, mobile apps.
@@ -50,7 +50,7 @@ flowchart LR
   U[Fabricator / contractor] -->|HTTPS| B[Browser<br/>React + TypeScript SPA]
   B -->|JSON API| W[PHP 8.2 app<br/>Apache + PHP-FPM]
   W -->|read/write| DB[(MariaDB 11.4)]
-  W -->|store files| FS[(account filesystem<br/>storage/ outside web root)]
+  W -->|store files| FS[(hosting filesystem<br/>storage/ outside web root)]
   W -->|proc_open<br/>argv array, no shell| P[Python 3.12 CLI<br/>optimizer.cli + OR-Tools]
   P -->|result JSON file| W
   P -.->|never listens| X[no port, no daemon]
@@ -70,7 +70,7 @@ a path derived from user input.
 
 | Module | Responsibility | Must not |
 |---|---|---|
-| `Http/` | routing, auth/session, JSON in/out, status codes, rate limiting | contain business rules |
+| `Http/` | routing, JSON in/out, status codes, rate limiting | contain business rules |
 | `Spreadsheet/` | reader client and row validation, header detection with confidence; the `.xlsx` writer and the cutting-plan report workbook (no PhpSpreadsheet) | recalculate cutting lengths; silently drop rows |
 | `Job/` | group derivation, job JSON build, idempotency key, persistence, result validation and storage | trust the result file without schema + invariant checks |
 | `Process/` | `proc_open` argv invocation, env, cwd, deadlines, termination, stderr capture, exit-code mapping | build a shell string; pass user text into a path |
@@ -94,7 +94,6 @@ come from the API.
 
 | Area | Responsibility |
 |---|---|
-| Identity | Shared Clerk publishable configuration and session tokens; no secret key |
 | Upload/mapping | Select a schedule and send it or the operator's mapping to PHP |
 | Calculate | Send integer cutting parameters to `POST /api/optimisations` |
 | Results | Render API labels, coverage and a bounded initial bar list; fetch history on demand |
@@ -156,7 +155,7 @@ sequenceDiagram
   participant P as python3 optimizer.cli
   B->>W: POST /api/optimisations {upload_id, mapping_version, params}
   W->>W: validate params (stock, kerf, trim, min offcut, groups)
-  W->>L: acquire account lock (depth 1)
+  W->>L: acquire upload lock (depth 1)
   alt lock busy
     W-->>B: 429 {retry_after_s}
   end
@@ -232,7 +231,7 @@ one code and one user-facing sentence.
 | `E2003` | rows failed validation | 422 | after fix | "N rows have errors. Fix them or exclude them to continue." |
 | `E2004` | no rows selected | 422 | after fix | "No rows are selected for optimisation." |
 | `E3001` | no stock length fits the longest cut | 422 | after fix | "A 5,400 mm cut does not fit a 6,000 mm bar with kerf and end trim. Choose a longer bar." |
-| `E3002` | account busy (lock held) | 429 | yes, after `retry_after_s` | "Another optimisation is running. Retrying in N seconds." |
+| `E3002` | optimisation busy (lock held) | 429 | yes, after `retry_after_s` | "Another optimisation is running. Retrying in N seconds." |
 | `E3003` | solve exceeded the wall-clock deadline | 504 | yes, once, then reduce | "The optimisation took too long and was stopped. Try a smaller schedule or a single diameter group." |
 | `E3004` | result failed validation | 500 | no; alert | "The optimiser returned an unusable result. This has been logged." |
 | `E3005` | optimiser unavailable (no interpreter/import) | 503 | no; Phase 0 issue | "The optimisation engine is not available on this server." |
@@ -257,7 +256,7 @@ Single PHP config file (`config/app.php`, not committed with real values) plus a
 | `python.wall_deadline_s` | PHP hard deadline | `60` |
 | `limits.max_upload_bytes` | enforced server-side too | `10485760` |
 | `limits.max_rows` | guard against absurd schedules | `20000` |
-| `defaults.kerf_mm` / `trim_mm` / `min_reusable_offcut_mm` | per-account defaults | `5` / `20` / `1000` |
+| `defaults.kerf_mm` / `trim_mm` / `min_reusable_offcut_mm` | workspace defaults | `5` / `20` / `1000` |
 | `allowlists.diameters_mm` | validated on import | `[6,8,10,12,14,16,20,24,25,28,32,36,40]` |
 | `allowlists.grades` | validated on import | `["B400BWR","B500BWR","B500B","Grade 60"]` |
 | `storage.*` | absolute paths outside the web root | `/home/USER/rebar/storage/...` |
@@ -277,7 +276,7 @@ refuses to run with its placeholder token.
 | Result JSON size | ≤ 2 MB | 8 MB | stored per optimisation |
 | Upload | ≤ 10 MB | 20 MB | enforced twice (client + server) |
 | Python peak RSS | ≤ 200 MB | 512 MB | probe |
-| Concurrent solves per account | 1 | 1 | lock table |
+| Concurrent solves per upload | 1 | 1 | lock table |
 | Failed solves per 100 valid jobs | 0 | 1 | audit query |
 | Availability | hosting uptime | — | no independent SLA |
 
@@ -293,7 +292,6 @@ Threats and the specific control for each:
 | Path traversal via filename | server-generated storage names; original name kept only as a display column |
 | Shell injection via `proc_open` | argv array form only; no shell string anywhere; paths never derived from user input except the validated job id |
 | Resource exhaustion by a huge schedule | `max_rows`, per-group piece count guard, time budget, lock |
-| Enumeration of other users' jobs | ids are UUIDv4; every endpoint checks ownership |
 | Information disclosure via errors | error taxonomy only; correlation id; no paths |
 | PII in logs | no sheet contents in logs; only ids, counts and timings |
 | Probe left on the server | token-guarded, documented deletion step, not deployed in release |
@@ -307,7 +305,7 @@ web-served directory; PHP files `644`, directories `755`, private dirs `700`;
 ## 11. Observability
 
 * **Job audit trail** (the primary instrument): one row per optimisation with
-  `job_id`, user, upload, mapping version, params hash, groups, pieces, bars,
+  `job_id`, upload, mapping version, params hash, groups, pieces, bars,
   optimality labels, gap, timings (parse, solve, total), exit code, error code.
   This is what "failed solves per 100 jobs" is computed from.
 * **Solver self-report**: each group returns `solver`, `cg_iterations`,
@@ -328,7 +326,7 @@ web-served directory; PHP files `644`, directories `755`, private dirs `700`;
   config/app.php
   public/                          ← document root for the subdomain
     index.php  assets/  .htaccess
-/home/USER/var/venv/               shared Python venv (one per account)
+/home/USER/var/venv/               shared Python venv for the hosting workspace
 ```
 
 * Document root points at `public/`, never the repository root.
@@ -387,9 +385,10 @@ Tracked as tasks, but listed here so they are not lost:
 2. **Weight display** — show `kg` alongside `mm` (using `d²/162`)? *Needs user input.*
 3. **Multi-sheet selection** — allow optimising several sheets as one job
    (typical: one workbook per structure level)? Assumed yes; confirm.
-4. **Offcut policy** — is the "reusable offcut" threshold per account, per
-   diameter, or per saw? Assumed per account in MVP.
+4. **Offcut policy** — is the "reusable offcut" threshold per workspace, per
+   diameter, or per saw? Assumed per workspace in MVP.
 5. **Volume ceiling** — what is the largest realistic BBS in pieces? Determines
    whether `max_rows=20000` is generous or restrictive.
-6. **Multi-tenancy** — single account for one company, or several companies on
-   one installation? Assumed single-tenant in MVP; affects auth and quotas.
+6. **Multi-tenancy** — not part of this workspace. A future design would require
+   a new ADR and explicit isolation requirements; no account or quota system is
+   part of the current MVP.

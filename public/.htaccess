@@ -17,12 +17,6 @@
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
-<IfModule mod_setenvif.c>
-    # Apache/CGI may otherwise hide the Bearer header from PHP. The front
-    # controller also accepts REDIRECT_HTTP_AUTHORIZATION as a fallback.
-    SetEnvIf Authorization "^(.+)$" HTTP_AUTHORIZATION=$1
-</IfModule>
-
 <IfModule mod_headers.c>
     # Bundle names contain a content hash, so they can be cached forever. The
     # HTML is sent with `Cache-Control: no-store` by App\Http\Html instead, which

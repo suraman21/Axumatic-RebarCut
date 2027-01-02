@@ -21,7 +21,7 @@ function notifyRouteListeners(): void {
 }
 
 /**
- * Clerk and other SPA widgets can change the URL without emitting popstate.
+ * SPA widgets can change the URL without emitting popstate.
  * Observe those writes as well as native browser navigation. The wrappers are
  * chained with any existing patch, rather than replacing it.
  */
@@ -49,7 +49,7 @@ function subscribe(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);
 
   // The Navigation API covers pushState/replaceState in supporting browsers.
-  // Elsewhere, use the same history observer approach as Clerk's router.
+  // Elsewhere, observe the same history writes directly.
   const navigation = getNavigation();
   if (navigation) {
     navigation.addEventListener('currententrychange', listener);

@@ -22,13 +22,13 @@ script ends with a PASS/FAIL table.
 
 | Suite | Command | Current size | What a failure means |
 |---|---|---|---|
-| PHP unit | `php tests\php\run.php` | 298 tests / 2 345 assertions | a logic regression in `app/` — no DB, no Python involved |
+| PHP unit | `php tests\php\run.php` | 287 tests / 2 272 assertions | a logic regression in `app/` — no DB, no Python involved |
 | PHP smoke | `php tests\php\smoke.php` | 1 scenario | the front controller cannot route `/api/health` or returns non-JSON |
 | Front end | `npm run build` | strict `tsc` + 1 bundle | a TypeScript error or a broken import in `resources/` |
-| Front-end consistency | `python3 tools/check_frontend.py` | 211 selectors / 38 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
-| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 87 tests | solver invariants, the health-probe contract, or the schedule reader broke |
+| Front-end consistency | `python3 tools/check_frontend.py` | 359 selectors / 41 tokens | a class used in TSX but missing from the stylesheet, an undeclared token, a duplicated top-level selector, unbalanced braces |
+| Python unit | `.venv\Scripts\python.exe -m unittest discover -s tests` | 118 tests | solver invariants, the health-probe contract, or the schedule reader broke |
 | Engine probe | `.venv\Scripts\python.exe optimizer\health_probe.py` | 1 JSON line | OR-Tools or a solver is missing from the venv |
-| Migrations | `php tools\migrate.php --status` | 3 files | the database is unreachable or the schema is behind/ahead |
+| Migrations | `php tools\migrate.php --status` | 5 files | the database is unreachable or the schema is behind/ahead |
 | Oracle | `tools\validate.py --trials 120 --seed 13` | 120 instances | the solver disagrees with an exact MIP |
 | Docs | `tools\check_docs.py` | 37 files | a broken link/heading/claim-tag slipped in |
 | Schedule at scale | `python3 tools/benchmark_parse.py --sizes 500,2000,5000,10000` | 8 runs (csv + xlsx) | the reader slowed down unexpectedly, or the generated schedule no longer matches the customer layout |
@@ -37,12 +37,8 @@ script ends with a PASS/FAIL table.
 | PDF, independent reader | `python3 tools\pdf_check.py --stock 12m` (also `6m`, `--bars 2000`) | 3 pages / A4 / 248 filled rectangles / `Page 1 of 3` | a real PDF reader (pypdf) can no longer read the file, the text stopped being extractable, `Ø` was lost in transcoding, or the bars are no longer drawn |
 | Plan alternatives | `python3 tools/plan_alternatives.py --stock 12m` | Ø16: 13 patterns / 10 plans / 3 two-pattern | the enumeration disagrees with the engine's bar count, or a plan no longer reconciles the demand — it is the OR-Tools-free second opinion |
 
-The authentication tests use public, precomputed JWT vectors
-(`tests/fixtures/clerk-jwt-vectors.json`) to exercise real RS256 verification,
-tamper rejection, audience/expiry checks and cross-user ownership. The fixture
-contains only a public JWK and signed tokens, never private key material or a
-deployment credential. Frontend tests additionally run with
-`npm run test:frontend` (11 tests), including fresh Bearer-token attachment.
+Frontend tests additionally run with `npm run test:frontend`; they cover the
+request contract and ensure API calls do not attach an authorization header.
 
 Notes that matter when reading a failure:
 

@@ -13,9 +13,8 @@ use RuntimeException;
  * — write once, read whole, list newest-first — which is exactly what a file per
  * record does well, needs no schema migration on a customer's cPanel box, and
  * can be tested here (the sandbox has no MySQL driver, so PDO code would ship
- * unexecuted). The database stays the home of accounts and settings; when
- * multi-user arrives a `PdoStore` implements the same methods and nothing in the
- * API changes.
+ * unexecuted). Operational settings may use MariaDB, but schedules and plans
+ * have no user ownership metadata in this file store.
  *
  * Layout under the storage root:
  *
@@ -63,10 +62,9 @@ final class FileStore
      * Adopt an uploaded file into the store.
      *
      * @param string $tmpPath where PHP put the upload (moved, not copied)
-     * @param array<string,mixed> $extra fields merged into meta.json
      * @return array<string,mixed> the stored record
      */
-    public function createUpload(string $tmpPath, string $filename, string $sha256, array $extra = []): array
+    public function createUpload(string $tmpPath, string $filename, string $sha256): array
     {
         $extension = self::extensionOf($filename);
         if ($extension === '') {
@@ -82,7 +80,7 @@ final class FileStore
             throw new RuntimeException('the uploaded file could not be stored');
         }
 
-        $record = array_merge($extra, [
+        $record = [
             'id' => $id,
             'kind' => 'upload',
             'filename' => $filename,
@@ -93,7 +91,7 @@ final class FileStore
             // Millisecond key for ordering only: two uploads in the same second
             // still list newest-first (the ISO field stays for display).
             'uploaded_ms' => microtime(true),
-        ]);
+        ];
 
         $this->writeJson($directory . DIRECTORY_SEPARATOR . 'meta.json', $record);
 
@@ -145,23 +143,16 @@ final class FileStore
     }
 
     /**
-     * Newest first. The optional predicate is applied before the limit so an
-     * owner's older records are not hidden by other users' newer records.
-     * Authorization remains in the caller (SchedulesApi), not in this storage
-     * primitive; the predicate only receives a stored record.
+     * Newest first.
      *
-     * @param null|callable(array<string,mixed>):bool $filter
      * @return list<array<string,mixed>>
      */
-    public function listUploads(int $limit = 50, ?callable $filter = null): array
+    public function listUploads(int $limit = 50): array
     {
         $records = [];
         foreach ($this->directories($this->uploadsRoot()) as $directory) {
             $record = $this->readJson($directory . DIRECTORY_SEPARATOR . 'meta.json');
             if ($record === null || ($record['kind'] ?? '') !== 'upload') {
-                continue;
-            }
-            if ($filter !== null && !$filter($record)) {
                 continue;
             }
             $records[] = $record;
@@ -200,11 +191,9 @@ final class FileStore
     }
 
     /**
-     * @param null|callable(array<string,mixed>):bool $filter applied before the
-     *        result limit, just like listUploads()
      * @return list<array<string,mixed>>
      */
-    public function listPlans(?string $uploadId = null, int $limit = 50, ?callable $filter = null): array
+    public function listPlans(?string $uploadId = null, int $limit = 50): array
     {
         $records = [];
         $files = glob($this->plansRoot() . DIRECTORY_SEPARATOR . '*.json') ?: [];
@@ -214,9 +203,6 @@ final class FileStore
                 continue;
             }
             if ($uploadId !== null && ($record['upload_id'] ?? '') !== $uploadId) {
-                continue;
-            }
-            if ($filter !== null && !$filter($record)) {
                 continue;
             }
             $records[] = $record;
@@ -231,20 +217,18 @@ final class FileStore
      * not solve the same schedule twice: the second call returns the stored plan
      * instead of starting the engine again.
      *
-     * @param null|callable(array<string,mixed>):bool $filter
      * @return array<string,mixed>|null
      */
     public function findPlanByRequest(
         string $uploadId,
         string $requestKey,
         int $ttlSeconds = 600,
-        ?callable $filter = null,
     ): ?array {
         if ($requestKey === '') {
             return null;
         }
         $now = microtime(true);
-        foreach ($this->listPlans($uploadId, 200, $filter) as $record) {
+        foreach ($this->listPlans($uploadId, 200) as $record) {
             if ((string) ($record['request'] ?? '') !== $requestKey) {
                 continue;
             }

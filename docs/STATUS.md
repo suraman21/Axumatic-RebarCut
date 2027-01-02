@@ -69,7 +69,7 @@ are separate risks and both are documented.
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
 | **Process layer**: `proc_open` argv-array spawn, wall-clock deadline, non-blocking drain, output cap that refuses to parse half a result | `app/Process/{PythonRunner,ProcessResult,ProcessException}.php` |
 | **Engine health probe**: `/api/health` executes `optimizer/health_probe.py` and reports python/OR-Tools/GLOP-SCIP-CBC instead of merely checking a file exists | `optimizer/health_probe.py`, `app/Http/Health.php::parseProbe` |
-| **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
+| **Schema**: cutting-plan tables in forward-only migrations; cleanup migration `0005` provides removal of account identity and ownership records while retaining schedules and plans (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
 | **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
 | **Python tests: 35** (solver 8, health probe 5, schedule reader 22) | `tests/`, `optimizer/` |
 | **Reading the values, not only the headings** (ADR-0019): evidence functions for diameter/length/quantity, inference that may contradict a heading, per-table judgement, tables side by side split into `segment`s, subtotal rows skipped and named, attention items carrying a severity so `stats.questions` counts only what a human must answer | `optimizer/bbs.py` (`infer_columns`, `_diameter_evidence`, `_quantity_evidence`, `_length_evidence`, `split_segments`, `_summary_rows`), `docs/ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md` |
@@ -145,7 +145,6 @@ it. When you do, this table is updated with the date and the command output.
 
 | ID | Task | Owner |
 |---|---|---|
-| V2-05 | After Clerk connection, verify `/account` and the Android Account → Profile flow, including available security controls | user |
 | P0-01 | Clone, copy `.env.example` → `.env`, run `scripts\doctor.ps1` | user |
 | P0-02 | Run `scripts\setup.ps1`, report the summary lines | user |
 | P0-03 | Run `scripts\test.ps1`, report the suite table | user |
@@ -153,8 +152,8 @@ it. When you do, this table is updated with the date and the command output.
 | P0-04b | Run `php tools\migrate.php` and paste the output — first real test of the schema | user |
 | P0-04c | Open `/` and `/app`, report anything that looks wrong (spacing, contrast, mobile) — the agent cannot see a rendered page | user |
 | P0-05 | Report any failures; agent fixes and adds a regression test | both |
-| P1-01 | PHP skeleton completion: session/CSRF, error handler wiring, request object | agent |
-| P1-02b | Migrations `0001`–`0003` written; waiting on your run to confirm on MariaDB 10.4 | user |
+| P1-01 | PHP request layer verification: JSON-only writes and same-origin checks | agent |
+| P1-02b | Back up the database, then apply migrations `0001`–`0005` and confirm the cleanup on MariaDB 10.4 | user |
 | P0-04d | Import your workbook at `/app/uploads` — **the new screen should go straight to a preview**; report any question it asks that it should have answered itself, then run 12 m and open the plan | user |
 | P4-07 | Open the PDF on your PC and print it — one page of answer, then the bars (P3-04 marked done from the sandbox) | user |
 | P2-13 | Tie-break among equally short plans (largest smallest offcut, then fewest patterns) | agent |
@@ -223,6 +222,25 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ## 9. Session log
 
 Newest first. One entry per session; facts and file paths.
+
+### 2026-12-28 — agent — account authentication removed
+
+- Removed the web and Flutter sign-in/sign-up and account surfaces, provider
+  session handling, Bearer-token requests, PHP authentication/ownership classes,
+  related configuration and authentication tests. The workspace now calls the
+  existing import, optimisation, history and export API directly.
+- Added forward-only migration `0005_remove_account_authentication.sql` and
+  [ADR-0034](ADR/0034-remove-account-authentication.md). Existing migration
+  files remain unchanged. Back up the database before applying `0005`; it
+  removes account identity/ownership records but retains schedules and plans.
+- Verified: PHP-WASM 8.4.29 reported 287 tests / 2,272 assertions / 0 failures;
+  frontend typecheck, production build and 12/12 frontend tests passed; Python
+  reported 118 tests passing; frontend consistency and documentation checks
+  passed.
+- Not verified: native PHP and MariaDB migration execution, real browser flows,
+  Flutter/Dart analysis/tests and Android builds (those SDKs/drivers are not
+  available in this sandbox). The PHP-WASM front-controller smoke test cannot
+  run here because its PDO driver is unavailable.
 
 ### 2026-12-28 — agent — shared account profile and settings
 
