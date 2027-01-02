@@ -18,8 +18,8 @@ declare(strict_types=1);
  */
 return [
     'framework' => 'Laravel',
-    'version' => '13',
-    'minimum_php_version_id' => 80300,
+    'version' => '12',
+    'minimum_php_version_id' => 80200,
     'required_extensions' => [
         'ctype',
         'curl',
