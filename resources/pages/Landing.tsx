@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { AppLink } from '../components/MarketingChrome';
 import { BrandMark } from '../components/Brand';
 import {
@@ -20,6 +21,62 @@ const NAV = [
   { href: '#results', label: 'Results' },
   { href: '#faq', label: 'FAQ' },
 ];
+
+const REVEAL_SELECTOR = [
+  '.landing-hero__copy',
+  '.landing-hero__visual',
+  '.landing-hero__bottom',
+  '.landing-proof__grid',
+  '.landing-section-head',
+  '.landing-workflow__grid',
+  '.landing-bento',
+  '.landing-results__copy',
+  '.landing-results__card',
+  '.landing-faq__list',
+  '.landing-cta__panel',
+  '.landing-footer__top',
+  '.landing-footer__bottom',
+].join(',');
+
+function useLandingMotion(): void {
+  useLayoutEffect(() => {
+    const elements = Array.from(document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR));
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduceMotion || !('IntersectionObserver' in window)) {
+      elements.forEach((element) => element.classList.add('is-visible'));
+      return;
+    }
+
+    elements.forEach((element, index) => {
+      element.classList.add('landing-reveal-ready');
+      element.style.transitionDelay = `${(index % 4) * 70}ms`;
+    });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' },
+    );
+
+    elements.forEach((element) => observer.observe(element));
+
+    return () => {
+      observer.disconnect();
+      elements.forEach((element) => {
+        element.classList.remove('landing-reveal-ready');
+        element.style.transitionDelay = '';
+      });
+    };
+  }, []);
+}
 
 const WORKFLOW = [
   {
@@ -248,6 +305,8 @@ function LandingFooter() {
 }
 
 export function Landing() {
+  useLandingMotion();
+
   return (
     <div className="landing-page">
       <a className="skip-link" href="#main">
@@ -259,9 +318,6 @@ export function Landing() {
         <section className="landing-hero">
           <div className="landing-shell landing-hero__grid">
             <div className="landing-hero__copy">
-              <div className="landing-kicker">
-                <span aria-hidden="true" /> REINFORCEMENT CUTTING, SIMPLIFIED
-              </div>
               <h1>
                 <span className="landing-hero__title-line">From BBS</span>
                 <span className="landing-hero__title-line">
