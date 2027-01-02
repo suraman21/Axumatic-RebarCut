@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), review the user-provided target evidence, rerun `php tools/target_check.php`, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
+**Updated:** 2026-12-28 · **Mode:** PC-independent sandbox work; current target is a small VPS (2 vCPU / 2 GB RAM starting profile, measured scaling to 4 vCPU / 8 GB RAM) · **Next action:** continue Step 1 (P7-01–P7-06), obtain and review the staging/cPanel `php tools/laravel13_check.php` output and host-gate evidence before the Composer update, and complete the remaining Step 1 integration checks; do not start P7-07. Architecture: [ADR-0034](ADR/0034-laravel-13-session-and-passport-authentication.md), [ADR-0035](ADR/0035-email-google-and-recovery-policy.md), [ADR-0036](ADR/0036-email-signup-and-reset-otp.md), [ADR-0038](ADR/0038-pc-independent-hosted-targets.md), [ADR-0039](ADR/0039-self-contained-composer-small-vps.md).
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
@@ -31,7 +31,8 @@ those target commands. No credentials were included.
   probe reported missing `pdo`, while the user also reported that Composer's
   platform check confirmed `ext-pdo` and Laravel booted and connected successfully.
   The case-insensitive probe correction is committed as `04d8040`; a target rerun
-  is still required.
+  is still required; the requested staging/cPanel probe rerun and saved output
+  are pending.
 - **Backups and migration:** before migration, the user created a database dump
   with 14 table definitions (reported SHA-256 prefix `1382D18DB37A…`) and a storage
   archive (reported SHA-256 prefix `FF27FDF72BA6…`). `tools/migrate.php` applied
@@ -47,7 +48,7 @@ those target commands. No credentials were included.
 
 | Phase | State | Gate to leave it |
 |---|---|---|
-| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual target `php tools/target_check.php` PASS, migration and `/api/health` evidence |
+| 0 — runtime and dependency readiness | **doing**: user reports PHP 8.3.16, Laravel boot, MariaDB migration and health success; the corrected probe needs a target rerun and remaining integration evidence is pending | Actual staging/cPanel `php tools/laravel13_check.php` PASS plus saved Apache/vendor/email/`proc_open` evidence, migration and `/api/health` evidence |
 | 1 — spreadsheet ingestion | **built; real-file accuracy coverage remains** | ≥ 95% auto-mapping on the agreed real files; 2,000 rows within budget |
 | 2 — optimiser integration | **built; target process execution remains to be proven** | 20 schedules end-to-end on an available target, zero failed jobs, labels verified |
 | 3 — results and exports | **built** | Results screen, drawings, cutting list, browser printing, CSV, XLSX and PDF verified on the target |
@@ -135,8 +136,8 @@ has actually run and its output is recorded here.
 | ID | Task | Owner / environment |
 |---|---|---|
 | P7-02 | Configuration-driven requirements and upgrade runbook | **done** — code, tests and `docs/LARAVEL-UPGRADE.md` |
-| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user reports PHP 8.3.16 and successful database connection; corrected case-insensitive probe is committed as `04d8040`, target rerun pending |
-| P7-04 | Install and lock Laravel dependencies | **doing** — Actions passed through run `53228004843`; user reports Composer platform and Laravel boot success; retain rollback |
+| P7-03 | Prove an available PHP 8.3+ runtime and Composer | user reports PHP 8.3.16 and successful database connection; the requested staging/cPanel probe output and saved Apache/vendor/email/`proc_open` evidence remain pending |
+| P7-04 | Install and lock Laravel dependencies | **blocked** — staging/cPanel host gate is not yet evidenced; review Laravel `^13.0`, Fortify `^1.45.0`, and Passport `^13.15.0`, then resolve and commit the lock/vendor tree after the gate passes |
 | P7-05 | Validate the Laravel foundation in staging | **doing** — user-reported artisan/about/route:list and HTTP-kernel health checks succeeded; email and remaining staging checks remain; legacy front controller stays active |
 | P7-06 | Validate additive schema and binary-UUID integration | **doing** — user reports migration 5 applied/0 pending; binary-UUID integration and corrected probe rerun remain |
 | P5-01 | Select the current deployment environment | **done** — small VPS shape and starting profile selected; provider remains unconfirmed |
@@ -151,6 +152,7 @@ has actually run and its output is recorded here.
 | Item | Blocked by | Owner |
 |---|---|---|
 | Corrected target probe rerun and remaining binary-UUID/integration evidence | Probe casing fix is committed; target rerun and integration results are pending | user-provisioned target; agent records results |
+| Staging/cPanel host gate and host-gated Composer update | Raw `php tools/laravel13_check.php` output plus Apache routing, Composer/vendor, email, and web-SAPI `proc_open` evidence has not been supplied | user-provisioned staging/cPanel; agent reviews before P7-04 |
 | Any small-VPS compatibility claim | Provider, credentials and server access are not confirmed | target owner when available |
 | Phase 1 real-file accuracy completion | 3–5 anonymised real BBS fixtures are still needed | user input, independent of PC setup |
 
@@ -211,6 +213,12 @@ than treating either sandbox timing as a hosting result.
 Newest first. One entry per session; facts and file paths. Earlier entries are
 historical; ADR-0038 supersedes their local-PC and deferred-hosting sequencing,
 and ADR-0039 records the later small-VPS/dependency-delivery decisions.
+
+### 2026-12-28 — agent — upgrade runbook and host-gate handoff
+- Did: expanded the upgrade runbook to cover backups, `composer outdated`, audit and lockfile review, staging tests, migrations, cache/configuration review, rollback, and documentation updates; documented saving the requested `php tools/laravel13_check.php` output and separate Apache/vendor/email/`proc_open` evidence.
+- Verified: `git diff --check`, `python3 tools/check_docs.py` (63 files, 0 problems), and `python3 tools/check_frontend.py` (0 problems) passed for the documentation update.
+- Blocked: no raw staging/cPanel probe output has been committed or provided in this session. The requested Laravel `^13.0` constraint review and Composer resolution/lock regeneration remain host-gated; existing lock/vendor files were not changed.
+- Next: run `php tools/laravel13_check.php` on staging/cPanel, save the raw JSON under `docs/hosting-evidence/`, and provide the additional host-gate evidence for review before the dependency update.
 
 ### 2026-12-28 — agent — version-neutral target configuration
 - Did: kept `config/laravel.php` as the source for framework/version, PHP floor and extensions; moved evaluation to `TargetRequirements` and added canonical `tools/target_check.php`, with Laravel 13 compatibility wrappers.
