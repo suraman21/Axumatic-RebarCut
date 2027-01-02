@@ -1,5 +1,6 @@
 import { AppLink, SiteFooter, SiteHeader } from '../components/MarketingChrome';
 import { LandingBrandMark } from '../components/LandingBrand';
+import { FeatureVisual, WorkspacePreview } from '../components/LandingVisuals';
 import {
   IconArrow,
   IconBolt,
@@ -115,10 +116,7 @@ export function Landing() {
               </p>
             </div>
             <div className="reference-hero__visual">
-              <img
-                src="/assets/images/hero-workspace.png"
-                alt="Axumatic RebarCut dashboard showing stock bars, utilisation, saving time and export options"
-              />
+              <WorkspacePreview />
             </div>
           </div>
         </section>
@@ -201,10 +199,7 @@ export function Landing() {
               </AppLink>
             </div>
             <div className="reference-features__visual">
-              <img
-                src="/assets/images/feature-rebar.png"
-                alt="Bundle of steel rebar with a 97.3 percent utilisation rate card"
-              />
+              <FeatureVisual />
             </div>
           </div>
         </section>
