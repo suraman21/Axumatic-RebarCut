@@ -27,6 +27,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Arena preview hostnames are dynamic; this is a development-only server.
+    allowedHosts: true,
     proxy: {
       // Dev server: relative /api calls reach the PHP app on 8080, so the
       // browser never needs CORS or a hard-coded host.
