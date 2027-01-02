@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/app.css';
 import './styles/landing.css';
+import './styles/workspace.css';
 
 const host = document.getElementById('root');
 if (!host) {
