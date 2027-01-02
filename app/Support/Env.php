@@ -83,22 +83,10 @@ final class Env
     public static function get(string $key, ?string $default = null): ?string
     {
         $value = getenv($key);
-        // Laravel's Dotenv repository may populate $_ENV/$_SERVER without
-        // calling putenv(). Keep the legacy reader usable in both runtimes.
         if ($value === false || $value === '') {
-            $value = $_ENV[$key] ?? $_SERVER[$key] ?? null;
-        }
-        if ($value === null || $value === '') {
             return $default;
         }
-        if (is_bool($value)) {
-            return $value ? '1' : '0';
-        }
-        if (!is_scalar($value)) {
-            return $default;
-        }
-
-        return (string) $value;
+        return $value;
     }
 
     public static function getInt(string $key, int $default): int

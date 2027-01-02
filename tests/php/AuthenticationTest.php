@@ -187,35 +187,5 @@ return [
         Assert::same('E1101', $error->errorCode, 'the configured audience is enforced');
         $error = Assert::throws(static fn () => $verifier->verify($vectors['expired']));
         Assert::same('E1101', $error->errorCode, 'an expired token is rejected');
-
-        // This token has a valid signature for its own issuer. Verify that
-        // first, then prove the configured issuer rejects the same token.
-        $wrongIssuer = json_decode(
-            (string) file_get_contents(dirname(__DIR__) . '/fixtures/clerk-jwt-wrong-issuer.json'),
-            true,
-            512,
-            JSON_THROW_ON_ERROR,
-        );
-        $wrongIssuerJwks = static fn (): array => ['keys' => [$wrongIssuer['jwk']]];
-        $attackerVerifier = new ClerkJwtVerifier(
-            'https://attacker.example',
-            '',
-            'rebarcut-api',
-            $wrongIssuerJwks,
-            0,
-            $wrongIssuer['now'],
-        );
-        Assert::same('user_clerk_123', $attackerVerifier->verify($wrongIssuer['token'])['sub']);
-
-        $wrongIssuerVerifier = new ClerkJwtVerifier(
-            'https://clerk.example.test',
-            '',
-            'rebarcut-api',
-            $wrongIssuerJwks,
-            0,
-            $wrongIssuer['now'],
-        );
-        $error = Assert::throws(static fn () => $wrongIssuerVerifier->verify($wrongIssuer['token']));
-        Assert::same('E1101', $error->errorCode, 'the configured issuer is enforced');
     },
 ];

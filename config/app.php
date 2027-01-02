@@ -23,42 +23,7 @@ $clerkJwksUrl = (string) Env::get(
     $clerkIssuer !== '' ? $clerkIssuer . '/.well-known/jwks.json' : '',
 );
 
-// The same file is read by the dependency-free legacy front controller and by
-// Laravel. Use Laravel's env() when available, with the legacy reader as a
-// fallback; this keeps APP_KEY and the other new keys visible in both modes.
-$laravelEnv = static function (string $key, mixed $default = null): mixed {
-    if (function_exists('env')) {
-        return env($key, $default);
-    }
-    if (is_bool($default)) {
-        return Env::getBool($key, $default);
-    }
-    if (is_int($default)) {
-        return Env::getInt($key, $default);
-    }
-
-    return Env::get($key, is_string($default) || $default === null ? $default : null);
-};
-
 return [
-    // Laravel configuration keys. The legacy nested "app" key is retained
-    // below so the existing custom PHP front controller keeps working.
-    'name' => $laravelEnv('APP_NAME', 'Axumatic RebarCut'),
-    'env' => $laravelEnv('APP_ENV', 'production'),
-    'debug' => $laravelEnv('APP_DEBUG', false),
-    'url' => $laravelEnv('APP_URL', 'http://127.0.0.1:8080'),
-    'timezone' => $laravelEnv('APP_TIMEZONE', 'UTC'),
-    'locale' => $laravelEnv('APP_LOCALE', 'en'),
-    'fallback_locale' => $laravelEnv('APP_FALLBACK_LOCALE', 'en'),
-    'faker_locale' => $laravelEnv('APP_FAKER_LOCALE', 'en_US'),
-    'cipher' => 'AES-256-CBC',
-    'key' => $laravelEnv('APP_KEY', ''),
-    'previous_keys' => array_filter(explode(',', (string) $laravelEnv('APP_PREVIOUS_KEYS', ''))),
-    'maintenance' => [
-        'driver' => $laravelEnv('APP_MAINTENANCE_DRIVER', 'file'),
-        'store' => $laravelEnv('APP_MAINTENANCE_STORE', 'file'),
-    ],
-
     'app' => [
         'name' => Env::get('APP_NAME', 'Axumatic RebarCut'),
         'env' => Env::get('APP_ENV', 'production'),

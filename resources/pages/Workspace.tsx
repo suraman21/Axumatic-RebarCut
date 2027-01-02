@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { UserButton } from '@clerk/react';
 import {
   ApiError,
   fetchPlan,
@@ -477,7 +478,11 @@ export function Workspace({ path }: { path: string }) {
           </nav>
           <div className="topbar__actions">
             {fileLabel ? <span className="topbar__title">{fileLabel}</span> : null}
-            <span className="pill">No account needed</span>
+            <UserButton
+              userProfileUrl="/account"
+              userProfileMode="navigation"
+              userProfileProps={{ apiKeysProps: { hide: true } }}
+            />
           </div>
         </div>
 

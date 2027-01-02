@@ -68,11 +68,12 @@ const { navigate, useRoute } = await server.ssrLoadModule('/lib/router.tsx');
 function Redirect({ direct }) {
   useEffect(() => {
     if (direct) {
-      navigate('/app', { replace: true });
+      navigate('/account', { replace: true });
       return;
     }
-    // Reproduce an early redirect whose synthetic event can precede subscription.
-    window.history.replaceState({}, '', '/app');
+    // Reproduce the old redirect: an effect can run before the parent's
+    // subscription, and a synthetic event is not guaranteed to be observed.
+    window.history.replaceState({}, '', '/account');
     window.dispatchEvent({ type: 'popstate' });
   }, [direct]);
   return null;
@@ -84,7 +85,7 @@ function RouteProbe({ direct = false }) {
     React.Fragment,
     null,
     React.createElement('span', { id: 'path' }, path),
-    path === '/old' ? React.createElement(Redirect, { direct }) : null,
+    path === '/account/api-keys' ? React.createElement(Redirect, { direct }) : null,
   );
 }
 
@@ -93,23 +94,23 @@ function renderedPath(renderer) {
 }
 
 test('router reconciles early redirects and observes history writes', async () => {
-  globalThis.window = browserAt('/old');
+  globalThis.window = browserAt('/account/api-keys');
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
   let renderer;
   await act(async () => {
     renderer = TestRenderer.create(React.createElement(RouteProbe));
   });
-  assert.equal(window.location.pathname, '/app');
-  assert.equal(renderedPath(renderer), '/app');
+  assert.equal(window.location.pathname, '/account');
+  assert.equal(renderedPath(renderer), '/account');
   await act(async () => renderer.unmount());
 
-  window.history.replaceState({}, '', '/old');
+  window.history.replaceState({}, '', '/account/api-keys');
   await act(async () => {
     renderer = TestRenderer.create(React.createElement(RouteProbe, { direct: true }));
   });
-  assert.equal(window.location.pathname, '/app');
-  assert.equal(renderedPath(renderer), '/app');
+  assert.equal(window.location.pathname, '/account');
+  assert.equal(renderedPath(renderer), '/account');
   await act(async () => renderer.unmount());
 
   window.history.replaceState({}, '', '/');
@@ -117,14 +118,14 @@ test('router reconciles early redirects and observes history writes', async () =
     renderer = TestRenderer.create(React.createElement(RouteProbe));
   });
   await act(async () => {
-    // SPA widgets may write history without popstate.
-    window.history.pushState({}, '', '/app');
+    // Clerk and other SPA widgets may write history without popstate.
+    window.history.pushState({ clerk: true }, '', '/app');
   });
   assert.equal(renderedPath(renderer), '/app');
 
-  await act(async () => navigate('/app', { replace: true }));
-  assert.equal(window.location.pathname, '/app');
-  assert.equal(renderedPath(renderer), '/app');
+  await act(async () => navigate('/account', { replace: true }));
+  assert.equal(window.location.pathname, '/account');
+  assert.equal(renderedPath(renderer), '/account');
   await act(async () => renderer.unmount());
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });

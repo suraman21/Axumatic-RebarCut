@@ -17,25 +17,20 @@ python3 -m venv .venv
 
 ### PHP application (Phase 1)
 
-The Laravel 12 target requires PHP 8.2+ CLI with the extensions listed in
-`composer.json`. ADR-0039 commits the real `composer.lock` and `vendor/` tree,
-so a clone or pull contains PHP dependencies without a separate Composer
-install. Composer 2.7+ is only needed to verify or deliberately update them.
-ADR-0041 records the scoped PHP 8.2/Laravel 12 rollback; the legacy application
-may remain on its existing runtime during an explicit front-controller rollback.
-No local PC or container is a prerequisite; use an available environment or the
-selected small-VPS target.
+Requires PHP 8.2+ CLI with `mbstring`, `zip`, `xml`, `gd`; Composer 2.
 
 ```bash
-# Optional verification/reinstall; the committed vendor tree is already present.
-composer install --no-interaction --no-progress
-php -S 0.0.0.0:8080 -t public      # temporary check only; production uses the target web server
+composer install
+php -S 0.0.0.0:8080 -t public      # local only; production is Apache
 ```
+
+If your machine has no suitable PHP, use a container — do not develop against a
+different major version than production (8.2 minimum, 8.3 acceptable).
 
 ### Front end (Phase 1)
 
 ```bash
-npm ci --no-audit --no-fund
+npm install
 npm run dev      # Vite, proxying /api to the PHP server
 npm run build    # emits public/assets/
 ```
@@ -68,16 +63,15 @@ configure your editor instead of negotiating style in review.
   UI should be two commits.
 * Commit message body must state: what changed, why, and what was verified
   (e.g. "validate.py 200 trials, 0 failures; benchmark M/L unchanged").
-* Never commit: `.env`, credentials, `storage/` contents, `node_modules/`,
-  `public/assets/`, or large binaries. The explicit ADR-0039 exception is the
-  Composer-generated `composer.lock` and `vendor/` tree; do not hand-edit it.
+* Never commit: `.env`, credentials, `storage/` contents, `vendor/`,
+  `node_modules/`, `public/assets/`, large binaries.
 
 ---
 
 ## 4. Pull request checklist
 
 - [ ] Acceptance criteria of the task met and stated in the PR description
-- [ ] Tests added/updated; every suite run in the available environment is green, with unrun target checks marked explicitly
+- [ ] Tests added/updated; full suite green locally
 - [ ] Solver changes: `tools/validate.py` 0 failures + benchmarks recorded
 - [ ] Contracts changed: `docs/API.md` / `docs/DATA-MODEL.md` updated
 - [ ] Decision changed: new ADR

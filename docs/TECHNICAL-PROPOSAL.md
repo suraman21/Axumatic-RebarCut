@@ -1,41 +1,33 @@
 # Axumatic RebarCut — Technical Proposal and Development Plan
 
-**Status:** revision 6 — PHP 8.2/Laravel 12 rollback; small VPS is the current target
-**Supersedes:** revision 5 on PHP/Laravel runtime and dependency rollback only; the solver and technical analysis remain useful
-**Supersedes:** revision 4 on hosting-target and Composer-delivery sequencing only; the solver and technical analysis remain useful
-**Supersedes:** revision 3 on development environment and hosting sequencing only; the solver and technical analysis remain useful
+**Status:** revision 3 — local-first development; hosting verification deferred
+**Supersedes:** revision 2 on the *development environment* only (architecture unchanged)
 **Supersedes:** `docs/RESEARCH.md` (revision 1), which remains as background research
 **Date:** 2026-12-28
-**Scope:** evaluate on-demand PHP→Python CLI execution on shared hosting or a cheap VPS, evaluate the pattern-based solver, identify target incompatibilities, and define the benchmark and go/no-go test
+**Scope:** evaluate on-demand PHP→Python CLI execution on the target cPanel shared host, evaluate the pattern-based solver, identify hosting incompatibilities before development, recommend the simplest reliable implementation, and define the benchmark and go/no-go test
 
 ---
 
-## 0. Revision 6 — current direction (ADR-0038, ADR-0039, and ADR-0041)
+## 0. Revision 3 — development environment (added 2026-12-28)
 
-The user may not have a local PC. **No Windows PC, local PHP upgrade, PowerShell
-setup, or local end-to-end test is a prerequisite for Step 1.** The current
-target is a **small VPS**, starting at 2 vCPU / 2 GB RAM with measured scaling
-headroom up to 4 vCPU / 8 GB RAM. The provider and final size are not confirmed;
-shared hosting is an optional later target. No hosted compatibility is claimed
-without actual target evidence.
+No hosting is available yet, so the project is **developed and tested locally on
+the user's Windows PC** and deployed later. This changes execution, not
+architecture:
 
-ADR-0039 also requires the real `composer.lock` and `vendor/` tree to be
-committed, with GitHub Actions producing them under PHP 8.2. A clone or pull
-therefore contains PHP dependencies, but still needs target configuration,
-MariaDB, Python/OR-Tools, and the frontend build. ADR-0041 scopes the current
-runtime to PHP 8.2+ with Laravel 12; earlier PHP 8.3/Laravel 13 results are
-historical and do not validate this rollback.
-
-The current Step 1 scope is P7-01–P7-06. The hosting gates in §5 are prepared
-now and run against the actual VPS when access is available; they are not
-deferred until after a local-PC test. The current operational procedure is
-[`LARAVEL-UPGRADE.md`](LARAVEL-UPGRADE.md), and the live state is
-[`STATUS.md`](STATUS.md).
-
-The technical analysis below is retained for its solver, process, schema, and
-risk evidence. Older statements about a particular existing cPanel account,
-local-first sequencing, or treating a VPS only as a last resort are historical;
-ADR-0038, ADR-0039, ADR-0041, and this revision's current direction take precedence.
+* The confirmed cPanel architecture, on-demand PHP→Python CLI and MariaDB remain
+  the deployment target. Nothing in §3–§6 is withdrawn.
+* The hosting gates (§5) are **deferred to Phase 5**, after a release candidate
+  exists. They are still the pre-deployment gate; they are simply no longer the
+  pre-development gate.
+* Local setup is native Windows: PHP 8.2/8.3, Python 3.12 venv, Node, MariaDB,
+  Composer — **no Docker, no WSL requirement, no services**. See
+  `docs/LOCAL-SETUP.md`.
+* Verification honesty: the agent runs Python and pure PHP logic in its sandbox;
+  anything needing PhpSpreadsheet, MySQL, Composer, npm or PowerShell is written
+  and marked unverified until the user runs `scripts\test.ps1`. The matrix is
+  `docs/LOCAL-SETUP.md` §8.
+* The probe in §5.2 stays in the repository as `tools/hosting_check.php`; it is
+  run once a server is acquired.
 
 ## 1. Executive summary
 
@@ -51,8 +43,8 @@ ADR-0038, ADR-0039, ADR-0041, and this revision's current direction take precede
 
 Two things this proposal deliberately does **not** do:
 
-* It targets a small VPS with a 2 vCPU / 2 GB RAM starting profile; it does not introduce a resident worker or queue by default. Any escalation remains evidence-led (§7.4).
-* It does not claim the sandbox numbers will hold on either target. They are the reference point the on-target test compares against, nothing more.
+* It does not redesign around a VPS, a resident worker, or a queue. Those appear only as an escalation path *if* the gate test fails, and the escalation ladder is explicit (§7.4).
+* It does not claim the sandbox numbers will hold on the shared host. They are the reference point the on-server test compares against, nothing more.
 
 ### What has been built to support this proposal
 
@@ -85,8 +77,8 @@ These are now fixed inputs, not options. Where a decision replaces revision 1, t
 | Method | Gilmore–Gomory pattern-based column generation with OR-Tools; **not** piece-to-bin assignment | Implemented and measured (§4) |
 | Optimality | Claim optimality only with a certificate; otherwise report the gap and label honestly | Three-state labelling (§4.5) |
 | Runtime | On-demand Python CLI per optimisation; **no** worker, Flask, Passenger or Cron | §6.1, §6.3 |
-| Hosting | Small VPS is the current target; start at 2 vCPU / 2 GB RAM and scale only from measurements; provider is unconfirmed | §5, §7; ADR-0038 and ADR-0039 |
-| Stack | React + TypeScript, PHP 8.2+ for the Laravel 12 target, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB 10.4+; the `.xlsx` and PDF writers are our own (no PhpSpreadsheet, no Dompdf) | §6.2 |
+| Hosting | Existing cPanel Enterprise shared hosting, Python 3.12.16, MariaDB 11.4.14; prefer it over buying a VPS | §5, §7 |
+| Stack | React + TypeScript, PHP 8.2+, Python `>=3.11,<3.14`, OR-Tools 9.15, MariaDB; the `.xlsx` and PDF writers are our own (no PhpSpreadsheet, no Dompdf) | §6.2 |
 | Reporting | Bars required, patterns, consumption, reusable offcuts, scrap, kerf, end trim, utilisation/waste %, Excel + PDF | §4.6, §6.6 |
 | Roadmap | MVP / V1 / V2 as listed | §8.5 |
 | Principles | Free software, minimal recurring cost, mature libraries, no unnecessary infrastructure, server-side optimisation, no unverified optimality claims | Throughout |
@@ -456,7 +448,7 @@ Cheapest first; each step is a deliberate decision, not a redesign:
 2. **Try CloudLinux PHP Selector → Options** on the account (`Select PHP Version`), which on some servers lets the account owner remove entries from `disable_functions`. Verify through the web SAPI, not SSH.
 3. **Switch the optimisation endpoint to a different PHP handler** the host offers (e.g. a CLI-only invocation via a supported mechanism), only if the host confirms it is permitted — never via an unsupported bypass.
 4. **Move only the optimiser to a second, Python-capable host** and call it over HTTPS from PHP, with a shared secret and no user data retention. This keeps the main app on the existing plan but adds a dependency and a small (possibly free-tier) cost.
-5. **Evaluate an inexpensive VPS / dedicated target** as a candidate from the outset under ADR-0038. Compare its cost and operational requirements with shared hosting; do not assume it is compatible without the same web-SAPI, Python, database, and rollback evidence.
+5. **VPS / dedicated** — the option the user wants to avoid. Only if steps 1–4 are all rejected, and only with the measured evidence in hand.
 
 Note what is *not* on this ladder: rewriting the optimiser in PHP. A from-scratch PHP implementation of column generation would be slower, unproven, and would discard the tested engine — a strictly worse outcome than any step above.
 
@@ -478,12 +470,10 @@ Note what is *not* on this ladder: rewriting the optimiser in PHP. A from-scratc
 
 ### 8.1 Phase 0 — hosting verification (gate)
 
-Deliverable: `docs/hosting-evidence/<date>.json` + GO/NO-GO note for the
-selected shared-hosting or VPS target.
+Deliverable: `docs/hosting-evidence/<date>.json` + GO/NO-GO note.
 Exit criteria: §7.3 decision recorded; selected interpreter path, measured
 benchmark, and effective limits documented; probe deleted from the server.
-**Repository implementation can continue in the sandbox, but no hosted
-compatibility or production-release claim is made before this passes.**
+**No application code before this passes.**
 
 ### 8.2 Phase 1 — spreadsheet ingestion (PHP, no solver)
 
@@ -539,10 +529,10 @@ operating notes.
 
 ### 8.6 Indicative sequencing
 
-Target probing is a readiness gate for hosted claims and release, not a
-local-PC prerequisite for implementation. The current Step 1 Laravel foundation
-is P7-01–P7-06; the MVP phases remain ingestion → integration → presentation,
-because ingestion is where real BBS variety creates the most risk.
+Phase 0 is a gate (½ day). Phases 1–3 are the MVP; the solver phase is the
+shortest because the engine already exists and is tested. Work proceeds
+ingestion → integration → presentation, in that order, because ingestion is
+where real BBS variety creates the most risk.
 
 ---
 
@@ -566,9 +556,8 @@ because ingestion is where real BBS variety creates the most risk.
 
 ## 10. Inputs needed from you
 
-1. **Provide access to a shared-hosting or VPS target when available** so the
-   Phase 0 probe can run. This gates hosted claims and release, not the
-   PC-independent Step 1 implementation.
+1. **Run the Phase 0 gate** (or give access so it can be run) — the only thing
+   standing between this plan and development.
 2. **3–5 real BBS files** covering the variety you actually receive (different
    consultants' formats, multiple sheets, `.xls` and `.xlsx`). These define the
    ingestion test set.

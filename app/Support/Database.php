@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use PDO;
+use PDOException;
 
 /**
  * PDO access with a testable DSN builder.
@@ -29,18 +30,6 @@ final class Database
 
     public static function pdo(Config $config): PDO
     {
-        // Emscripten advertises PDO drivers but can terminate inside the MySQL
-        // constructor instead of throwing a catchable exception. Fail the
-        // health check cleanly in that embedding; native targets still use PDO.
-        if (PHP_OS_FAMILY === 'Unknown' && str_contains(strtolower(php_uname()), 'emscripten')) {
-            throw new \RuntimeException('PDO connections are unavailable in this PHP-WASM embedding.');
-        }
-        // Do not enter the PDO driver constructor when this embedding has no
-        // MySQL driver; some WASM builds terminate instead of throwing a
-        // catchable PDOException.
-        if (!in_array('mysql', PDO::getAvailableDrivers(), true)) {
-            throw new \RuntimeException('The PDO MySQL driver is not available.');
-        }
         if (self::$connection instanceof PDO) {
             return self::$connection;
         }
@@ -64,10 +53,7 @@ final class Database
             $pdo = self::pdo($config);
             $version = $pdo->query('SELECT VERSION()')?->fetchColumn();
             return ['ok' => true, 'server' => is_string($version) ? $version : 'unknown'];
-        } catch (\Throwable $e) {
-            // Some PHP embeddings (including PHP-WASM without a PDO driver)
-            // throw an engine error rather than PDOException. The health
-            // endpoint must still return its documented degraded payload.
+        } catch (PDOException $e) {
             return ['ok' => false, 'error' => self::safeMessage($e)];
         }
     }

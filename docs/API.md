@@ -2,12 +2,10 @@
 
 Three contracts live here:
 
-1. **Browser ↔ PHP** — JSON over HTTPS. React uses a private Laravel session for
-   anonymous workspaces and same-origin XSRF protection; JSON writes use
-   `content-type: application/json` and workbook upload uses
-   `multipart/form-data`. Flutter sends an opaque guest Bearer capability. PHP
-   owns every authorization decision and never makes another visitor's workspace
-   public.
+1. **Browser ↔ PHP** — JSON over HTTPS. JSON writes are same-origin and use
+   `content-type: application/json`; workbook upload uses `multipart/form-data`.
+   Clerk is the initial identity provider, but PHP verifies every protected
+   request and owns the authorization decision.
 2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
    normalised rows (§6). Implemented and tested against the customer's own file.
 3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
@@ -26,7 +24,7 @@ Three contracts live here:
 | Lengths | integers, millimetres, field names end in `_mm` |
 | Counts | integers, field names are plural (`bars`, `pieces`) |
 | Percentages | numbers with 2 decimals (`98.48`) |
-| Auth | React: anonymous private session cookie plus `X-XSRF-TOKEN` on writes. Flutter: opaque `guest_…` Bearer capability. Ownership always uses a server-derived internal UUID; no account is required |
+| Auth | `Authorization: Bearer <Clerk session JWT>` on protected routes. PHP verifies RS256, issuer, time claims and optional audience; ownership uses the internal user UUID, never Clerk's `sub` |
 | Error shape | `{"error":{"code":"E2003","message":"…","details":{…},"correlation_id":"…"}}` |
 | Success shape | `{"data":…}` always, success or not; failures are `{"error":…}` |
 | Versioning | additive changes only; breaking changes require `/api/v2` |
@@ -41,9 +39,9 @@ never contains paths or stack traces.
 ## 2. Endpoints
 
 > **Status:** the import → optimise → plan path is implemented
-> (`app/Http/SchedulesApi.php`, `routes/api.php`, `ProjectController`) and covered by
-> `tests/php/SchedulesApiTest.php` + `tests/php/ApiRequestTest.php`. Web exports
-> are built; settings remain planned in §5. Everything below is the shape the
+> (`app/Http/SchedulesApi.php`, `public/index.php`) and covered by
+> `tests/php/SchedulesApiTest.php` + `tests/php/ApiRequestTest.php`. Exports and
+> settings are not built yet; they stay in §5. Everything below is the shape the
 > code returns today — the envelope is `{"data":…}` on success and
 > `{"error":{…}}` on failure, never both.
 
@@ -58,23 +56,16 @@ never contains paths or stack traces.
 | `GET` | `/api/optimisations/{id}/export.csv` | cutting list as CSV (Excel/phone friendly) | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.xlsx` | Excel workbook: summary, bar-by-bar plan with a drawn bar, offcuts | built, §2.6 |
 | `GET` | `/api/optimisations/{id}/export.pdf` | A4 cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
-| `GET`/`PUT` | `/api/settings` | per-plan defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
-| `GET` | `/api/auth/me` | legacy account profile when an account identity exists; `user: null` for anonymous guests | compatibility / guest-safe |
+| `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
+| `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `GET` | `/api/auth/me` | authenticated internal user, role and provider; no external identity in the response | built |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
 | `GET` | `/api/error-catalog` | every error code with its user-facing message | built |
-| `GET` | `/api/csrf` | prepare the anonymous session/XSRF cookie before the first browser write | built |
 
-On the first browser write, React calls `GET /api/csrf` if the XSRF cookie is
-not present; this only prepares the anonymous session and does not log in or
-create an account. Browser writes then require the private session and a valid
-`X-XSRF-TOKEN` header; missing or invalid CSRF tokens are rejected with HTTP
-419. JSON writes are
-refused with `E2008` when the body is not JSON with
+Writes (`POST`) are refused with `E2008` when the body is not JSON with
 `content-type: application/json`, when the body exceeds 256 KiB, or when a
-cross-origin page posts to the API (`Origin` host/port ≠ `Host`). Workbook
-uploads use multipart form data and retain the same-origin/owner checks. Reads
-are plain `GET`s; guest Bearer requests do not use browser CSRF and never fall
-back to another browser's session.
+cross-origin page posts to the API (`Origin` host/port ≠ `Host`). Reads are
+plain `GET`s.
 
 Errors used on this path:
 
@@ -90,50 +81,67 @@ Errors used on this path:
 | `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
 | `E4001` | 507 | the workspace could not be written; the envelope carries a `correlation_id` |
 | `E2008` | 400 | malformed request: bad JSON, wrong type, out-of-range parameter |
-| `E1100` | 401 | a browser workspace identity is unavailable or the request is cross-origin |
-| `E1101` | 401 | a guest/Bearer capability is malformed, invalid, expired, or fails verification |
-| `E1102` | 503 | the server cannot derive or resolve a workspace identity |
-| `E1103` | 403 | a user or token attempted an operation outside their permission/scope |
-| `E1104` | 409 | legacy account compatibility only: an email belongs to another account |
+| `E1100` | 401 | no Bearer credential, or a malformed Authorization header |
+| `E1101` | 401 | JWT signature, issuer, audience or time validation failed |
+| `E1102` | 503 | Clerk keys or the account store are temporarily unavailable |
+| `E1103` | 403 | an authenticated user attempted an operation outside their permission |
+| `E1104` | 409 | a local account already uses the profile email; automatic linking is refused |
 
-### 2.0 Anonymous workspace identity
+### 2.0 Authentication and the shared web/Android session
 
-React and the existing `/api` routes run through Laravel. The current clients
-do **not** require registration, login, email verification, Google, or a profile.
-There are two current identity paths:
+The web app and the Flutter Android client in `mobile/` use **one Clerk application**.
+The browser publishable key and the native app's public configuration identify
+that application; neither contains a Clerk secret key. The PHP backend does not
+need a Clerk secret either: it retrieves Clerk's public JWKS over HTTPS and
+verifies the token itself on every protected API request.
 
-- **React browser guest:** with no existing account session, the project
-  middleware creates a random owner UUID in the Laravel session. The browser
-  sends that HTTP-only session cookie with `credentials: same-origin`; unsafe
-  requests also send Laravel's encrypted `XSRF-TOKEN` value in
-  `X-XSRF-TOKEN`. The session persists the same private owner across history
-  and export requests. Old sign-in/sign-up/account URLs redirect to `/app`.
-- **Flutter guest:** the installed app generates a random `guest_…` capability
-  and persists it in `SharedPreferences`. PHP validates its format and derives
-  a stable owner UUID using `APP_KEY`. The capability is sent as
-  `Authorization: Bearer guest_…`; it is not a user password or account
-  credential. Guest Bearer requests do not use browser CSRF and never fall back
-  to a browser session when invalid.
+The web client obtains a fresh session token with Clerk's `getToken()` and sends
+it as `Authorization: Bearer …`. Set `VITE_CLERK_TOKEN_TEMPLATE` to the same
+session-token template name used by Flutter when a custom template is needed.
+If that template adds an `aud` claim, set `CLERK_AUDIENCE` to the same value on
+PHP. The audience check is optional for Clerk's default session token, but must
+be configured whenever the deployment relies on it.
 
-Both paths converge on the same backend owner UUID used by `SchedulesApi` for
-schedule/plan isolation. Guest owners do not require a `users` row and are never
-a global/public owner. Existing account, Passport, and Clerk compatibility code
-is retained only for explicit rollback/compatibility and is not needed by these
-clients. `/api/health`, `/api/error-catalog`, and the API index remain public;
-`/api/csrf` only initializes the guest session. All upload, preview,
-optimisation, history, and export routes retain owner checks. Frontend route
-guards are not the security boundary.
+PHP verifies the signature and `iss`, `exp`, `nbf`/`iat` (when present), then
+maps the verified `sub` through `auth_identities`. The first authenticated
+request creates a permanent internal `users.id` UUID when necessary. Project
+and schedule ownership, roles and permission checks use only that UUID. Clerk's
+`sub` is an external reference, not a foreign key, and an email match never
+automatically links two accounts.
 
-No account migration is performed automatically. Clearing a browser session or
-the installed app's local data starts a new anonymous workspace. Migration
-`0006` is not required for guest file-backed workspaces; native MariaDB and
-browser/device validation remain separate. The Flutter setup and verification
-limits are in [`mobile/README.md`](../mobile/README.md).
+Protected routes are `/api/auth/me`, all upload/preview/optimisation/history
+routes, and all plan export routes. `/api/health`, `/api/error-catalog` and the
+API index remain public. A missing or invalid token returns `E1100`/`E1101`;
+frontend route guards are only a convenience, never the security boundary.
+
+Configuration is in `.env` (see `docs/LOCAL-SETUP.md`):
+
+```dotenv
+CLERK_DOMAIN=your-instance.clerk.accounts.dev
+# Or set CLERK_ISSUER and CLERK_JWKS_URL explicitly.
+CLERK_AUDIENCE=
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
+VITE_CLERK_TOKEN_TEMPLATE=
+```
+
+Apply `database/migrations/0004_authentication.sql` before the first protected
+request. No Node.js server or background authentication service is required.
+The online Flutter client's build-time settings and verification limits are in
+[`mobile/README.md`](../mobile/README.md); it uses the same routes and does not
+introduce a second identity or calculation service.
+
+Profile management stays in Clerk rather than in a second RebarCut profile
+store. The web `/account` page uses Clerk's `UserProfile`; the Flutter Account
+tab exposes the public `ClerkUserButton` Profile action. The pinned Flutter
+beta SDK does not publicly export its full profile widget, so native password
+and security coverage can differ from the web and needs device verification.
+Editing a Clerk profile does not change the permanent internal UUID or any
+owner-filtered API rule.
 
 ### 2.1 `POST /api/uploads`
 
-`multipart/form-data` with one field, `file` (`.xlsx`, `.xlsm` or `.csv`).
-Server-side checks: extension, size ≤
+`multipart/form-data` with one field, `file` (`.xlsx`, `.xlsm`, `.csv`, or an
+`.xls` that carries an OOXML/CSV payload). Server-side checks: extension, size ≤
 `limits.max_upload_bytes` (10 MiB), and that PHP really received an upload.
 
 The file is written to `storage/schedules/{id}/source.xlsx` and read **once, with
@@ -929,7 +937,7 @@ stored results are never re-read through new code.
 
 | Endpoint | When | Why it is listed now |
 |---|---|---|
-| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per account or guest workspace |
+| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per account |
 | `POST /api/optimisations/{id}/compare` | V1 | stock-length comparison |
 | `DELETE /api/uploads/{id}` | MVP polish | storage hygiene |
 | `POST /api/offcuts` (inventory) | V2 | offcut reuse across jobs |
