@@ -6,6 +6,8 @@
 **Date:** 2026-12-28
 **Scope:** evaluate on-demand PHP→Python CLI execution on the target cPanel shared host, evaluate the pattern-based solver, identify hosting incompatibilities before development, recommend the simplest reliable implementation, and define the benchmark and go/no-go test
 
+**Current implementation contract (2026-12-28):** imports are `.xlsx`, `.xlsm`, `.csv` and `.txt`; exports are one OOXML `.xlsx` workbook and PDF. Legacy `.xls`, `.tsv`, and CSV exports are not offered. The parser and custom report writers described below are the implemented paths.
+
 ---
 
 ## 0. Revision 3 — development environment (added 2026-12-28)
@@ -38,7 +40,7 @@ architecture:
 | Is direct PHP→Python CLI execution reliable on cPanel? | Yes, *if* `proc_open` is available on the web-facing PHP. This is policy, not capability, and it varies by host. It must be tested in the first hour of work. | Medium until tested, high afterwards |
 | Does the pattern-based solver meet the performance need? | Yes. 5,001 pieces in one diameter group solves to a **proven optimal** plan in 1.24 s median; 10,000 pieces in 2.85 s; 30 distinct lengths in 3.66 s. Peak memory 94–112 MB. | High (sandbox-measured, see §4.7) |
 | Are there hosting incompatibilities to find first? | Ten gates, listed in §5. Two are potentially fatal (G1 `proc_open`, G3 OR-Tools import); the rest degrade gracefully. A single probe script tests all of them. | High |
-| What is the simplest reliable implementation? | PHP page → validate+parse once with PhpSpreadsheet → write job JSON → `proc_open` the Python CLI → read result JSON → store in MariaDB → render results/exports. No worker, no Flask, no Passenger, no Cron. | High |
+| What is the simplest reliable implementation? | PHP page → validate+parse once with `optimizer/bbs.py` → write job JSON → `proc_open` the Python CLI → read result JSON → store in MariaDB → render results/exports. No worker, no Flask, no Passenger, no Cron. | High |
 | Is a realistic benchmark and go/no-go test definable? | Yes: a two-hour, ten-gate test with numeric thresholds and a decision tree, run before any application code is written (§7). | High |
 
 Two things this proposal deliberately does **not** do:
@@ -72,7 +74,7 @@ These are now fixed inputs, not options. Where a decision replaces revision 1, t
 | Area | Decision | Effect on this plan |
 |---|---|---|
 | Product | Axumatic RebarCut; web app; minimise waste, reduce procurement cost, practical cut plans | Scope of §6, §8 |
-| Input | `.xlsx`, `.xls`, `.csv`; varied layout; multiple worksheets; variable header row; auto-detect + manual correction; bar marks preserved; lengths imported as-is | Phase 1 design (§8.2) |
+| Input | `.xlsx`, `.xlsm`, `.csv`, `.txt`; varied layout; multiple worksheets; variable header row; auto-detect + manual correction; bar marks preserved; lengths imported as-is. Legacy `.xls` and `.tsv` are refused | Phase 1 design (§8.2) |
 | Optimisation unit | One stock length per optimisation; diameters and steel grades optimised separately | Solver called once per (diameter, grade) group (§4.4) |
 | Method | Gilmore–Gomory pattern-based column generation with OR-Tools; **not** piece-to-bin assignment | Implemented and measured (§4) |
 | Optimality | Claim optimality only with a certificate; otherwise report the gap and label honestly | Three-state labelling (§4.5) |
@@ -280,7 +282,7 @@ mitigation. G1, G3 and G8 are the ones that can change the plan.
 | **G1** | PHP may spawn a child (`proc_open`, `proc_close`, `proc_get_status`, `proc_terminate` all present) | all four present **and** a test child runs | blocking — see §7.4 ladder | Medium |
 | **G2** | Python 3.11–3.13 executable from the web process | version confirmed, absolute path recorded | use PHP Selector / venv; else blocking | Low |
 | **G3** | OR-Tools 9.15 imports; GLOP and SCIP both present | `ortools.__version__` prints, both solvers non-null | try older wheel; pure-Python fallback; else optimisation quality drops | Low–Medium |
-| **G4** | `memory_limit ≥ 256M` | value, or `-1` | raise in `.user.ini`/MultiPHP INI Editor; PhpSpreadsheet needs it | Low |
+| **G4** | `memory_limit ≥ 256M` | value, or `-1` | raise in `.user.ini`/MultiPHP INI Editor; the Python workbook reader and solver need headroom | Low |
 | **G5** | Request survives ≥ 120 s, or is raisable in code | `set_time_limit(180)` takes effect and a 45 s child survives | shorten the budget; queue becomes necessary | Medium |
 | **G6** | Upload ≥ 10 MB, POST ≥ 12 MB | values | raise in MultiPHP INI Editor; or chunk uploads | Low |
 | **G7** | Subprocess memory headroom ≥ 768 MB | cgroup `memory.max` or measured solve RSS | reduce concurrency; smaller stock/length domain | Low–Medium |
@@ -301,7 +303,7 @@ mitigation. G1, G3 and G8 are the ones that can change the plan.
 | Inode quota | Many small venv files | Single venv, no per-request copies |
 | `NPROC`/EP limits | Two concurrent solves may exceed the process allowance | Session lock + queue depth 1 (§6.4) |
 | Backup/scanning interference | Nightly scans touching hundreds of venv files can spike IO | One venv; nothing writes into it at runtime |
-| PHP's own timeout on upload parsing | Large `.xls` (binary) parsing in `max_input_time` | Parse **after** the upload completes, in a request with a raised limit |
+| PHP's own timeout on upload parsing | Large workbook or delimited schedule parsing in `max_input_time` (legacy `.xls` is refused) | Parse **after** the upload completes, in a request with a raised limit |
 | Antivirus/WAF blocking `.py` uploads | Some hosts block script uploads | Deploy via file manager/SFTP, not a web upload endpoint |
 | Proc-open environment | `PATH`, `HOME`, `LD_LIBRARY_PATH` may be empty in the child | Pass `env` explicitly; use absolute interpreter path |
 
@@ -425,7 +427,7 @@ GO / NO-GO decision stored in `docs/hosting-evidence/`.
 | 5 | Re-run with `&long=1` | 90 s | G9: 45 s child survives |
 | 6 | Run the CLI directly over SSH/jailed shell with the same benchmark, for comparison with the web path | 10 min | numbers within ~30% of the web path |
 | 7 | Repeat the web benchmark 5× in a loop and record spread | 15 min | worst case ≤ 30 s, no 5xx |
-| 8 | Upload a real 2,000-row BBS (`xlsx` and `xls`) and time PHP parsing with PhpSpreadsheet separately | 15 min | parse ≤ 10 s under `memory_limit` |
+| 8 | Upload a real 2,000-row BBS (`.xlsx`/`.xlsm`, CSV or TXT) and time the Python reader through the PHP boundary | 15 min | parse ≤ 10 s under `memory_limit`; legacy `.xls` is a negative test only |
 | 9 | Two concurrent benchmark requests from two browsers | 5 min | no 508/LVE kill; second request either queued (429) or completes |
 | 10 | Record results, delete the probe, decide | 10 min | decision matrix §7.3 |
 
@@ -477,9 +479,10 @@ benchmark, and effective limits documented; probe deleted from the server.
 
 ### 8.2 Phase 1 — spreadsheet ingestion (PHP, no solver)
 
-* PhpSpreadsheet reader for `.xlsx`, `.xls`, `.csv`; multiple worksheets; header
-  row detection by content (scan first 30 rows for a row with ≥ 3 recognised
-  headers across ≥ 4 columns).
+* Python reader for `.xlsx`/`.xlsm` (openpyxl, `data_only=True`) and `.csv`/`.txt`
+  (standard-library delimited reader); multiple worksheets; header row detection
+  by content (scan first 30 rows for a row with ≥ 3 recognised headers across
+  ≥ 4 columns). Legacy `.xls` and `.tsv` are refused.
 * Column classifier with confidence per column: bar mark, diameter, grade,
   length, quantity, shape/legs, spacing, member reference, notes. Synonyms in
   English (and Amharic terms where provided) — e.g. *bar mark / mark / ref /
@@ -517,9 +520,9 @@ benchmark, and effective limits documented; probe deleted from the server.
 ### 8.5 Phase 4 — hardening and release; then roadmap
 
 Rate limiting, upload sandboxing (zip-bomb and XML-entity defence via
-`libxml_disable_entity_loader` defaults / `defusedxml`-style checks), CSV formula
-injection escaping, error telemetry, backup/restore drill, and the free-tier
-operating notes.
+`libxml_disable_entity_loader` defaults / `defusedxml`-style checks), safe inline
+text for workbook output, error telemetry, backup/restore drill, and the
+free-tier operating notes. CSV is input only; there is no CSV export to escape.
 
 | Release | Contents |
 |---|---|
@@ -559,7 +562,8 @@ where real BBS variety creates the most risk.
 1. **Run the Phase 0 gate** (or give access so it can be run) — the only thing
    standing between this plan and development.
 2. **3–5 real BBS files** covering the variety you actually receive (different
-   consultants' formats, multiple sheets, `.xls` and `.xlsx`). These define the
+   consultants' formats, multiple sheets, `.xlsx`/`.xlsm`, CSV and TXT). Legacy
+   `.xls` belongs only in the negative-format test set. These define the
    ingestion test set.
 3. **Cutting practice defaults**: kerf width (abrasive saw 2–3 mm, shear 0–2 mm),
    end trim per bar, minimum reusable offcut length, and which stock lengths you

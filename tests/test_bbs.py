@@ -202,6 +202,30 @@ class MessyWorkbookTests(unittest.TestCase):
         self.assertEqual(28, result["stats"]["pieces"])
         self.assertEqual("B400BWR", result["rows"][0]["grade"])
 
+    def test_txt_input_uses_the_same_delimited_reader(self) -> None:
+        path = self.path("schedule.txt")
+        Path(path).write_text(
+            "Member,Dia,Length,Qty\nF1,12,2350,16\nF1,12,2950,12\n",
+            encoding="utf-8",
+        )
+        result = bbs.parse_file(path, 0, default_grade="B400BWR")
+        self.assertEqual(2, result["stats"]["rows"])
+        self.assertEqual(28, result["stats"]["pieces"])
+        self.assertEqual([2350, 2950], [row["length_mm"] for row in result["rows"]])
+        inspection = bbs.inspect_file(path)
+        self.assertEqual("txt", inspection["format"])
+        self.assertEqual(1, len(inspection["sheets"]))
+
+    def test_xlsm_input_is_read_as_data(self) -> None:
+        path = self.path("schedule.xlsm")
+        make_xlsx([["Dia", "Length", "Qty"], [12, 2350, 4]], path)
+        result = bbs.parse_file(path, 0)
+        self.assertEqual(1, result["stats"]["rows"])
+        self.assertEqual(4, result["stats"]["pieces"])
+
+    def test_the_public_format_list_is_explicit(self) -> None:
+        self.assertEqual((".xlsx", ".xlsm", ".csv", ".txt"), bbs.SUPPORTED_EXTENSIONS)
+
     def test_mapping_override_wins_over_detection(self) -> None:
         path = make_xlsx(
             [
@@ -227,11 +251,14 @@ class MessyWorkbookTests(unittest.TestCase):
         self.assertEqual("no_header", caught.exception.code)
 
     def test_unsupported_extension(self) -> None:
-        path = self.path("schedule.pdf")
-        Path(path).write_bytes(b"%PDF-1.4")
-        with self.assertRaises(bbs.BbsError) as caught:
-            bbs.parse_file(path, 0)
-        self.assertEqual("unsupported_format", caught.exception.code)
+        for suffix in (".xls", ".tsv", ".pdf"):
+            with self.subTest(suffix=suffix):
+                path = self.path(f"schedule{suffix}")
+                Path(path).write_bytes(b"not a supported schedule")
+                with self.assertRaises(bbs.BbsError) as caught:
+                    bbs.parse_file(path, 0)
+                self.assertEqual("unsupported_format", caught.exception.code)
+                self.assertIn(".xlsx, .xlsm, .csv or .txt", caught.exception.message)
 
     def test_sheet_index_out_of_range(self) -> None:
         path = make_xlsx([["Dia", "Length", "Qty"]], self.path("one.xlsx"))

@@ -1,6 +1,6 @@
 # ADR-0011: Three verification levels, never one "verified" badge
 
-**Status:** accepted
+**Status:** accepted — CSV export references superseded by [ADR-0032](0032-the-ingestion-and-export-contract.md)
 **Date:** 2026-12-28
 **Affects:** `app/Job/{ResultValidator,PlanSummary}.php`, `app/Http/SchedulesApi.php`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/components/PlanView.tsx`, `docs/API.md` §2.5/§2.6
 

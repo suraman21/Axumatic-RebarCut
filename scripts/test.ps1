@@ -2,8 +2,9 @@
 .SYNOPSIS
     Run every test suite and print a summary table.
 .DESCRIPTION
-    PHP unit tests, the front-controller smoke test, Python solver and health
-    probe tests, the engine probe itself, migration status, the randomised
+    PHP unit tests, front-controller smoke and device credential regressions,
+    Python solver and health probe tests, the engine probe itself, migration
+    status, the randomised
     validation against exact MIPs, and the documentation checker.
     Exit code 1 if any suite fails.
 .EXAMPLE
@@ -64,6 +65,9 @@ try {
 
     Write-Host "==> PHP front-controller smoke test" -ForegroundColor Cyan
     Invoke-Suite -Name 'php smoke (tests/php/smoke.php)' -Exe $php -Arguments @('tests\php\smoke.php') -Expect 'PASS'
+
+    Write-Host "==> Device credential front-controller regression" -ForegroundColor Cyan
+    Invoke-Suite -Name 'device credentials (tests/e2e/device_credentials.php)' -Exe $php -Arguments @('tests\e2e\device_credentials.php') -Expect 'PASS (8 checks)'
 
     Write-Host "==> Front end (TypeScript + bundle)" -ForegroundColor Cyan
     $npm = Resolve-Tool -Name 'npm' -EnvVar 'NPM_BIN'

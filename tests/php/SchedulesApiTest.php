@@ -112,6 +112,17 @@ return [
         Assert::true(str_starts_with((string) $store->sourcePath($stored), $store->root()), 'source lives inside the store');
     },
 
+    'delimited text is stored under the extension the parser can read' => static function (): void {
+        $store = test_store();
+        $result = api($store, engine_runner())->upload(uploaded_schedule('footing-schedule.txt'));
+
+        Assert::same('footing-schedule.txt', $result['upload']['filename']);
+        $stored = $store->findUpload($result['upload']['id']);
+        Assert::notNull($stored);
+        Assert::same('txt', $stored['extension']);
+        Assert::true(str_ends_with((string) $store->sourcePath($stored), 'source.txt'));
+    },
+
     'the upload is refused for every unusable file' => static function (): void {
         $store = test_store();
         $api = api($store, engine_runner());
@@ -119,6 +130,8 @@ return [
         $cases = [
             'no file' => [null, 'E1001'],
             'wrong extension' => [['name' => 'plan.pdf', 'tmp_name' => '/tmp/x.pdf', 'size' => 10, 'error' => UPLOAD_ERR_OK], 'E1001'],
+            'legacy binary Excel' => [['name' => 'plan.xls', 'tmp_name' => '/tmp/x.xls', 'size' => 10, 'error' => UPLOAD_ERR_OK], 'E1001'],
+            'unadvertised delimiter' => [['name' => 'plan.tsv', 'tmp_name' => '/tmp/x.tsv', 'size' => 10, 'error' => UPLOAD_ERR_OK], 'E1001'],
             'partial upload' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_PARTIAL], 'E1001'],
             'no tmp dir' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_NO_TMP_DIR], 'E1001'],
             'php size limit' => [['name' => 'a.xlsx', 'tmp_name' => '/tmp/a.xlsx', 'size' => 1, 'error' => UPLOAD_ERR_INI_SIZE], 'E1002'],
@@ -242,6 +255,72 @@ return [
         Assert::notNull($stored);
         Assert::same(23, $stored['summary']['bars_needed']);
         Assert::same(64, strlen((string) $stored['fingerprint']));
+    },
+
+    'editing a plan replaces the same project and retains its import answers' => static function (): void {
+        $store = test_store();
+        $runner = new \Tests\Support\FakeRunner([
+            new ProcessResult(0, json_encode(fixture('engine-12m.json'), JSON_THROW_ON_ERROR)),
+            new ProcessResult(0, json_encode(fixture('engine-6m.json'), JSON_THROW_ON_ERROR)),
+        ]);
+        $reader = new \Tests\Support\FakeBbsReader([], fixture('parsed.json'));
+        $api = api($store, $runner, $reader);
+        $id = $api->upload(uploaded_schedule())['upload']['id'];
+        $first = $api->optimise([
+            'upload_id' => $id,
+            'stock_len_mm' => 12000,
+            'mapping' => ['length_mm' => 6],
+            'length_unit' => 'mm',
+        ])['plan'];
+        $created = $store->findPlan($first['id']);
+
+        $unchanged = $api->update($first['id'], ['stock_len_mm' => 12000]);
+        Assert::true($unchanged['reused'], 'defaults omitted at creation do not cause a second solve');
+        Assert::same(1, count($runner->calls));
+
+        $updated = $api->update($first['id'], ['stock_len_mm' => 6000])['plan'];
+
+        Assert::same($first['id'], $updated['id'], 'editing keeps the project identity');
+        Assert::same(6000, $updated['stock_len_mm']);
+        Assert::same(52, $updated['bars_needed']);
+        Assert::same(1, count($store->listPlans()), 'an edit does not add a second project');
+        $stored = $store->findPlan($first['id']);
+        Assert::notNull($stored);
+        Assert::same($created['created_at'], $stored['created_at']);
+        Assert::same(['length_mm' => 6], $stored['import']['mapping']);
+        Assert::same('mm', $stored['import']['length_unit']);
+        Assert::same(6000, $stored['params']['stock_len_mm']);
+        Assert::notNull($updated['updated_at']);
+        $call = $reader->calls[count($reader->calls) - 1];
+        Assert::same(['length_mm' => 6], $call['mapping'], 'the stored mapping is reused');
+        Assert::same('mm', $call['unit'], 'the stored unit answer is reused');
+
+        $again = $api->update($first['id'], ['stock_len_mm' => 6000]);
+        Assert::true($again['reused'], 'an unchanged edit does not run the solver again');
+        Assert::same(2, count($runner->calls));
+
+        $thrown = Assert::throws(static fn () => $api->update(str_repeat('a', 32), []));
+        Assert::same('E1006', $thrown->errorCode);
+    },
+
+    'a missing source keeps the saved plan readable but refuses to edit it' => static function (): void {
+        $store = test_store();
+        $api = api($store, engine_runner());
+        $uploadId = $api->upload(uploaded_schedule())['upload']['id'];
+        $plan = $api->optimise(['upload_id' => $uploadId, 'stock_len_mm' => 12000])['plan'];
+        $upload = $store->findUpload($uploadId);
+        Assert::notNull($upload);
+        $source = $store->sourcePath($upload);
+        Assert::notNull($source);
+        unlink($source);
+
+        Assert::false($api->plan($plan['id'])['plan']['source_available']);
+        Assert::false($api->uploads()['uploads'][0]['source_available']);
+        Assert::same(1, count($store->listPlans()), 'the saved answer remains available');
+
+        $thrown = Assert::throws(static fn () => $api->update($plan['id'], ['stock_len_mm' => 6000]));
+        Assert::same('E1005', $thrown->errorCode);
+        Assert::notNull($store->findPlan($plan['id']), 'a refused edit must not delete the project');
     },
 
     'a stock-length comparison is temporary until the operator chooses a plan' => static function (): void {
@@ -451,7 +530,7 @@ return [
         Assert::same(208.0, $plan['coverage']['totals_expected']['value']);
         Assert::same(104.0, $plan['coverage']['totals_expected']['read']);
 
-        // Stored with the plan, so the PDF, the workbook and the CSV can print it.
+        // Stored with the plan, so the PDF, workbook and screen can present it.
         $stored = $api->plan($plan['id'])['plan'];
         Assert::same(false, $stored['coverage']['totals_agree']);
         Assert::contains('the sheet says 208 pieces', \App\Job\PlanText::coverageNote($stored));

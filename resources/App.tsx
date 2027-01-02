@@ -1,4 +1,5 @@
 import { useRoute } from './lib/router';
+import { DeviceGate } from './components/DeviceGate';
 import { Landing } from './pages/Landing';
 import { Workspace } from './pages/Workspace';
 
@@ -9,5 +10,7 @@ import { Workspace } from './pages/Workspace';
  */
 export function App() {
   const [path] = useRoute();
-  return path === '/app' || path.startsWith('/app/') ? <Workspace path={path} /> : <Landing />;
+  return path === '/app' || path.startsWith('/app/')
+    ? <DeviceGate><Workspace path={path} /></DeviceGate>
+    : <Landing />;
 }

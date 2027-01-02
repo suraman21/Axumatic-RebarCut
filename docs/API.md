@@ -3,7 +3,8 @@
 Three contracts live here:
 
 1. **Browser ↔ PHP** — JSON over HTTPS. Writes are same-origin and
-   `content-type: application/json`; accounts and sessions are not built yet.
+   `content-type: application/json`; there are no user accounts or sessions.
+   The shared workspace uses operator-issued device credentials when required.
 2. **PHP ↔ Python (reader)** — `optimizer.bbs` turns a Bar Bending Schedule into
    normalised rows (§6). Implemented and tested against the customer's own file.
 3. **PHP ↔ Python (solver)** — the job/result file contract the optimisation
@@ -22,7 +23,7 @@ Three contracts live here:
 | Lengths | integers, millimetres, field names end in `_mm` |
 | Counts | integers, field names are plural (`bars`, `pieces`) |
 | Percentages | numbers with 2 decimals (`98.48`) |
-| Auth | none yet: single operator, local install. Writes are refused cross-origin (`E2008`) until accounts ship |
+| Auth | shared-workspace device bearer or HttpOnly cookie; production requires it by default, local/test compatibility may omit it. No per-user accounts |
 | Error shape | `{"error":{"code":"E2003","message":"…","details":{…},"correlation_id":"…"}}` |
 | Success shape | `{"data":…}` always, success or not; failures are `{"error":…}` |
 | Versioning | additive changes only; breaking changes require `/api/v2` |
@@ -38,9 +39,10 @@ never contains paths or stack traces.
 
 > **Status:** the import → optimise → plan path is implemented
 > (`app/Http/SchedulesApi.php`, `public/index.php`) and covered by
-> `tests/php/SchedulesApiTest.php` + `tests/php/ApiRequestTest.php`. Exports and
-> settings are not built yet; they stay in §5. Everything below is the shape the
-> code returns today — the envelope is `{"data":…}` on success and
+> `tests/php/SchedulesApiTest.php` + `tests/php/ApiRequestTest.php`. The two
+> cutting-plan downloads are built in §2.6; account settings remain planned in
+> §5. Everything below is the shape the code returns today — the envelope is
+> `{"data":…}` on success and
 > `{"error":{…}}` on failure, never both.
 
 | Method | Path | Purpose | Status |
@@ -51,15 +53,17 @@ never contains paths or stack traces.
 | `POST` | `/api/optimisations` | run one optimisation with one stock length | built |
 | `GET` | `/api/optimisations` | stored plans, newest first, optional `?upload_id=` | built |
 | `GET` | `/api/optimisations/{id}` | one stored plan, including the bar-by-bar cutting list | built |
-| `GET` | `/api/optimisations/{id}/export.csv` | cutting list as CSV (Excel/phone friendly) | built, §2.6 |
-| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel workbook: summary, bar-by-bar plan with a drawn bar, offcuts | built, §2.6 |
-| `GET` | `/api/optimisations/{id}/export.pdf` | A4 cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
-| `GET` | `/api/optimisations/{id}/export.pdf` | PDF cutting schedule | planned, §5 |
-| `GET`/`PUT` | `/api/settings` | account defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `PUT` | `/api/optimisations/{id}` | re-optimise and replace an existing project without changing its id | built |
+| `GET` | `/api/optimisations/{id}/export.xlsx` | Excel `.xlsx` workbook: summary, bar-by-bar plan with drawings, patterns and offcuts | built, §2.6 |
+| `GET` | `/api/optimisations/{id}/export.pdf` | A4 PDF cutting plan: the answer, every bar drawn, offcuts | built, §2.6 |
+| `GET`/`PUT` | `/api/settings` | workspace defaults (kerf, trim, offcut, stock lengths) | planned, §5 |
+| `POST` | `/api/device/pair` | consume an operator-issued pairing code; Android receives a bearer token, browsers receive an HttpOnly cookie | built, §2.8 |
+| `POST` | `/api/device/revoke` | revoke the currently presented device credential | built, §2.8 |
+| `GET` | `/api/device` | pairing/authentication status for the current browser or device | built, §2.8 |
 | `GET` | `/api/health` | engine status: interpreter, OR-Tools, last probe | built, §2.7 |
 | `GET` | `/api/error-catalog` | every error code with its user-facing message | built |
 
-Writes (`POST`) are refused with `E2008` when the body is not JSON with
+Writes (`POST` and `PUT`) are refused with `E2008` when the body is not JSON with
 `content-type: application/json`, when the body exceeds 256 KiB, or when a
 cross-origin page posts to the API (`Origin` host/port ≠ `Host`). Reads are
 plain `GET`s.
@@ -68,24 +72,34 @@ Errors used on this path:
 
 | Code | HTTP | When |
 |---|---|---|
-| `E1001` | 400 | no file, wrong extension, or not an upload the server accepted |
-| `E1002` | 400 | larger than `limits.max_upload_bytes` |
+| `E1001` | 422 | no file, unsupported extension, or an incomplete/invalid upload |
+| `E1002` | 413 | larger than `limits.max_upload_bytes` |
 | `E1005` | 404 | the schedule id is not in the workspace any more |
 | `E1006` | 404 | the plan id does not exist |
 | `E1010` | 422 | the file is a cutting plan this app exported, not a schedule |
 | `E2005` | 422 | a requested length fits no stock bar, or the row has no length |
-| `E3003` | 500 | the engine failed, timed out or wrote nothing usable |
-| `E3004` | 422 | the engine's result failed verification (bar accounting, quantities) |
+| `E3003` | 504 | the engine timed out or stopped before a usable result |
+| `E3004` | 500 | the engine's result failed verification (bar accounting, quantities) |
 | `E4001` | 507 | the workspace could not be written; the envelope carries a `correlation_id` |
-| `E2008` | 400 | malformed request: bad JSON, wrong type, out-of-range parameter |
+| `E4101` | 401 | production saved-project access has no device credential |
+| `E4102` | 401 | the device credential is invalid, expired, or revoked |
+| `E4103` | 403 | device pairing is disabled |
+| `E4104` | 422 | the pairing code is invalid, expired, used, or bound to another device |
+| `E4105` | 429 | too many pairing attempts; retry after the rate-limit window |
+| `E2008` | 422 | malformed request: bad JSON, wrong type, out-of-range parameter |
 
 ### 2.1 `POST /api/uploads`
 
-`multipart/form-data` with one field, `file` (`.xlsx`, `.xlsm`, `.csv`, or an
-`.xls` that carries an OOXML/CSV payload). Server-side checks: extension, size ≤
+`multipart/form-data` with one field, `file`. The accepted filename extensions
+are exactly `.xlsx`, `.xlsm`, `.csv`, and `.txt`; legacy `.xls` and `.tsv` are
+refused with `E1001`. Server-side checks: extension, size ≤
 `limits.max_upload_bytes` (10 MiB), and that PHP really received an upload.
+CSV and TXT use the same delimited-text reader (comma, semicolon, tab, or pipe
+is detected); XLSX and XLSM are read as data with `data_only=True`, without
+executing macros.
 
-The file is written to `storage/schedules/{id}/source.xlsx` and read **once, with
+The file is written to `storage/schedules/{id}/source.{ext}` using its validated
+extension and read **once, with
 no instructions**: no sheet index and no unit are sent, so the reader chooses the
 worksheet that holds the schedule and infers the unit per column and per cell.
 Response `201`:
@@ -185,7 +199,7 @@ three rows the operator has to guess between.
 
 ### 2.3 `POST /api/uploads/{id}/preview`
 
-Re-reads the stored workbook. Every field is optional; an empty body `{}` means
+Re-reads the stored schedule. Every field is optional; an empty body `{}` means
 "read it your way", which is what the screen sends after an upload.
 
 ```json
@@ -533,7 +547,7 @@ Response `201` (this is the real output for the customer's workbook at 12 m):
 ```
 
 `coverage` is what the plan was built from, and it travels to every surface —
-the screen, the PDF, the Excel workbook and the CSV. `blocks_unread` above zero
+the screen, the PDF, and the Excel workbook. `blocks_unread` above zero
 means the workbook held a block the reader could not read and a person chose to
 plan the rest anyway ([ADR-0022](ADR/0022-a-plan-says-what-it-covers.md)):
 `optimality` still says `PROVEN_OPTIMAL`, because it is proven *for the pieces in
@@ -545,7 +559,7 @@ totals did not add up: `false` means the sheet printed a total the imported rows
 do not account for (typically a block that was not read), and `totals_expected`
 carries that figure — `{label, value, read, source_row}`. `PlanText::coverageNote()`
 then prints *"the sheet says 104 pieces, and 28 could be read from it"* on the
-screen, the PDF, the workbook and the CSV. `true` and `null` are not complaints:
+screen, the PDF, and the workbook. `true` and `null` are not complaints:
 `null` means the sheet printed nothing that could be checked.
 
 Every number above is recomputed from the cutting list before the plan is
@@ -612,37 +626,38 @@ The list returns `{"data":{"plans":[ … ]}}` with the summary fields only — n
 filters to one schedule.
 
 `GET /api/optimisations/{id}` returns the same object as the `201` above,
-including `groups[].bars[]`. Unknown id → `E1006`.
+including `groups[].bars[]`. Unknown id → `E1006`. Upload and plan views also
+include `source_available`: when it is `false`, the saved plan and its XLSX/PDF
+exports remain readable, but the workspace keeps the project view-only.
+
+#### 2.5.1 `PUT /api/optimisations/{id}` — edit a project
+
+The workspace's **Edit project** action sends the same optimisation options to
+this endpoint. PHP re-reads the stored schedule, solves the revised job, and
+replaces `storage/plans/{id}.json` atomically. The plan keeps its `id` and
+`created_at`; `updated_at` records the revision. It never creates a second
+project or returns a different matching plan from another upload.
+
+The body accepts the cutting fields (`stock_len_mm`, `kerf_mm`, `trim_mm`,
+`min_reusable_offcut_mm`) and the import options described in §2.4. Omitted
+import options are inherited from the stored request, so editing a stock length
+does not discard a manual column mapping, unit answer, duplicate answer, or
+accepted-row selection. New plans store the exact `request_options`; the plan
+detail exposes those options as `import_options` for the editor, with the legacy
+`saved sheet` and cutting parameters as a fallback. An unchanged update returns
+`reused: true` without
+starting another engine run. A missing source schedule returns `E1005`; an
+unknown plan returns `E1006`.
 
 ### 2.6 Exports
 
-**CSV — built.** `GET /api/optimisations/{id}/export.csv` →
-`text/csv; charset=utf-8`, `content-disposition: attachment`. Rendered from the
-stored plan only (`App\Job\PlanCsv`), so it cannot disagree with the screen:
-
-```text
-Axumatic RebarCut — cutting plan
-Schedule,axumatic-footing-reinforcement-schedule.xlsx
-Planned,2026-12-28T09:15:04Z
-Plan id,9c1e7d0b4a5f4c2e9b8d6a1f3c7e5d24
-Stock bar length (mm),12000
-Stock bars required,23
-Pieces,104
-Steel utilisation (%),94.63
-Reusable offcut (mm),10900
-Scrap (mm),2940
-Optimality,PROVEN_OPTIMAL
-
-Diameter (mm),Grade,Bar,Cuts (mm),Pieces,Bar total (mm),Remainder (mm),Offcut
-12,B500BWR,1,2350 + 2350 + 2350 + 2350,4,9400,2560,reusable
-16,B500BWR,1,2435 + 2435 + 2435 + 2435,4,9740,2220,reusable
-```
-
-Details that matter on a shop floor: CRLF line endings, a UTF-8 BOM so Excel
-renders `Ø` correctly, one line per **stock bar** in the order the optimiser
-produced, and a guard against CSV formula injection (a cell that starts with
-`=`, `+`, `-` or `@` gets a leading apostrophe, so a hostile filename cannot
-execute). Unknown id → `E1006` as a JSON error envelope, not a broken download.
+The product offers **exactly two download formats**: the OOXML Excel workbook
+(`.xlsx`) and PDF (`.pdf`) below. The macro-free `.xlsx` choice is the
+interoperable Excel format: it is not the legacy binary `.xls` or a macro-enabled
+`.xlsm`, and it retains the workbook's four sheets, styling, drawings, patterns
+and plan details. CSV is accepted only as a schedule *input*; there is no CSV
+export route, button, or alternate export format. Unknown ids return `E1006` as
+a JSON error envelope rather than a broken download.
 
 **XLSX — built.** `GET /api/optimisations/{id}/export.xlsx` →
 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, attachment.
@@ -665,8 +680,9 @@ sheet that still looks like a spreadsheet.
 | `Patterns` | One row per distinct way a bar is cut, with how many bars use it (the saw set-ups, not the bars): repeated lengths collapsed as `2350 × 5`, used/left mm, offcut class, and a total that reconciles to the cutting plan's bar count |
 | `Offcuts` | Remainders grouped by length and class, longest first, with what to keep and its metres back to the rack |
 
-The drawing is built from `pieces_mm`, not from a summary: the cell a piece
-covers is the millimetre range it occupies on the bar, so a full bar looks full.
+The drawing is built from `pieces_mm`, not from a summary: each anchored shape
+covers the millimetre range its piece occupies on the bar, so a full bar looks
+full and equal pieces remain separately visible.
 
 **The same plan always exports to the same bytes.** The ZIP uses a fixed DOS
 timestamp and `docProps/core.xml` is stamped with the plan's own `created_at`
@@ -759,7 +775,17 @@ Reading it correctly:
 The UI calls this on load and on demand — never on a timer, because each call
 spawns a process.
 
-### 2.8 HTML routes
+### 2.8 Device access — shared workspace
+
+There are no signup, login, email, or per-user ownership records. Enrolled devices share the existing workspace. The server operator creates a single-use code with `php scripts/device-access.php pair --device-id DEVICE_ID --name "Device name"` and keeps the raw code out of source control.
+
+Android calls `POST /api/device/pair` with JSON `device_id`, `device_name`, and `pairing_code`. A successful `201` response contains a raw bearer token once; the server stores only its SHA-256 hash, expiry, and revocation state. Subsequent Android requests use `Authorization: Bearer …`.
+
+A browser sends the same fields plus `"browser": true`. The response omits `token` and `token_id` and sets `axm_device` with `Path=/api; HttpOnly; SameSite=Strict` (and `Secure` for an HTTPS deployment). The front controller converts that cookie to the shared Bearer authenticator. An explicitly supplied `Authorization` header takes precedence and is never replaced by a cookie. `POST /api/device/revoke` revokes the presented token; `GET /api/device` returns pairing status, whether a credential was present, and whether it authenticated.
+
+Uploads, previews, plan list/detail/edit, optimisation, and PDF/XLSX exports are protected by this boundary. Authentication is required by default; blank `DEVICE_AUTH_REQUIRED` permits missing credentials only for explicit `local` and `testing` application environments. Unknown environments fail closed, and an explicitly supplied invalid credential is always rejected. Device authentication is not per-user authorization.
+
+### 2.9 HTML routes
 
 The front controller also serves the interface, so one entry point handles both
 a browser and a fetch:
@@ -767,7 +793,7 @@ a browser and a fetch:
 | Route | Response |
 |---|---|
 | `GET /` | the product page (built bundle `public/assets/index.html`) |
-| `GET /app`, `GET /app/{section}` | the workspace shell — same bundle, routed client-side |
+| `GET /app`, `GET /app/{section}`, `GET /app/{section}/{id}`, `GET /app/{section}/{id}/{action}` | the workspace shell — dashboard, import, project detail and editor routes share the same bundle |
 | `GET /api` | JSON index of the machine-readable endpoints |
 | `GET /api/*` | JSON envelopes as documented above |
 
@@ -892,8 +918,7 @@ stored results are never re-read through new code.
 
 | Endpoint | When | Why it is listed now |
 |---|---|---|
-| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per account |
-| `POST /api/optimisations/{id}/compare` | V1 | stock-length comparison |
+| `GET/PUT /api/settings` | MVP polish | kerf/trim/offcut defaults are currently config, not per-workspace settings |
 | `DELETE /api/uploads/{id}` | MVP polish | storage hygiene |
 | `POST /api/offcuts` (inventory) | V2 | offcut reuse across jobs |
 | `POST /api/imports/bvbs` | V2 | BVBS format |

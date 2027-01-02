@@ -124,6 +124,12 @@ MAX_SHEETS = 8
 MAX_ROWS = 20_000
 MAX_COLUMNS = 40
 
+# The upload contract is shared with FileStore and the browser.  Macro-enabled
+# workbooks are read as data only; openpyxl never executes their VBA project.
+WORKBOOK_EXTENSIONS = (".xlsx", ".xlsm")
+DELIMITED_EXTENSIONS = (".csv", ".txt")
+SUPPORTED_EXTENSIONS = WORKBOOK_EXTENSIONS + DELIMITED_EXTENSIONS
+
 
 # --------------------------------------------------------------------------- #
 # Small value parsing helpers
@@ -259,9 +265,9 @@ def read_grid(path: str, sheet_index: int = 0) -> tuple[str, list[list[Any]]]:
     """Return ``(sheet_name, rows)`` for one sheet, capped by MAX_ROWS/COLUMNS."""
     ext = os.path.splitext(path)[1].lower()
 
-    if ext in (".xlsx", ".xlsm"):
+    if ext in WORKBOOK_EXTENSIONS:
         try:
-            import openpyxl  # imported lazily: CSV imports must not need it
+            import openpyxl  # imported lazily: delimited imports must not need it
         except ImportError as exc:  # pragma: no cover - deployment error
             raise BbsError("missing_dependency", f"openpyxl is required to read {ext}") from exc
 
@@ -289,7 +295,7 @@ def read_grid(path: str, sheet_index: int = 0) -> tuple[str, list[list[Any]]]:
         finally:
             workbook.close()
 
-    if ext in (".csv", ".txt"):
+    if ext in DELIMITED_EXTENSIONS:
         try:
             with open(path, "r", encoding="utf-8-sig", newline="") as handle:
                 sample = handle.read(4096)
@@ -303,7 +309,10 @@ def read_grid(path: str, sheet_index: int = 0) -> tuple[str, list[list[Any]]]:
             raise BbsError("unreadable_workbook", f"cannot read CSV: {exc}") from exc
         return os.path.splitext(os.path.basename(path))[0], rows
 
-    raise BbsError("unsupported_format", f"{ext or 'unknown'} files are not supported; use .xlsx, .xlsm or .csv")
+    raise BbsError(
+        "unsupported_format",
+        f"{ext or 'unknown'} files are not supported; use .xlsx, .xlsm, .csv or .txt",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1904,7 +1913,7 @@ def read_sheets(path: str, *, row_limit: int = MAX_ROWS) -> list[tuple[str, list
     """
     ext = os.path.splitext(path)[1].lower()
 
-    if ext in (".xlsx", ".xlsm"):
+    if ext in WORKBOOK_EXTENSIONS:
         try:
             import openpyxl
         except ImportError as exc:  # pragma: no cover - deployment error
@@ -2125,7 +2134,7 @@ def find_duplicates(rows: Sequence[ParsedRow]) -> dict[str, Any]:
 
 def inspect_file(path: str) -> dict[str, Any]:
     """Describe every sheet: its tables, the heading we would use, and the best pick."""
-    limit = 400 if os.path.splitext(path)[1].lower() in (".xlsx", ".xlsm") else MAX_ROWS
+    limit = 400 if os.path.splitext(path)[1].lower() in WORKBOOK_EXTENSIONS else MAX_ROWS
     sheets: list[dict[str, Any]] = []
     for index, (name, rows) in enumerate(read_sheets(path, row_limit=limit)):
         tables = sheet_tables(rows)

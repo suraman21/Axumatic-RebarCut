@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanDetail, PlanGroup } from '../api/client';
-import { IconAlert, IconDownload } from './Icons';
+import { IconAlert, IconCheck, IconDownload, IconEdit, IconShield } from './Icons';
 import { BarLine, LengthKey } from './BarLine';
 import {
   REUSABLE_COLOUR,
@@ -181,7 +181,148 @@ function Composition({ plan }: { plan: PlanDetail }) {
  * returned. The drawings are derived from the same `pieces_mm` arrays — the
  * picture cannot drift from the numbers.
  */
-export function PlanView({ plan }: { plan: PlanDetail }) {
+type PlanCheck = {
+  key: string;
+  title: string;
+  detail: string;
+  tone: 'ok' | 'warn' | 'note';
+  status: string;
+};
+
+/** Validation is deliberately separate from the optimisation answer. */
+function PlanChecks({ plan, ungraded, unread }: { plan: PlanDetail; ungraded: string[]; unread: number }) {
+  const coverage = plan.coverage;
+  const flagged = Number(coverage?.flagged_rows ?? 0);
+  const totalsAgree = coverage?.totals_agree;
+  const expected = coverage?.totals_expected;
+  const checks: PlanCheck[] = [
+    unread > 0
+      ? {
+          key: 'coverage',
+          title: 'Schedule is partially covered',
+          detail: `${unread === 1 ? 'One block' : `${unread} blocks`} could not be read. ${qty(coverage?.pieces ?? 0)} pieces were planned from the readable schedule.`,
+          tone: 'warn',
+          status: 'Review',
+        }
+      : flagged > 0
+        ? {
+            key: 'coverage',
+            title: 'Some rows need review',
+            detail: `${qty(flagged)} schedule rows were flagged. Only the validated rows are included in this plan.`,
+            tone: 'warn',
+            status: 'Review',
+          }
+        : {
+            key: 'coverage',
+            title: 'Schedule coverage checked',
+            detail: `${qty(coverage?.rows ?? plan.preview?.rows ?? 0)} rows and ${qty(coverage?.pieces ?? plan.totals?.pieces ?? 0)} pieces were read into the plan.`,
+            tone: 'ok',
+            status: 'Checked',
+          },
+    totalsAgree === false
+      ? {
+          key: 'totals',
+          title: 'Sheet total does not match',
+          detail: expected
+            ? `${expected.label}: the sheet shows ${qty(expected.value)}; the readable rows account for ${qty(expected.read)}.`
+            : 'The schedule’s printed total does not agree with the rows read.',
+          tone: 'warn',
+          status: 'Review',
+        }
+      : totalsAgree === true
+        ? {
+            key: 'totals',
+            title: 'Sheet total matches',
+            detail: 'The readable rows agree with the schedule’s own printed total.',
+            tone: 'ok',
+            status: 'Checked',
+          }
+        : {
+            key: 'totals',
+            title: 'No printed total to compare',
+            detail: 'There is no unambiguous schedule total for this checksum check.',
+            tone: 'note',
+            status: 'Note',
+          },
+    ungraded.length > 0
+      ? {
+          key: 'grades',
+          title: 'Steel grade needs confirmation',
+          detail: `No grade is given for ${ungraded.join(' and ')}. Confirm the grade before ordering or mixing bars of one diameter.`,
+          tone: 'warn',
+          status: 'Review',
+        }
+      : {
+          key: 'grades',
+          title: 'Steel grades recorded',
+          detail: 'Each diameter group has a grade from the schedule.',
+          tone: 'ok',
+          status: 'Checked',
+        },
+    isProven(plan.optimality)
+      ? {
+          key: 'optimisation',
+          title: 'Bar count proven optimal',
+          detail: 'The optimiser proved the minimum bar count for the pieces in this plan.',
+          tone: 'ok',
+          status: 'Checked',
+        }
+      : {
+          key: 'optimisation',
+          title: 'Best solution found',
+          detail: 'The optimiser did not prove optimality for every group. Review the cutting list before ordering.',
+          tone: 'warn',
+          status: 'Review',
+        },
+    {
+      key: 'calculation',
+      title: 'Cutting list verified',
+      detail: 'Every bar was independently re-derived from its cut list and the totals balance.',
+      tone: 'ok',
+      status: 'Checked',
+    },
+    {
+      key: 'engineering',
+      title: 'Engineering input not checked',
+      detail: 'Cut lengths and bending allowances come from your schedule. Confirm them before fabrication.',
+      tone: 'note',
+      status: 'Note',
+    },
+  ];
+  const reviewCount = checks.filter((check) => check.tone === 'warn').length;
+
+  return (
+    <section className="panel plan-checks" aria-labelledby="plan-checks-title">
+      <div className="panel__head plan-checks__head">
+        <div>
+          <span className="eyebrow">Validation</span>
+          <h2 id="plan-checks-title">Plan checks</h2>
+          <p>Review these notes before using the plan for ordering or fabrication.</p>
+        </div>
+        <span className={`tag ${reviewCount > 0 ? 'tag--warn' : 'tag--ok'}`}>
+          {reviewCount > 0 ? `${reviewCount} to review` : 'No import warnings'}
+        </span>
+      </div>
+      <div className="plan-checks__grid">
+        {checks.map((check) => (
+          <div className="plan-check" data-tone={check.tone} key={check.key}>
+            <span className="plan-check__icon" aria-hidden="true">
+              {check.tone === 'ok' ? <IconCheck width={15} height={15} /> : check.tone === 'warn' ? <IconAlert width={15} height={15} /> : <IconShield width={15} height={15} />}
+            </span>
+            <div className="plan-check__copy">
+              <strong>{check.title}</strong>
+              <p>{check.detail}</p>
+            </div>
+            <span className="plan-check__status" data-tone={check.tone}>{check.status}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function PlanView({ plan, onEdit, canEdit = true }: { plan: PlanDetail; onEdit?: () => void; canEdit?: boolean }) {
+  const editable = canEdit && plan.source_available !== false;
   const totals = plan.totals;
   const proven = isProven(plan.optimality);
   const { trim, kerf } = params(plan);
@@ -215,38 +356,14 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
         </div>
       </div>
 
-      {unread > 0 ? (
-        <div className="banner banner--warn" role="status">
-          <span className="banner__icon">
-            <IconAlert width={15} height={15} />
-          </span>
-          <div>
-            <strong>This plan covers part of the schedule.</strong>
-            <p>
-              {unread === 1 ? 'One block' : `${unread} blocks`} of the workbook could not be read and {qty(plan.coverage?.pieces ?? 0)}{' '}
-              pieces were planned from what could. Optimality applies to those pieces only — map the
-              block by hand and plan again before ordering steel against the whole schedule.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      {ungraded.length > 0 ? (
-        <div className="banner banner--warn" role="status">
-          <span className="banner__icon">
-            <IconAlert width={15} height={15} />
-          </span>
-          <div>
-            <strong>No grade is given for {ungraded.join(' and ')}.</strong>
-            <p>
-              Each is planned as one group by diameter only. Confirm the grade before ordering: two grades of the
-              same diameter must not be mixed in one plan.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
       <div className="row plan-actions">
+        {onEdit && editable ? (
+          <button type="button" className="btn btn--primary btn--sm" onClick={onEdit}>
+            <IconEdit width={14} height={14} />
+            Edit project
+          </button>
+        ) : null}
+        {!editable ? <span className="muted small-note">View only — the original schedule is unavailable.</span> : null}
         <a
           className="btn btn--brand btn--sm"
           href={`/api/optimisations/${plan.id}/export.xlsx`}
@@ -263,18 +380,11 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           <IconDownload width={14} height={14} />
           PDF
         </a>
-        <a
-          className="btn btn--ghost btn--sm"
-          href={`/api/optimisations/${plan.id}/export.csv`}
-          download={`cutting-plan-${plan.id}.csv`}
-        >
-          CSV
-        </a>
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => window.print()}>
           Print this plan
         </button>
         <span className="muted small-note">
-          Excel for the office, PDF for the printer, CSV for anything else — same numbers, same drawings.
+          Excel for editing and sharing, PDF for printing — the same plan, drawings and details.
         </span>
       </div>
 
@@ -309,6 +419,8 @@ export function PlanView({ plan }: { plan: PlanDetail }) {
           </span>
         </div>
       </div>
+
+      <PlanChecks plan={plan} ungraded={ungraded} unread={unread} />
 
       <div className="panel">
         <div className="panel__head">

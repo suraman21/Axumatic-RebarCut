@@ -115,7 +115,7 @@ export function MappingForm({
   initialMapping?: Record<string, number>;
   /** Decisions already made by the operator, which must survive a re-read. */
   answers?: StoredAnswers;
-  /** False for an automatic workbook-wide import; true for a chosen worksheet. */
+  /** False for an automatic file-wide import; true for a chosen worksheet. */
   sheetExplicit?: boolean;
   onPreviewed: (preview: Preview, upload: UploadRecord) => void;
   onCancel: () => void;

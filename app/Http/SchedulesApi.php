@@ -16,7 +16,7 @@ use App\Support\Text;
 /**
  * The four things the workspace can do, in one place:
  *
- *   upload   → store the workbook, read it, return sheets + a preview
+ *   upload   → store the schedule, read it, return sheets + a preview
  *   preview  → re-read one sheet with the operator's column mapping
  *   optimise → job → solve → verify → a plan with its bar count, stored
  *   history  → list the stored schedules and plans
@@ -49,7 +49,7 @@ final class SchedulesApi
     public function upload(?array $file, string $defaultGrade = ''): array
     {
         if ($file === null || !isset($file['tmp_name'])) {
-            throw new ImportException('E1001', 'No file was uploaded. Choose a .xlsx, .xlsm or .csv schedule.');
+            throw new ImportException('E1001', 'No file was uploaded. Choose a .xlsx, .xlsm, .csv or .txt schedule.');
         }
 
         $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
@@ -62,7 +62,7 @@ final class SchedulesApi
 
         $filename = self::safeFilename((string) ($file['name'] ?? 'schedule.xlsx'));
         if (FileStore::extensionOf($filename) === '') {
-            throw new ImportException('E1001', 'Only .xlsx, .xlsm and .csv files are supported.');
+            throw new ImportException('E1001', 'Only .xlsx, .xlsm, .csv and .txt files are supported.');
         }
 
         $size = (int) ($file['size'] ?? 0);
@@ -112,7 +112,7 @@ final class SchedulesApi
         }
 
         return [
-            'upload' => self::uploadView($record),
+            'upload' => $this->uploadView($record),
             'format' => (string) ($inspect['format'] ?? ''),
             'sheets' => is_array($inspect['sheets'] ?? null) ? $inspect['sheets'] : [],
             'best_sheet' => (int) ($inspect['best_sheet'] ?? 0),
@@ -130,7 +130,7 @@ final class SchedulesApi
         $record = $this->requireUpload($uploadId);
         $source = $this->store->sourcePath($record);
         if ($source === null) {
-            throw new ImportException('E1005', 'The stored workbook is missing. Upload it again.');
+            throw new ImportException('E1005', 'The stored schedule is missing. Upload it again.');
         }
 
         $preview = $this->readPreview(
@@ -143,7 +143,7 @@ final class SchedulesApi
             self::incompleteAnswerOrNull($body['incomplete'] ?? null),
         );
 
-        return ['preview' => $preview->toArray(), 'upload' => self::uploadView($record)];
+        return ['preview' => $preview->toArray(), 'upload' => $this->uploadView($record)];
     }
 
     /**
@@ -155,31 +155,10 @@ final class SchedulesApi
         $record = $this->requireUpload(self::stringOr($body['upload_id'] ?? ''));
         $source = $this->store->sourcePath($record);
         if ($source === null) {
-            throw new ImportException('E1005', 'The stored workbook is missing. Upload it again.');
+            throw new ImportException('E1005', 'The stored schedule is missing. Upload it again.');
         }
 
-        $options = [
-            // Not naming a sheet is the normal case now: the reader chooses.
-            'sheet_index' => self::sheetOrNull($body['sheet_index'] ?? null),
-            'mapping' => self::mapping($body['mapping'] ?? []),
-            'default_grade' => self::stringOr($body['default_grade'] ?? ''),
-            'length_unit' => self::unitOrNull($body['length_unit'] ?? null),
-            'dedupe' => self::dedupeOrNull($body['dedupe'] ?? null),
-            // "Plan the rest of the schedule without the block you could not read."
-            // Carried like every other answer, so the plan request cannot re-open it.
-            'incomplete' => self::incompleteAnswerOrNull($body['incomplete'] ?? null),
-        ];
-        foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
-            if (isset($body[$key]) && (is_int($body[$key]) || is_string($body[$key]))) {
-                $options[$key] = $body[$key];
-            }
-        }
-        if (is_array($body['accept_source_rows'] ?? null)) {
-            $options['accept_source_rows'] = array_values(array_filter(
-                $body['accept_source_rows'],
-                static fn ($row): bool => is_int($row)
-            ));
-        }
+        $options = self::optionsFromBody($body);
 
         // Comparisons are temporary: the UI can evaluate several candidate
         // stock lengths without filling the project's plan history with every
@@ -197,27 +176,192 @@ final class SchedulesApi
         if ($savePlan) {
             $existing = $this->store->findPlanByRequest((string) $record['id'], $requestKey);
             if ($existing !== null) {
-                return ['plan' => self::planView($existing, true), 'reused' => true];
+                return ['plan' => $this->planView($existing, true), 'reused' => true];
             }
         }
 
-        // One solve per upload at a time: the second caller gets 429 (E3002)
-        // rather than two engines fighting for the same CPU.
+        $run = $this->solve($record, $source, $options);
+        $planData = self::planData($record, $run, $requestKey, $options);
+
+        if (!$savePlan) {
+            // planView only needs the same fields as a stored record. Leave the
+            // id and timestamp empty: this draft must never become a downloadable
+            // plan or appear in history.
+            $planData += ['id' => '', 'kind' => 'plan', 'created_at' => ''];
+            return ['plan' => $this->planView($planData, true), 'reused' => false, 'saved' => false];
+        }
+
+        $plan = $this->store->savePlan($planData);
+        return ['plan' => $this->planView($plan, true), 'reused' => false];
+    }
+
+    /**
+     * Re-optimise an existing project and replace its stored answer.
+     *
+     * Unlike the create endpoint, this never looks for another matching plan:
+     * the URL identifies the exact project being edited. Import answers are
+     * inherited when the client only changes cutting rules; newer plans carry
+     * those answers explicitly so a manual mapping survives the round trip.
+     *
+     * @param array<string,mixed> $body
+     * @return array<string,mixed>
+     */
+    public function update(string $id, array $body): array
+    {
+        $existing = $this->store->findPlan($id);
+        if ($existing === null) {
+            throw new ImportException('E1006', 'That plan does not exist. Import the schedule again.');
+        }
+
+        $record = $this->requireUpload(self::stringOr($existing['upload_id'] ?? ''));
+        $source = $this->store->sourcePath($record);
+        if ($source === null) {
+            throw new ImportException('E1005', 'The stored schedule is missing. Upload it again before editing this plan.');
+        }
+
+        $currentOptions = self::storedOptions($existing);
+        $options = self::optionsFromBody($body, $currentOptions);
+        $uploadId = (string) $record['id'];
+        $requestKey = self::requestKey($uploadId, $options);
+        // Older records may have omitted default cutting-rule fields from their
+        // original request key. Compare the effective options as well, so an
+        // unchanged edit really is a no-op instead of solving once more.
+        $currentRequestKey = self::requestKey($uploadId, $currentOptions);
+        if (($existing['request'] ?? '') === $requestKey || $currentRequestKey === $requestKey) {
+            return ['plan' => $this->planView($existing, true), 'reused' => true, 'saved' => true];
+        }
+
+        $run = $this->solve($record, $source, $options);
+        $planData = self::planData($record, $run, $requestKey, $options);
+        $plan = $this->store->updatePlan($id, $planData);
+
+        return ['plan' => $this->planView($plan, true), 'reused' => false, 'saved' => true];
+    }
+
+    /**
+     * Read request options, optionally overlaid on the answers stored with a
+     * project. Explicit null sheet/unit answers remain meaningful and are not
+     * replaced by defaults.
+     *
+     * @param array<string,mixed> $body
+     * @param array<string,mixed> $defaults
+     * @return array<string,mixed>
+     */
+    private static function optionsFromBody(array $body, array $defaults = []): array
+    {
+        $value = static fn (string $key): mixed =>
+            array_key_exists($key, $body) ? $body[$key] : ($defaults[$key] ?? null);
+
+        $options = [
+            'sheet_index' => self::sheetOrNull($value('sheet_index')),
+            'mapping' => self::mapping($value('mapping')),
+            'default_grade' => self::stringOr($value('default_grade')),
+            'length_unit' => self::unitOrNull($value('length_unit')),
+            'dedupe' => self::dedupeOrNull($value('dedupe')),
+            'incomplete' => self::incompleteAnswerOrNull($value('incomplete')),
+        ];
+        foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
+            $candidate = $value($key);
+            if (is_int($candidate) || is_string($candidate)) {
+                $options[$key] = $candidate;
+            }
+        }
+        $accepted = $value('accept_source_rows');
+        if (is_array($accepted)) {
+            $options['accept_source_rows'] = array_values(array_filter(
+                $accepted,
+                static fn ($row): bool => is_int($row)
+            ));
+        }
+
+        return $options;
+    }
+
+    /** @param array<string,mixed> $record @return array<string,mixed> */
+    private static function storedOptions(array $record): array
+    {
+        // request_options is the exact canonical input used for the current
+        // answer. import remains a friendly, smaller representation for the
+        // editor; params is the fallback for plans written by older versions.
+        $saved = is_array($record['request_options'] ?? null)
+            ? $record['request_options']
+            : (is_array($record['import'] ?? null) ? $record['import'] : null);
+        $params = is_array($record['params'] ?? null) ? $record['params'] : [];
+        $sheet = is_array($params['sheet'] ?? null) ? $params['sheet'] : [];
+        $hasSavedSheet = $saved !== null && array_key_exists('sheet_index', $saved);
+        $legacySheet = ($sheet['auto_selected'] ?? false) === true ? null : ($sheet['index'] ?? null);
+        $options = [
+            // Plans written before import answers were persisted used the
+            // reader's selected sheet. Keep that sheet rather than silently
+            // switching worksheets on the first edit. An explicit null in a
+            // newer record still means automatic worksheet selection.
+            'sheet_index' => $hasSavedSheet
+                ? self::sheetOrNull($saved['sheet_index'])
+                : self::sheetOrNull($legacySheet),
+            'mapping' => self::mapping($saved['mapping'] ?? []),
+            'default_grade' => self::stringOr($saved['default_grade'] ?? ''),
+            'length_unit' => self::unitOrNull($saved['length_unit'] ?? null),
+            'dedupe' => self::dedupeOrNull($saved['dedupe'] ?? null),
+            'incomplete' => self::incompleteAnswerOrNull($saved['incomplete'] ?? null),
+        ];
+        foreach (['stock_len_mm', 'kerf_mm', 'trim_mm', 'min_reusable_offcut_mm'] as $key) {
+            $candidate = $saved[$key] ?? $params[$key] ?? null;
+            if (is_int($candidate) || is_string($candidate)) {
+                $options[$key] = $candidate;
+            }
+        }
+        if (is_array($saved['accept_source_rows'] ?? null)) {
+            $options['accept_source_rows'] = array_values($saved['accept_source_rows']);
+        }
+        return $options;
+    }
+
+    /**
+     * @param array<string,mixed> $record
+     * @param string $sourceRecord stored schedule path
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    private function solve(array $record, string $sourceRecord, array $options): array
+    {
+        // One solve per upload at a time, including edits. The lock is released
+        // on both success and solver failure.
         if (!$this->store->acquireLock('solve:' . $record['id'])) {
             throw new ImportException('E3002', 'Another optimisation for this schedule is already running.');
         }
-
         try {
-            $run = $this->service->plan($source, $options);
+            return $this->service->plan($sourceRecord, $options);
         } finally {
             $this->store->releaseLock('solve:' . $record['id']);
         }
+    }
 
-        $planData = [
+    /**
+     * @param array<string,mixed> $record
+     * @param array<string,mixed> $run
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    private static function planData(array $record, array $run, string $requestKey, array $options): array
+    {
+        $import = [
+            'sheet_index' => $options['sheet_index'] ?? null,
+            'mapping' => $options['mapping'] ?? [],
+            'default_grade' => $options['default_grade'] ?? '',
+            'length_unit' => $options['length_unit'] ?? null,
+            'dedupe' => $options['dedupe'] ?? null,
+            'incomplete' => $options['incomplete'] ?? null,
+        ];
+        if (array_key_exists('accept_source_rows', $options)) {
+            $import['accept_source_rows'] = $options['accept_source_rows'];
+        }
+
+        return [
             'upload_id' => (string) $record['id'],
             'filename' => (string) $record['filename'],
             'fingerprint' => (string) $run['job_fingerprint'],
             'request' => $requestKey,
+            'request_options' => $options,
             'params' => [
                 'stock_len_mm' => (int) $run['job']['stock_len_mm'],
                 'kerf_mm' => (int) $run['job']['kerf_mm'],
@@ -225,6 +369,7 @@ final class SchedulesApi
                 'min_reusable_offcut_mm' => (int) $run['job']['min_reusable_offcut_mm'],
                 'sheet' => $run['preview']['sheet'] ?? [],
             ],
+            'import' => $import,
             'preview' => $run['preview']['summary'] ?? [],
             // What the plan covers: how much of the workbook it actually read. A
             // plan built over part of a schedule is a legitimate answer to a
@@ -232,17 +377,6 @@ final class SchedulesApi
             'coverage' => self::coverage($run['preview'] ?? []),
             'summary' => $run['summary'],
         ];
-
-        if (!$savePlan) {
-            // planView only needs the same fields as a stored record. Leave the
-            // id and timestamp empty: this draft must never become a downloadable
-            // plan or appear in history.
-            $planData += ['id' => '', 'kind' => 'plan', 'created_at' => ''];
-            return ['plan' => self::planView($planData, true), 'reused' => false, 'saved' => false];
-        }
-
-        $plan = $this->store->savePlan($planData);
-        return ['plan' => self::planView($plan, true), 'reused' => false];
     }
 
     /**
@@ -317,11 +451,20 @@ final class SchedulesApi
                     break;
                 }
             }
-            $uploads[] = self::uploadView($group['record']) + [
+            $sourceAvailable = false;
+            foreach ($group['ids'] as $id) {
+                $upload = $this->store->findUpload($id);
+                if ($upload !== null && $this->store->sourcePath($upload) !== null) {
+                    $sourceAvailable = true;
+                    break;
+                }
+            }
+            $uploads[] = array_merge($this->uploadView($group['record']), [
+                'source_available' => $sourceAvailable,
                 'bars_needed' => $bars,
                 'copies' => count($group['ids']),
                 'copy_ids' => $group['ids'],
-            ];
+            ]);
         }
         return ['uploads' => $uploads];
     }
@@ -331,7 +474,7 @@ final class SchedulesApi
     {
         $plans = [];
         foreach ($this->store->listPlans($uploadId) as $record) {
-            $plans[] = self::planView($record, false);
+            $plans[] = $this->planView($record, false);
         }
         return ['plans' => $plans];
     }
@@ -343,7 +486,7 @@ final class SchedulesApi
         if ($record === null) {
             throw new ImportException('E1006', 'That plan does not exist. Import the schedule again.');
         }
-        return ['plan' => self::planView($record, true)];
+        return ['plan' => $this->planView($record, true)];
     }
 
     /** @return array<string,mixed> */
@@ -418,13 +561,21 @@ final class SchedulesApi
         return $value === 'include_rest' ? 'include_rest' : null;
     }
 
+    /** Whether the source bytes needed to re-optimise this record still exist. */
+    private function sourceAvailable(array $record): bool
+    {
+        $uploadId = (string) ($record['upload_id'] ?? $record['id'] ?? '');
+        $upload = $this->store->findUpload($uploadId);
+        return $upload !== null && $this->store->sourcePath($upload) !== null;
+    }
+
     /**
      * What the UI is allowed to see about an upload. No filesystem paths.
      *
      * @param array<string,mixed> $record
      * @return array<string,mixed>
      */
-    private static function uploadView(array $record): array
+    private function uploadView(array $record): array
     {
         $preview = is_array($record['preview'] ?? null) ? $record['preview'] : [];
         return [
@@ -432,6 +583,7 @@ final class SchedulesApi
             'filename' => (string) ($record['filename'] ?? ''),
             'bytes' => (int) ($record['bytes'] ?? 0),
             'uploaded_at' => (string) ($record['uploaded_at'] ?? ''),
+            'source_available' => $this->sourceAvailable($record),
             'sheet' => is_array($record['sheet'] ?? null) ? $record['sheet'] : null,
             'stats' => is_array($record['stats'] ?? null) ? $record['stats'] : null,
         ];
@@ -441,7 +593,7 @@ final class SchedulesApi
      * @param array<string,mixed> $record
      * @return array<string,mixed>
      */
-    private static function planView(array $record, bool $full): array
+    private function planView(array $record, bool $full): array
     {
         $summary = is_array($record['summary'] ?? null) ? $record['summary'] : [];
         $totals = is_array($summary['totals'] ?? null) ? $summary['totals'] : [];
@@ -452,6 +604,8 @@ final class SchedulesApi
             'upload_id' => (string) ($record['upload_id'] ?? ''),
             'filename' => (string) ($record['filename'] ?? ''),
             'created_at' => (string) ($record['created_at'] ?? ''),
+            'updated_at' => (string) ($record['updated_at'] ?? ''),
+            'source_available' => $this->sourceAvailable($record),
             'stock_len_mm' => (int) ($summary['stock_len_mm'] ?? 0),
             'bars_needed' => (int) ($summary['bars_needed'] ?? 0),
             'pieces' => (int) ($totals['pieces'] ?? 0),
@@ -482,6 +636,9 @@ final class SchedulesApi
         }
 
         $view['params'] = is_array($record['params'] ?? null) ? $record['params'] : [];
+        $view['import_options'] = is_array($record['request_options'] ?? null)
+            ? $record['request_options']
+            : (is_array($record['import'] ?? null) ? $record['import'] : []);
         $view['preview'] = is_array($record['preview'] ?? null) ? $record['preview'] : [];
         $view['groups'] = $groups;          // includes the bar-by-bar cutting list
         $view['totals'] = $totals;

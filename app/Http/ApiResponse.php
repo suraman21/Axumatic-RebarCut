@@ -50,8 +50,8 @@ final class ApiResponse
     }
 
     /**
-     * Same error handling for a download that is not JSON (the CSV cutting list):
-     * on success `$handler` returns a complete response array, on failure the
+     * Same error handling for a binary download (workbook or PDF): on success
+     * `$handler` returns a complete response array, on failure the
      * caller still gets a JSON error envelope the browser can read.
      *
      * @param callable():array{status:int,headers:array<string,string>,body:string} $handler

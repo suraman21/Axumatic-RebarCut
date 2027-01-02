@@ -87,9 +87,27 @@ notepad .env          # fill in DB credentials and absolute paths
 | `DB_USERNAME` / `DB_PASSWORD` | your local MariaDB user | |
 | `PYTHON_BIN` | `C:\...\Axumatic-RebarCut\.venv\Scripts\python.exe` | **absolute**, forward slashes fine |
 | `PYTHON_PROJECT_ROOT` | `C:\...\Axumatic-RebarCut` | absolute |
+| `DEVICE_AUTH_REQUIRED` | blank | blank follows `APP_ENV`; set `true` to require device credentials locally, or `false` only for explicit local/test compatibility |
+| `DEVICE_PAIRING_ENABLED` | `true` | pairing still requires an operator-issued, single-use code |
 
 Windows paths in `.env`: either escape backslashes (`C:\\dev\\rebar`) or use
 forward slashes (`C:/dev/rebar`). The loader accepts both.
+
+### Browser and Android device pairing
+
+The saved-project workspace has no accounts, email addresses, passwords, or per-user ownership. Every enrolled device shares the same workspace. With the default local `APP_ENV`, device authentication is optional for compatibility; set `DEVICE_AUTH_REQUIRED=true` to exercise the same protected boundary locally.
+
+1. Open `/app`. If pairing is required, **Connect this browser** displays a generated device ID. The Flutter app displays its ID on **Connect this device**.
+2. On the PHP host, run the command shown by that screen, substituting the displayed ID and a descriptive name:
+
+   ```powershell
+   php scripts\device-access.php pair --device-id DEVICE_ID --name "Pixel 9"
+   ```
+
+3. Enter the single-use code before it expires. The browser receives an HttpOnly cookie; Android receives a bearer token once and stores it with Flutter Secure Storage. Do not commit or share the code.
+4. Use `php scripts\device-access.php list` to inspect device records and `php scripts\device-access.php revoke --device-id DEVICE_ID` to revoke that device's tokens.
+
+Production requires authentication by default for every `APP_ENV` except explicit `local` and `testing`; unknown values fail closed. Use HTTPS and do not set `DEVICE_AUTH_REQUIRED=false` on a public deployment. Device authentication is a shared-workspace boundary, not per-user authorization. See [the API contract](API.md) for the endpoints and security limits.
 
 If PHP, MySQL or Python are not on `PATH` (XAMPP users), set them in the same
 window before running scripts:
@@ -185,10 +203,11 @@ Then open these URLs in order:
 | `http://127.0.0.1:8080/app` | the workspace: sidebar, KPIs, "System status" (engine + database) and "Start here" |
 | `http://127.0.0.1:8080/api/health` | `{"status":"ok","engine":{"ok":true,"executed":true,...},"database":{"ok":true,...}}` |
 
-The workspace is honest about scope: schedules, optimisations and plans show
-empty states because the BBS import is the next thing being built, while the
-engine and database panels show **live** values from `/api/health`. Click the
-status pill in the top bar to re-run the engine probe.
+The workspace provides schedule upload and import review, saved plans, explicit
+save/edit actions, non-saving stock comparisons, and PDF/XLSX downloads. The
+engine and database panels show **live** values from `/api/health`; click the
+status pill in the top bar to re-run the engine probe. The API and import formats
+are specified in [API.md](API.md).
 
 Working on the interface itself (optional — the app runs fine without it):
 
@@ -242,55 +261,10 @@ proxies `/api` to `http://127.0.0.1:8080`, so you do not need CORS.
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
-It runs seven checks and prints a final table. Expected output:
-
-```
-==> PHP unit tests
-PHP 8.2.4 | 75 tests | 255 assertions | 0 failure(s) | 24 ms
-
-==> PHP front-controller smoke test
-front controller smoke: PASS (status=ok)
-
-==> Front end (TypeScript + bundle)
-../public/assets/index-XXXXXXXX.js  ...  ✓ built in 900ms
-
-==> Front-end consistency (classes, tokens)
-stylesheet: 134 class selectors, 38 tokens, 131 classes used in TSX
-0 problem(s).
-
-==> Python solver tests
-Ran 13 tests in 0.2s ... OK
-
-==> Engine probe (what /api/health runs)
-{"ok":true,...,"ortools":"9.15.6755","solvers":{"glop":true,"scip":true,"cbc":true}}
-
-==> Migrations (applied vs pending)
-[ ok ] 0001_uploads_and_schedule.sql
-[ ok ] 0002_optimisations.sql
-[ ok ] 0003_operations.sql
-
-3 applied, 0 pending.
-
-==> Validation against exact MIPs
-claims of proven optimality: 120   non-optimal outcomes: 0   failures: 0
-
-==> Documentation checks
-25 markdown files, 0 problem(s)
-
-Suite                              Status Detail
------                              ------ ------
-php unit (tests/php/run.php)       PASS   see output above
-php smoke (tests/php/smoke.php)              PASS   PASS
-front end (npm run build)                    PASS   public/assets built
-check_frontend.py                            PASS   0 problem(s)
-python unittest (solver + probe)             PASS   13 tests
-engine probe (optimizer/health_probe.py)     PASS   "ok":true
-migrations (tools/migrate.php --status)      PASS   0 pending
-validate.py                                  PASS   120 trials, 0 failures
-check_docs.py                                PASS   0 problems
-
-All suites passed.
-```
+The script runs the PHP, device-credential, front-controller, frontend,
+Python, engine, migration, randomized validation, and documentation suites,
+then prints a final status table. See [TESTING.md](TESTING.md) for the current
+test strategy and the distinction between executed checks and pending ones.
 
 If the smoke test reports `status=degraded`, that is honest, not a failure: it
 means the database or the Python interpreter is not reachable yet. Open
@@ -300,6 +274,9 @@ Individual suites:
 
 ```powershell
 php tests\php\run.php                       # no Composer needed, no DB touched
+php tests\php\smoke.php                      # front-controller smoke test
+php tests\e2e\device_credentials.php         # isolated device credential regression
+npm run test:frontend                        # frontend regression tests
 npm run build                                # TypeScript + Vite bundle
 npm run dev                                  # UI dev server (proxies /api to PHP)
 php tools\migrate.php --status               # schema applied vs pending
@@ -307,9 +284,10 @@ php tools\migrate.php                        # apply pending migrations
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe tools\validate.py --trials 60 --seed 13
 .\.venv\Scripts\python.exe tools\check_docs.py
+\.venv\Scripts\python.exe tools\check_frontend.py
 ```
 
-Add `-v` to the PHP runner for per-assertion output. Non-zero exit code means a
+Add `-v` to the PHP runner for per-test output. Non-zero exit code means a
 failure; paste the whole output when reporting.
 
 ---
@@ -337,31 +315,24 @@ failure; paste the whole output when reporting.
 
 ## 8. What is verified where — read this before trusting a claim
 
-The agent's sandbox has Python, Node and a WebAssembly PHP (8.4) with **json and
-ctype only** — no mbstring, zip, dom, gd or PDO drivers. That produces three
-different levels of confidence, and the project uses them explicitly:
+The sandbox supports real CPython, Node, and WebAssembly PHP, but those are not
+substitutes for native PHP, deployed HTTP, Android, or browser verification.
+Current status:
 
-| Area | Verified by agent? | How | Your check |
-|---|---|---|---|
-| Python solver, CLI, benchmarks, validation vs exact MIPs | **Yes, executed** | real CPython 3.12/3.11 runs with OR-Tools | `scripts\test.ps1` re-runs them |
-| Pure PHP logic: `.env` parsing, router, error catalog, JSON envelopes, health snapshot, probe payload parsing | **Yes, executed** | same test file executed in wasm PHP 8.4.1 (75 tests / 255 assertions) | same file on native PHP 8.2.4 |
-| Migration planning: ordering, naming, checksum immutability, SQL splitting | **Yes, executed** | pure functions in wasm PHP, plus a plan over the real `database/migrations/*.sql` | `scripts\test.ps1` |
-| Migration SQL actually applied to MariaDB | **No** | no MySQL server/driver in sandbox; statements parsed as MySQL DDL only | `scripts\setup.ps1`, then `php tools\migrate.php --status` |
-| `proc_open` → Python spawn, timeout, output capping | **No** | sandbox PHP lacks `proc_open`; argv/path/truncation logic is unit-tested | `/api/health` on your PC (it runs the real probe) |
-| Front end: TypeScript types, Vite build, bundle | **Yes, executed** | `tsc --noEmit` + `vite build` in the sandbox (React 18, 183 kB JS / 58 kB gzip) | `npm run build` in `scripts\test.ps1` |
-| Front end: how it actually looks in your browser | **No** | the sandbox has no browser to render it | open `/` and `/app`, report what looks off |
-| Front end: class/token consistency | **Yes, executed** | `tools/check_frontend.py` — every class name in TSX exists in the stylesheet; verified by injecting a typo and watching it fail | `scripts\test.ps1` |
-| PHP serving HTML (`/`, `/app/*`) | **Partly** | `Html::spa()` unit-tested (built, unbuilt, empty bundle, escaping) and the smoke test asserts `GET /` is HTML | `scripts\serve.ps1` then `/` and `/app` |
-| PHP syntax of every file | **Yes** | PHP parser pass over all files | `php -l` if you want |
-| Excel and PDF export | **Yes** | both writers are pure PHP — `tools\export.php` / `tools\export_pdf.php` build the fixture plans in the sandbox, and `tools\export_check.py` / `tools\pdf_check.py` re-read them with openpyxl / pypdf | you open the same files in Excel and a PDF reader |
-| Database access, migrations | **No** | no MySQL driver in sandbox | `scripts\setup.ps1` then health |
-| Composer / npm / Vite builds | **No** | not installed in sandbox | `scripts\setup.ps1` |
-| Windows paths, PowerShell scripts, encoding | **No** | no Windows environment | first run, then report |
+| Area | Executed in this workspace | Still required for deployment/release |
+|---|---|---|
+| Python tests | **121 passed** with CPython 3.11.2 and OR-Tools 9.15.6755 | rerun after environment changes; real production interpreter and `proc_open` remain unverified |
+| PHP unit tests | **292 tests / 2,338 assertions / 0 failures** in PHP-WASM 8.5.14, with the existing storage-writability warning | run `php tests\php\run.php` on native PHP and the real host |
+| Device credential front controller | **8/8 checks passed** in PHP-WASM, including cookie/Bearer precedence and revocation; a request-handler browser-pairing probe also passed | verify cookies, TLS, rate limiting, storage permissions, and revocation through real HTTPS deployment and a browser |
+| Frontend | TypeScript passed, **24/24 regression tests passed**, and the Vite production build succeeded | exercise the responsive UI and saved-project flows in a real browser |
+| Documentation and static consistency | documentation and frontend consistency checks passed; Dart grammar parsed **15 files with 0 syntax-error files**; **9 Android XML files parsed** | Dart grammar/XML parsing is not Flutter analysis, Android compilation, or device testing |
+| Flutter/Android | source and configuration are present | verified Flutter SDK, `pub get`, analyzer/tests, Java/Gradle/Android SDK, physical or emulator tests, signed AAB, privacy hosting, and Play review remain pending |
+| PowerShell, MariaDB, and hosting | not executed in this Linux sandbox | run `scripts\test.ps1`, migrations, native `proc_open`, Windows paths, and hosting checks on the target system |
 
 Rules that follow from this, and are enforced in `docs/AGENTS.md`:
 
-* The agent never writes "tests pass" for an area in the third block. It writes
-  "written, not executed here — run `scripts\test.ps1`".
+* Do not promote source inspection, WebAssembly execution, or grammar parsing
+  into native-PHP, real-browser, Flutter, or deployed-server verification.
 * Every new PHP file ships with at least one assertion in `tests/php/run.php`
   when its logic allows it without extensions.
 * When you report a failure, paste the **command and full output**; that becomes

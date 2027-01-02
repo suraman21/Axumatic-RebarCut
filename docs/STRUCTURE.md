@@ -44,7 +44,7 @@ rebar/
 │   └── public/favicon.svg        copied to public/assets/ by Vite
 ├── optimizer/                    Python optimisation engine (exists, tested)
 │   ├── __init__.py  solver.py  cli.py  health_probe.py
-│   ├── bbs.py                    reads a Bar Bending Schedule (openpyxl/csv) → normalised rows
+│   ├── bbs.py                    reads .xlsx/.xlsm/.csv/.txt schedules → normalised rows
 ├── tools/                        developer and operations tooling (exists)
 │   ├── pipeline.php              one real run: xlsx → job → engine → verified bar count
 │   ├── benchmark.py  benchmark_baseline.py  validate.py
@@ -52,7 +52,7 @@ rebar/
 │   ├── benchmark_parse.py        cost of reading that schedule: cli wall vs parse alone
 │   ├── hosting_check.php  hosting_check.py
 │   ├── export.php                fixture → workbook (the file to open in Excel)
-│   ├── export_check.py           opens that workbook with openpyxl and asserts the design
+│   ├── export_check.py           opens that workbook with openpyxl; ZIP/XML/drawing checks
 │   ├── export_pdf.php            fixture → PDF (--stock, --bars to stress the layout)
 │   ├── fixture_plan.php          one solved plan from the fixtures, shared by the exporters
 │   ├── pdf_check.py              opens that PDF with pypdf and asserts what a reader sees
@@ -64,6 +64,7 @@ rebar/
 │   ├── test_bbs.py               schedule-reader tests incl. the customer's own file
 │   ├── test_plan_alternatives.py the enumeration agrees with the engine and with the audit
 │   ├── php/                      dependency-free PHP tests (exists: run.php + *Test.php)
+│   ├── e2e/import_formats.php     real PHP → Python accepted/rejected format matrix
 │   └── fixtures/bbs/             footing-schedule.xlsx + parsed/job/engine golden JSON
 ├── database/
 │   ├── migrations/               NNNN_name.sql, forward-only

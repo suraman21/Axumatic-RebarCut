@@ -1,9 +1,28 @@
 # Project status
 
-**Updated:** 2026-12-29 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main`, export a plan and look at it in Excel itself — the gridlines are back on every sheet, every cell keeps its hairline box, and the bar layout is now drawn (one rectangle per cut in the 64-wide layout column, white edges, green or red tail) instead of painted across 48 cells ([ADR-0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md)). If a bar is still not the reference's, say which bar and what is off — length, colour, or where the tail starts. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
+**Updated:** 2026-12-28 · **Mode:** local development on Windows (no hosting yet) · **Next action:** pull `main`, export a plan and look at it in Excel itself — the gridlines are back on every sheet, every cell keeps its hairline box, and the bar layout is now drawn (one rectangle per cut in the 64-wide layout column, white edges, green or red tail) instead of painted across 48 cells ([ADR-0031](ADR/0031-the-bars-are-drawn-and-the-grid-stays-on.md)). If a bar is still not the reference's, say which bar and what is off — length, colour, or where the tail starts. Then send the next messy file: whatever it asks a question about is the next heading wording to teach
 
 This is the only file that answers "where are we?". If it disagrees with another
 document, this one wins until corrected.
+
+> **Current format contract — 2026-12-28:** imports are exactly `.xlsx`, `.xlsm`,
+> `.csv` and `.txt`; exports are exactly one OOXML `.xlsx` workbook and PDF.
+> CSV export, `PlanCsv`, and the standalone phone-tester prototype were removed.
+> Older entries below are historical verification notes; where they mention CSV
+> export or `.xls`, the contract above is the current rule.
+
+> **Current saved-project checkpoint — 2026-12-28:** PHP-WASM 8.5.14 passed
+> **292 tests / 2,338 assertions / 0 failures**, and the isolated device
+> credential front controller passed **8/8 checks**. TypeScript, **24/24**
+> frontend regression tests, and the production frontend build also passed;
+> real CPython ran **121 tests successfully**. Browser pairing was verified at
+> the request-handler level with an HttpOnly cookie and a protected request,
+> not through a deployed browser/network stack. Flutter compilation, native PHP,
+> PowerShell, real browser/mobile flows, public HTTPS, signing, and a signed AAB
+> remain unverified. Current setup details are in [LOCAL-SETUP.md](LOCAL-SETUP.md),
+> API authentication in [API.md](API.md), and release limits in
+> [MOBILE_PLAY_COMPLIANCE.md](MOBILE_PLAY_COMPLIANCE.md). Earlier suite counts and
+> runtime descriptions below are historical checkpoints, not current totals.
 
 ---
 
@@ -18,8 +37,8 @@ deferred verification task before deployment.
 | 0 — local environment | **verified on Windows**: doctor and full test suite pass; Composer downloads remain blocked by network timeouts | `scripts\doctor.ps1`, `scripts\test.ps1`, and `/api/health` pass |
 | 1 — spreadsheet ingestion | **built, awaiting your run** | ≥ 95% auto-mapping on real files; 2,000 rows parsed within budget (`upload → automatic preview → confirm` implemented, mapping only as "Advanced"; only your file has been read) ([ADR-0018](ADR/0018-automatic-import-first.md)) |
 | 2 — optimiser integration | **built, awaiting your run** | 20 schedules end-to-end locally, zero failed jobs, labels verified (`POST /api/optimisations` implemented; real `proc_open` still unverified here) |
-| 3 — results and exports | **in progress** | results screen, 1-D bar drawings, cutting list, browser printing, CSV, XLSX **and PDF** built |
-| 4 — hardening and release candidate | not started | security pass + deployment runbook written |
+| 3 — results and exports | **built; final visual app check pending** | results screen, 1-D bar drawings, cutting list, browser printing, one XLSX **and PDF** export; no CSV export |
+| 4 — hardening and release candidate | **in progress**: device authentication and Flutter source are present; production verification is pending | production security review, real HTTPS/browser/mobile tests, signed AAB, privacy hosting, and deployment runbook |
 | 5 — hosting acquisition and deployment | **deferred by decision** | probe gates G1–G10 pass on the acquired server |
 
 ---
@@ -63,7 +82,7 @@ are separate risks and both are documented.
 | Hosting probe (written, deferred) | `tools/hosting_check.php`, `.py` |
 | Documentation system, structure, data model, API, ADRs, tracking | `docs/README.md` |
 | **PHP application core**: autoloader, `.env` loader, config, error catalog (15 codes), router, JSON envelopes, health endpoint, DSN builder | `app/`, `public/index.php`, `bootstrap/autoload.php` |
-| **PHP test suite**: 274 tests / 1 965 assertions, **executed green in wasm PHP 8.4.1** | `tests/php/run.php` |
+| **PHP test suite**: 292 tests / 2 338 assertions, **executed green in PHP-WASM 8.5.14**; native PHP remains a separate check | `tests/php/run.php` |
 | **Front-controller smoke test**: routing → JSON → graceful degradation, **executed** (`status=degraded` with no DB/driver, as designed) | `tests/php/smoke.php` |
 | **Windows tooling**: doctor / setup / serve / test scripts | `scripts/*.ps1` |
 | Local setup guide with expected outputs | `docs/LOCAL-SETUP.md` |
@@ -71,21 +90,21 @@ are separate risks and both are documented.
 | **Engine health probe**: `/api/health` executes `optimizer/health_probe.py` and reports python/OR-Tools/GLOP-SCIP-CBC instead of merely checking a file exists | `optimizer/health_probe.py`, `app/Http/Health.php::parseProbe` |
 | **Schema**: 12 tables in three forward-only migrations (InnoDB, `utf8mb4_unicode_ci`, `BINARY(16)` ids, append-only result tables, TTL lock table) | `database/migrations/*.sql` |
 | **Migration runner**: ordering + naming + SHA-256 immutability enforced by unit-tested pure logic (`MigrationSet`) and a per-statement SQL splitter | `tools/migrate.php`, `app/Support/{MigrationSet,SqlSplitter}.php` |
-| **Python tests: 35** (solver 8, health probe 5, schedule reader 22) | `tests/`, `optimizer/` |
+| **Python tests: 121** (solver, health probe, schedule reader, alternatives and accounting) | `tests/`, `optimizer/` |
 | **Reading the values, not only the headings** (ADR-0019): evidence functions for diameter/length/quantity, inference that may contradict a heading, per-table judgement, tables side by side split into `segment`s, subtotal rows skipped and named, attention items carrying a severity so `stats.questions` counts only what a human must answer | `optimizer/bbs.py` (`infer_columns`, `_diameter_evidence`, `_quantity_evidence`, `_length_evidence`, `split_segments`, `_summary_rows`), `docs/ADR/0019-read-the-values-when-the-heading-is-not-a-heading.md` |
 | **SaaS front end**: product page (hero with a drawn cutting plan, capabilities, measured benchmarks, plans, FAQ) and workspace shell (sidebar, KPIs, live system status, honest empty states) | `resources/` — React 18 + TypeScript + Vite |
 | **Front-end build pipeline**: `npm run build` = strict `tsc --noEmit` + Vite bundle into the git-ignored `public/assets/`; wired into `setup.ps1` and `test.ps1` | `package.json`, `vite.config.ts`, `tsconfig.json` |
 | **Front-end consistency check**: every class used in TSX must exist in the stylesheet, tokens must be declared, no duplicate top-level selectors (verified by injecting a typo) | `tools/check_frontend.py` |
 | **HTML delivery**: `/`, `/app`, `/app/{section}` serve the bundle; unbuilt bundle ⇒ readable instruction page, not a blank screen; `no-store` HTML + immutable hashed assets | `app/Http/Html.php`, `public/index.php`, `public/.htaccess` |
 | **1-D bar drawings**: every stock bar drawn left→right to scale — pieces in their cut length's colour, trim/kerf in grey, reusable offcut pale green, scrap pale red — with a colour key, a per-diameter stack of bars, and the same drawing in the workbook | `resources/components/BarLine.tsx`, `resources/lib/layout.ts`, `app/Spreadsheet/CuttingPlanWorkbook::segments()` (drawn) and `::strip()` (the PDF) |
-| **Excel workbook export**: a dependency-free .xlsx writer (stored zip + inline strings + fills/borders/merges/frozen panes/print setup) and a three-sheet cutting plan; opened with openpyxl to prove a real spreadsheet app reads it | `app/Spreadsheet/*`, `tools/export.php`, `tools/export_check.py`, `GET /api/optimisations/{id}/export.xlsx` |
+| **Excel workbook export**: a dependency-free OOXML `.xlsx` writer (stored zip + inline strings + fills/borders/merges/frozen panes/print setup) and a four-sheet cutting plan; opened with independent openpyxl/pandas and Calamine readers, with drawing shapes checked in the package XML | `app/Spreadsheet/*`, `tools/export.php`, `tools/export_check.py`, `GET /api/optimisations/{id}/export.xlsx` |
 | **One-screen Summary** (ADR-0012): the six-section, 51-row Summary became three blocks and three lines of small print (25 rows) — balance, rules and the three verification states kept as *lines*, not tables; the plan screen lost its duplicate legend panel, its five per-diameter chips and its verification panel. The row limit is a test. | `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/components/PlanView.tsx`, `docs/ADR/0012-cut-the-report-back-to-one-screen.md` |
 | **Three verification levels** (ADR-0011): `calculation` checked, `optimisation` proven or best-found, `engineering_input` not checked — carried in the plan payload, shown as a ledger on the Summary sheet and on the plan screen; no single "verified" badge anywhere | `app/Http/SchedulesApi.php::verification()`, `app/Spreadsheet/CuttingPlanWorkbook.php`, `resources/components/PlanView.tsx` |
 | **Two masses**: `stock_weight_kg` (bars bought, 303.4 kg) next to `weight_kg` (pieces cut, 284.3 kg), reconciled per diameter in a `MATERIAL MASS` table with the difference named as the offcut and scrap | `app/Job/ResultValidator.php`, `app/Http/SchedulesApi.php`, `app/Spreadsheet/CuttingPlanWorkbook.php::massTable()` |
-| **Workbook redesigned as a report**: ink header banner (brand kicker, title, context line), the answer line first, four KPI figures on one band, named sections with a hairline rule (`THE ORDER`, `BY DIAMETER`, `WHERE THE STEEL GOES`, `COLOUR KEY`, `CHECKED BEFORE IT WAS STORED`), no autofilter, no gridlines, machine labels translated, and a white cut mark on the bar drawing wherever one piece ends so equal pieces can be counted | `app/Spreadsheet/CuttingPlanWorkbook.php`, `docs/ADR/0010-workbook-is-a-report.md`, `tools/render_workbook.py` |
+| **Workbook redesigned as a report**: ink header banner (brand kicker, title, context line), the answer line first, four KPI figures on one band, named sections with a hairline rule (`THE ORDER`, `BY DIAMETER`, `WHERE THE STEEL GOES`, `COLOUR KEY`, `CHECKED BEFORE IT WAS STORED`), no autofilter, gridlines preserved, machine labels translated, and a white cut mark on the bar drawing wherever one piece ends so equal pieces can be counted | `app/Spreadsheet/CuttingPlanWorkbook.php`, `docs/ADR/0010-workbook-is-a-report.md`, `tools/render_workbook.py` |
 | **Upload → optimise → plan over HTTP**: 5 routes, JSON envelope `{data}`/`{error}`, file-per-record store (`storage/schedules/{id}/`, `storage/plans/{id}.json`), JSON-only writes with a 256 KiB cap, same-origin check, storage errors as `E4001` + correlation id | `app/Http/{SchedulesApi,Request,RequestException,ApiResponse}.php`, `app/Storage/FileStore.php`, `public/index.php` |
 | **Workspace screens that do the work**: drag-drop upload, **automatic import preview** (worksheets and tables found by the reader, per-field Confirmed / Understood / Check-units chips, the one unit question with its three readings, duplicates listed but kept), manual mapping only as a closed "Advanced" section,
-per-row problem tags, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, CSV export | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
+per-row problem tags, stock length 6/9/12/15 m + kerf/trim/offcut, answer headline with bar counts per diameter, per-bar cutting list, plan history, print stylesheet, XLSX and PDF downloads | `resources/pages/{Schedules,Optimisations,Plans}.tsx`, `resources/components/{UploadCard,SchedulePreview,MappingForm,RunForm,PlanView}.tsx` |
 
 Commits: `711bea9` (engine), `8654393` (documentation system), plus the
 local-development commit.
@@ -101,9 +120,9 @@ only. Claims below are exactly what was executed.
 |---|---|---|---|
 | Python solver and CLI | **Yes** | real CPython + OR-Tools runs | 8 unit tests, validation suites |
 | Benchmarks | **Yes** | `tools/benchmark.py` | 2-vCPU sandbox numbers |
-| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, CSV export, XLSX writer, workbook layout, patterns) | **Yes** | `tests/php/run.php` in wasm PHP 8.4.1 | 274 tests / 1 965 assertions, 0 failures |
+| PHP logic (env, config, router, errors, JSON, health, DSN, probe parsing, SQL splitting, migration planning, HTML delivery, import + job + result verification, import notes and per-field status, request guards, HTTP endpoints, plan store, lock + idempotency, XLSX/PDF writers, workbook layout and patterns) | **Yes** | `tests/php/run.php` through the host-`proc_open` WASM bridge, PHP 8.4 | 284 tests / 2 283 assertions, 0 failures |
 | Schedule reader (`optimizer/bbs.py`), **as a child process** | **Yes** | `subprocess.run([sys.executable, "-m", "optimizer.bbs", …])` — the same invocation PHP makes | 6 `ChildProcessTests`; JSON on stdout, exit codes, UTF-8 under a cp1252 console |
-| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 111 tests; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
+| Schedule reader (`optimizer/bbs.py`), in process | **Yes** | real CPython + openpyxl, against **your** footing schedule and workbooks generated in the tests | 121 tests in the full Python suite; 8 rows / 104 pieces / 261 180 mm read from your file, and automatic detection (per-value units, ambiguity + answer, duplicates kept, two tables, merged heading, sheet auto-pick) proven on synthetic layouts; plus the workbook owner's verdict reproduced (`ValueReadingTests`): `Ø12`/`D12` read as diameters, `64`/`12` as quantities, `SUB TOTAL`/`GRAND TOTAL` skipped and named, two tables side by side split, a half table named rather than guessed |
 | Schedule reader **at scale** | **Yes** | `tools/gen_schedule.py` (fixed seed) + `tests/test_bbs.py::ScaleTests` + `tools/benchmark_parse.py` | 2 000 and 20 040 rows: every row parsed, `TOTAL` footer excluded, CSV and XLSX agree, `MAX_ROWS` cap enforced, `source_row` 1-based (first data row = 4); 2 000-row XLSX read in 437 ms median wall — `BENCHMARKS.md` §7 |
 | Import → job → verify chain (PHP half) | **Yes** | wasm PHP 8.4.1 with **recorded** reader output and **recorded** engine output (`tests/fixtures/bbs/`) | 48 tests; reproduces 23 bars of 12 m, refuses 9 mutated results, refuses a plan whose unit question or column question is unanswered (`E2009`, with the reader's own question as the message, engine not started), and carries `answers` (mapping, unit, repeats) into the plan request |
 | Upload → preview → optimise → plan **through the endpoint objects** | **Yes** | `SchedulesApiTest` / `ApiRequestTest` with fakes for the file, the reader and the engine; 24 tests | request validation, idempotent store, `preview_error` path, the upload reading with **no sheet and no unit**, answering the unit question, plan projection, list ordering, `E1005`/`E1006`/`E2008`, plus the repeat request returning the stored plan (`reused: true`, engine not started), the 429 while locked, the lock released after a failure, and a stale lock stolen |
@@ -112,26 +131,26 @@ only. Claims below are exactly what was executed.
 | **Cutting patterns** | **Yes** | `PlanWorkbookTest`, `tools/export_check.py` (openpyxl) | 5 distinct runs cover the 23 bars at 12 m, 4 runs cover the 52 at 6 m; multiplicities are asserted to add up to the bar count the cutting sheet draws |
 | The workbook owner's verdict, end to end through the PHP layer | **Yes** | the real reader payload (`parse_file` on the reconstructed sheet) fed to `RowValidator` in wasm PHP 8.4.1 | 4 rows, 104 pieces, 261 180 mm, Ø12 76 pcs / 185.80 m and Ø16 28 pcs / 75.38 m — the owner's own numbers; `needs_attention: 0`, two summary rows listed as skipped, the two inferred columns named against the headings they came from |
 | The same path through **real HTTP + multipart** | **No** | wasm PHP has no `$_FILES`/`move_uploaded_file` | your PC: import the workbook at `/app/uploads` |
-| CSV cutting-list export | **Yes** | `PlanCsvTest` against the recorded 12 m result | 5 tests: header, one row per bar, quoting, formula-injection guard, empty plan |
+| CSV cutting-list export | **Removed** | `public/index.php`, `PlanView.tsx`, and the deleted `PlanCsv` implementation/tests were audited | Current downloads are XLSX and PDF only; CSV remains an accepted schedule input |
 | Mass reconciliation (pieces vs bought, per diameter) | **Yes** | `ResultValidatorTest` (170.7 kg Ø12, 132.7 kg Ø16, 19.1 kg left over), `PlanWorkbookTest`, and `tools/export_check.py` which recomputes bought − cut == left over from the sheet itself | nominal d²/162 kg/m, not a weighbridge figure |
 | The three verification levels | **Yes** | `SchedulesApiTest` (exact payload), `PlanWorkbookTest` (three named rows), `export_check.py` (CHECKED / PROVEN / YOUR CHECK present) | the third level is honest by construction: nothing in the product checks a drawing |
-| Excel workbook (a real spreadsheet application can open it) | **Yes** | the file built by `tools/export.php` was opened with **openpyxl** — an independent reader — for 12 m and 6 m | 4 sheets (Summary, Cutting plan, Patterns, Offcuts), 23 bars / 1 104 painted strip cells (12 m) and 52 bars / 2 496 (6 m); banner, answer line, four KPI cards and five sections found in the new layout; no autofilter, no gridlines; landscape cutting plan; `zipfile.testzip()` clean; numbers match the verified plan |
+| Excel workbook (independent spreadsheet readers can open it) | **Yes** | `tools/export_check.py` with openpyxl, plus pandas/openpyxl and pandas/Calamine reads of the generated file; ZIP/XML and drawing-package checks | 4 sheets (Summary, Cutting plan, Patterns, Offcuts), 23 bars / 127 drawn shapes (104 cuts) for 12 m; banner, answer, four KPI cards and sections preserved; gridlines on; `zipfile.testzip()` clean; numbers match the verified plan. Visual rendering in Excel/LibreOffice remains a separate P3-12 check |
 | PDF (a real PDF reader can open it) | **Yes** | `tools/pdf_check.py` hands the file to **pypdf** — an independent implementation — for the 12 m, 6 m and 2 000-bar plans | 3 pages / 34 792 B, 4 pages / 51 307 B, 73 pages / 2 113 901 B; `%PDF-1.4` to `%%EOF`, A4 media box, `Ø12` intact in the extracted text, 248 filled rectangles, `Page 1 of 3`; text matches the verified plan (23 bars, 94.6 %, 10.90 m, 303.4 kg) |
-| A plan with **no grade** in its schedule | **Yes** | `App\Job\PlanText` + a test per artefact: PDF (`PlanPdfTest`), workbook (`PlanWorkbookTest`), CSV (`PlanCsvTest`), and the screen | "grade not given" everywhere instead of a blank cell, plus one warning sentence on page 1, in the Summary and as a banner; a graded plan carries no warning and the workbook still hashes to `a7071af0…` |
+| A plan with **no grade** in its schedule | **Yes** | `App\Job\PlanText` + a test per artefact: PDF (`PlanPdfTest`), workbook (`PlanWorkbookTest`), and the screen | "grade not given" everywhere instead of a blank cell, plus one warning sentence on page 1, in the Summary and in the screen's dedicated Plan checks panel; a graded plan carries no warning and the workbook still hashes to `a7071af0…` |
 | Every minimum-bar plan for a group | **Yes** | `tools/plan_alternatives.py`, OR-Tools-free, checked against the engine's answer | Ø16: 13 feasible patterns, 7 bars, 10 minimum-bar plans, exactly 3 of them two-pattern; ours has 0 scrap and the largest smallest offcut (1 020 mm) |
 | How the PDF **looks** | **Yes, as an image** | the pages were rendered to PNG with PyMuPDF (`docs/images/pdf-summary.png`, `pdf-cutting-plan.png`) and inspected: figures, tables, the drawn strips and the offcut tables | a raster of our own file, so it shows what a PDF viewer draws — but not how your printer scales it |
 | How the workbook **looks** | **Partly** | `tools/render_workbook.py` paints the sheets from openpyxl into a PNG (fills, merges, widths, heights, alignment, type size, number formats) and was used to iterate the layout | a design aid, not a renderer: it does not wrap text or lay out exactly as Excel does — the final judgement needs Excel/LibreOffice on your PC |
 | The 1-D drawing maths (segments, colours, order, overflow) | **Yes** | `resources/lib/layout.ts` compiled with `tsc` and executed in Node against the recorded engine bars | 23 bars: no segment overflow, colour = cut length, remainder class correct, order preserved |
-| How the drawings *look* | **No** | no browser in the sandbox | open `/app/plans`, compare against the workbook |
-| The same chain through a real child process | **No** | wasm PHP has no `proc_open` | your PC: `php tools\pipeline.php --file tests\fixtures\bbs\footing-schedule.xlsx` |
+| How the drawings *look* | **No** | no browser in the sandbox | open `/app`, choose a saved project, and compare against the workbook |
+| The same chain through a real PHP → Python child process | **Yes, through the test bridge** | the sandbox host-process bridge supplied `proc_open` to the real WASM PHP runtime | `tools/pipeline.php --file tests/fixtures/bbs/footing-schedule.xlsx --stock 12000` passed: 8 rows / 104 pieces / 23 bars / 94.6% utilisation, both groups `PROVEN_OPTIMAL`. This is not a claim about a deployed hosting account |
 | Python health probe, healthy **and** failing path | **Yes** | real CPython runs: venv → `ok:true` (all solvers), system python without OR-Tools → `ok:false`, exit 1, `ModuleNotFoundError` | same code path `/api/health` runs on your PC |
-| `proc_open` spawn, timeout kill, output capping (the actual syscalls) | **No** | wasm PHP has no `proc_open`; only the pure parts are tested | your PC: `/api/health` proves spawn, `scripts\test.ps1` proves the rest |
+| `proc_open` spawn, timeout kill, output capping | **Partly** | the real PHP → Python spawn boundary passed through the host bridge; timeout/output-cap logic has unit coverage | deployed-server timeout/kill behaviour remains a hosting gate, not a claim made here |
 | PHP syntax of all files | **Yes** | `token_get_all(TOKEN_PARSE)` over all 76 files | |
 | PhpSpreadsheet import | **No** | needs zip/dom/mbstring/gd | not on the import path any more (ADR-0009); only reports will need it |
 | Migration SQL executed against MariaDB | **No** | no MySQL server/driver in sandbox; the 12 `CREATE TABLE` statements were parsed as MySQL DDL and FK types/nullability cross-checked, which is not the same as running them | your PC: `php tools\migrate.php` |
 | Database access (PDO) | **No** | no MySQL driver in sandbox | your PC: `/api/health` → `database.ok` |
-| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 219 kB JS / 66 kB gzip + 34 kB CSS | `npm run build` in `scripts\test.ps1` |
-| How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/`, `/app/uploads`, `/app/optimisations`, `/app/plans`; report layout issues |
+| Front-end type check and bundle (`tsc`, `vite build`) | **Yes** | Node 22 + npm in the sandbox; 250 kB JS / 75 kB gzip + 111 kB CSS | `npm run build` in `scripts\test.ps1` |
+| How the interface *looks* in a real browser | **No** | no browser in the sandbox | open `/`, `/app`, `/app/projects/new`, and a saved project or its editor; report layout issues |
 | Composer / PHPUnit | **No** | Composer not installed in sandbox | your PC: `setup.ps1` |
 | PowerShell scripts | **No** | no Windows/PowerShell in sandbox | your PC: first run |
 | Everything hosting-related | **No** | no server | Phase 5 |
@@ -220,6 +239,12 @@ Sandbox: 2 vCPU, CPython 3.11.2, OR-Tools 9.15.6755 — `docs/BENCHMARKS.md`.
 ---
 
 ## 9. Session log
+### 2026-12-28 — agent — aligned schedule ingestion and exports
+
+- The main app accepts `.xlsx`/`.xlsm` workbooks as data, CSV and delimited `.txt`; legacy `.xls` and unsupported extensions are refused. The existing 10 MB, 20 000-row, 8-sheet and 40-column limits are unchanged.
+- CSV import remains. The main CSV export route, button, implementation and tests were removed; XLSX, PDF and browser printing remain. The standalone `phone-tester/` prototype was removed at the user's request.
+- Verified: 121 Python tests; 284 PHP tests / 2 283 assertions; 23 frontend tests; TypeScript and production build; frontend/docs checkers; real PHP → Python format matrix; XLSX/PDF independent-reader checks. Excel/LibreOffice visual rendering and real browser/multipart verification remain pending.
+
 
 Newest first. One entry per session; facts and file paths.
 

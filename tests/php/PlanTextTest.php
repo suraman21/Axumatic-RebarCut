@@ -54,7 +54,7 @@ return [
         ]]);
 
         // It names what was left out, what was planned, and what "optimal" means
-        // here — the sentence the PDF, the workbook and the CSV all print.
+        // here — the sentence the PDF, workbook and screen all present.
         Assert::contains('Partial schedule', $partial);
         Assert::contains('one block', $partial);
         Assert::contains('28 pieces', $partial);

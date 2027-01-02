@@ -10,8 +10,9 @@
  *
  * Why this exists: the .xlsx writer is pure PHP with no extensions, so it can be
  * verified anywhere PHP runs. `tests/php` checks its XML; the sandbox additionally
- * opens the produced file with openpyxl (`tools/export_check.py`) to prove Excel
- * and LibreOffice can read it, not just our own parser.
+ * opens the produced file with openpyxl (`tools/export_check.py`) as an independent
+ * cell/package reader. That does not replace visual confirmation in Excel or
+ * LibreOffice.
  */
 
 declare(strict_types=1);
